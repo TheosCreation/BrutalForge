@@ -165,7 +165,7 @@ and published from `master` by `.github/workflows/script-reference.yml`.
 - **Hierarchy.** Delete, F2 rename, Ctrl+D duplicate and right-click actions, with Undo/Redo.
   Ctrl/Shift-click multi-selects; the Inspector then edits shared fields together. Drag to
   reparent while keeping world transforms. Drop an object into Content to make it a prefab.
-- **Scene view.** RMB + WASD/QE flies the camera (Shift for speed). Move, rotate, scale and Rect
+- **Scene view.** RMB + WASD/QE flies the camera (Shift for speed); middle-drag pans it. Move, rotate, scale and Rect
   (T) tools work on single objects and groups, with grid snapping (hold Shift to bypass) and an
   optional **Collisions** mode that stops moves at other geometry. The view cube aligns the camera
   and switches perspective/orthographic.

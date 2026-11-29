@@ -15,6 +15,8 @@ internal sealed class UserPreferences
     public string SourceIdeExecutable = "";
     public float UiScale = 1, SceneSpeed = 10, SceneSpeedMultiplier = 1;
     public bool RememberScene = true, ShowGrid = true, AutoCompileOnFocus = true, CompileOnSave;
+    /// <summary>The Scene view mode: Lit, Unlit or Wireframe (<see cref="BrutalForge.Runtime.Rendering.SceneViewMode"/>).</summary>
+    public string SceneViewMode = "Lit";
     public bool RenderDocEnabled;
     public string RenderDocLibrary = "";
     public int? RenderDocOverlayBits;
@@ -52,6 +54,8 @@ internal sealed class UserPreferences
         }
         SourceIdeExecutable ??= "";
         RenderDocCaptureOptions ??= [];
+        if (!Enum.GetNames<BrutalForge.Runtime.Rendering.SceneViewMode>().Contains(SceneViewMode))
+            SceneViewMode = "Lit";
         if (Language != "zh-Hans")
             Language = "en";
         if (!float.IsFinite(UiScale) || UiScale is < .75f or > 2)

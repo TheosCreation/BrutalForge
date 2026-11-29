@@ -268,7 +268,7 @@ public sealed partial class SceneRenderer
         if (overrideTexture != 0)
             texture = overrideTexture;
         WorldUniform(Uniform("uAlphaCutoff"), collectibleAlpha < 1 ? -1 : material.AlphaCutoff);
-        WorldUniform(Uniform("uHasTexture"), UseTextures && texture != 0 ? 1 : 0);
+        WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
         BindTexture(GL_TEXTURE_2D, texture);
         if (portalQueryRift is { } queried)
             portalQueryDraws.Add((queried, mesh, currentModel));
@@ -307,7 +307,8 @@ public sealed partial class SceneRenderer
         ActiveTexture(GL_TEXTURE0);
         WorldUniform(Uniform("uTrail"), 0);
         WorldUniform(Uniform("uRandomTrailColor"), 0);
-        if (material.CullMode == 0 || renderingShadowMap)
+        // A wireframe view shows hidden edges too, so back faces are drawn.
+        if (material.CullMode == 0 || renderingShadowMap || WireframeView)
             Disable(GlCapability.CullFace);
         else
         {
@@ -336,10 +337,12 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uTextureResolution"), RetroEffects ? material.TextureResolution : 0);
         WorldUniform(Uniform("uLightingSteps"), Math.Max(1, material.LightingSteps));
         WorldUniform(Uniform("uTriplanarTiling"), material.TriplanarTiling);
+        if (WireframeView)
+            color = WireframeColor;
         WorldUniform(Uniform("uMaterialColor"), new float4(color.X, color.Y, color.Z, color.W));
-        WorldUniform(Uniform("uEmission"), (material.Emission));
+        WorldUniform(Uniform("uEmission"), WireframeView ? float3.Zero : material.Emission);
         var emissionTexture = MaterialTexturePath(material.EmissionMap);
-        WorldUniform(Uniform("uHasEmissionMap"), UseTextures && emissionTexture != 0 ? 1 : 0);
+        WorldUniform(Uniform("uHasEmissionMap"), SampleTextures && emissionTexture != 0 ? 1 : 0);
         WorldUniform(Uniform("uEmissionMap"), 5);
         WorldUniform(Uniform("uEmissionTextureST"), new float4(material.EmissionTextureST.X, material.EmissionTextureST.Y, material.EmissionTextureST.Z, material.EmissionTextureST.W));
         ActiveTexture(GL_TEXTURE5);
@@ -705,7 +708,8 @@ public sealed partial class SceneRenderer
         EnsureShadingModel();
         float4x4 view = pass?.View ?? float4x4.CreateLookAt(eye, eye + forward, up);
         fog = Fog(world);
-        DrawSkybox(world, eye, view, pass?.SkyProjection ?? projection, pass?.Sky);
+        if (!WireframeView)
+            DrawSkybox(world, eye, view, pass?.SkyProjection ?? projection, pass?.Sky);
         worldProgram.Use();
         WorldUniform(Uniform("uClipPlane"), new float4(clip.X, clip.Y, clip.Z, clip.W));
         WorldUniform(Uniform("uViewport"), new float2(size.X, size.Y));
@@ -754,14 +758,19 @@ public sealed partial class SceneRenderer
         BeginGameSurfaces(world);
         // Deferred shading: opaque level geometry goes to the G-buffer and is lit in one pass; the rest stays forward.
         var deferred = BeginDeferredGeometry(pass);
+        // A wireframe view draws the world's geometry passes as triangle edges; full-screen passes stay filled.
+        WireframeEdges(true);
         foreach (var mesh in opaqueDrawOrder)
             DrawOpaqueMapMesh(mesh, world, alpha, billboardEye, billboardForward, frustum);
+        WireframeEdges(false);
         if (deferred is { } geometry)
             ResolveDeferred(geometry);
         // Pixel outlines (a PixelOutline component in the level): hulls behind the finished opaque geometry.
-        if (!bakingReflections)
+        if (!bakingReflections && !WireframeView)
             DrawPixelOutlines(world, alpha, eye, forward, pass?.SkyProjection ?? projection, viewProjection, clip, size, frustum);
+        WireframeEdges(true);
         DrawVertexOpacityMeshes(world, alpha, billboardEye, billboardForward, frustum);
+        WireframeEdges(false);
         EndGameSurfaces(world);
         // Reflection probes capture static level geometry and sky only.
         if (bakingReflections)
@@ -770,11 +779,13 @@ public sealed partial class SceneRenderer
         // behind translucent billboards instead of appearing through them.
         if (grid)
             DrawSceneGrid(new(eye, forward, up, 80), projection);
+        WireframeEdges(true);
         DrawGameOpaque(world, eye, forward, up, alpha, clip, viewProjection, billboardEye, billboardForward, size);
         if (AuthoringCamera != null && prefabPlacementPreview is { } placement) DrawPrefabPlacementPreview(placement.PrefabId, placement.Position);
         particleEye = eye;
         particleForward = forward;
         DrawGameTransparent(world, eye, forward, alpha, clip, viewProjection, billboardEye, billboardForward, frustum);
+        WireframeEdges(false);
         FlushPortalQueries(viewProjection);
         DrawDebugGizmos(viewProjection);
     }
@@ -1592,7 +1603,7 @@ public sealed partial class SceneRenderer
             }
             WorldUniform(Uniform("uBakedLighting"), 0);
             WorldUniform(Uniform("uAlphaCutoff"), material.AlphaCutoff);
-            WorldUniform(Uniform("uHasTexture"), UseTextures && texture != 0 ? 1 : 0);
+            WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
             part.Mesh.Clockwise = source.Clockwise ^ mirroredModel;
             GameModel.SkinPart? outlineSkin = null;
             ComputeSkinning.StorageBuffers? outlineSkinBuffers = null;

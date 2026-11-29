@@ -32,6 +32,9 @@ public sealed partial class EditorApp
     private double uiPreviewStarted;
     private double sceneSpeedPopupUntil;
     private bool sceneMouseCaptured;
+    // Middle-drag panning, and the view depth (world units) whose points follow the mouse.
+    private bool scenePanning;
+    private float scenePanDepth;
     private float canvasZoom = 1;
     private float2 canvasPan;
     private bool canvasPanning;
@@ -113,7 +116,7 @@ public sealed partial class EditorApp
         var scale = Math.Min(1, Math.Min(2048 / size.X, 2048 / size.Y));
         var width = Math.Max(1, (int)(size.X * scale));
         var height = Math.Max(1, (int)(size.Y * scale));
-        play.SetSceneCamera(camera, width, height, showGrid);
+        play.SetSceneCamera(camera, width, height, showGrid, sceneViewMode);
         if (play.TryReadSceneFrame(out var frameWidth, out var frameHeight, out var pixels) && pixels != null)
             UpdateRuntimeSceneTexture(frameWidth, frameHeight, pixels);
     }
@@ -170,6 +173,7 @@ public sealed partial class EditorApp
             var scale = Math.Min(1, Math.Min(2048 / size.X, 2048 / size.Y));
             var width = Math.Max(1, (int)(size.X * scale));
             var height = Math.Max(1, (int)(size.Y * scale));
+            viewport.SetViewMode(sceneViewMode);
             var rendered = viewport.Render(camera, width, height, framebuffer, showGrid);
             if (rendered != 0)
                 return rendered;
@@ -308,6 +312,7 @@ public sealed partial class EditorApp
                     ApplyAnimationTimelinePreview();
                     // TrenchBroom-style grid on brush faces, at the snap step (SceneGrid.cs).
                     viewport.SetFaceGrid(showGrid ? moveSnapStep : 0);
+                    viewport.SetViewMode(sceneViewMode);
                     texture = viewport.Render(camera, (int)size.X, (int)size.Y, framebuffer, showGrid);
                 }
                 if (texture != 0)
@@ -324,7 +329,7 @@ public sealed partial class EditorApp
                 }
             }
             else
-                ScenePresentation.Draw(BuildAnimationPreviewHierarchy() is { } preview ? new SceneDocument(preview) : document.Scene, origin, size, camera.Eye, camera.Forward, camera.Fov, showGrid, expandCanvasToScreen: false, up: camera.Up, orthographicHeight: camera.Orthographic ? camera.OrthographicHeight : 0, materials: ScenePrimitiveMaterials());
+                ScenePresentation.Draw(BuildAnimationPreviewHierarchy() is { } preview ? new SceneDocument(preview) : document.Scene, origin, size, camera.Eye, camera.Forward, camera.Fov, showGrid, expandCanvasToScreen: false, up: camera.Up, orthographicHeight: camera.Orthographic ? camera.OrthographicHeight : 0, materials: ScenePrimitiveMaterials(), viewMode: sceneViewMode);
             if (!uiMode)
             {
                 DrawNavigationDebug(origin, size);
@@ -334,13 +339,17 @@ public sealed partial class EditorApp
                 DrawSceneViewGizmo(origin, size);
             }
             draw.PopClipRect();
-            var sceneGizmoOwnsMouse = !uiMode && (sceneViewGizmoOwnsMouse || SceneGizmo.bf_gizmo_over() || SceneGizmo.bf_gizmo_using());
+            // While flying or panning the Scene view keeps the mouse: the camera button below stays the active item, which stops
+            // other windows (Hierarchy rows) hovering as the hidden or dragged cursor passes over them.
+            var sceneGizmoOwnsMouse = !uiMode && !sceneMouseCaptured && !scenePanning
+                && (sceneViewGizmoOwnsMouse || SceneGizmo.bf_gizmo_over() || SceneGizmo.bf_gizmo_using());
             ImGui.SetCursorScreenPos(origin);
             if (sceneGizmoOwnsMouse)
                 ImGui.Dummy(size);
             else
             {
-                ImGui.InvisibleButton("##SceneCamera"u8, size);
+                // Active while any mouse button is held, so a fly or pan that leaves the view does not hover other windows.
+                ImGui.InvisibleButton("##SceneCamera"u8, size, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle);
                 KeepDefaultCursorForLastItem();
                 if (!uiMode && play == null && AcceptDraggedPrefab(null, () => SceneDropWorldPosition(origin, size, ImGui.GetIO().MousePos)))
                     viewport?.PreviewPrefabPlacement(null, float3.Zero);
@@ -353,6 +362,8 @@ public sealed partial class EditorApp
                 camera = camera.Orthographic
                     ? camera with { OrthographicHeight = Math.Clamp(camera.OrthographicHeight * MathF.Pow(.85f,io.MouseWheel), .05f, 3000) }
                     : camera with { Eye = camera.Eye + camera.Forward * (io.MouseWheel * userPreferences.SceneSpeed * userPreferences.SceneSpeedMultiplier * .5f) };
+            if (!uiMode)
+                PanSceneCamera(origin, size, sceneCameraHovered);
             if (!uiMode && sceneMouseCaptured && io.MouseDown[1])
             {
                 yaw += io.MouseDelta.X * .003f;
@@ -550,6 +561,34 @@ public sealed partial class EditorApp
         window.SetInputMode(GlfwInputMode.Cursor, (int)(captured ? GlfwCursorMode.Disabled : GlfwCursorMode.Normal));
         if (Glfw.RawMotionSupported())
             window.SetInputMode(GlfwInputMode.RawMouseMotion, captured ? 1 : 0);
+    }
+    /// <summary>Middle-drag pan: moves the camera across the view so the point under the cursor follows the mouse.</summary>
+    private void PanSceneCamera(float2 origin, float2 size, bool hovered)
+    {
+        var io = ImGui.GetIO();
+        if (!io.MouseDown[2] || sceneMouseCaptured)
+            scenePanning = false;
+        else if (!scenePanning && hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Middle))
+        {
+            scenePanning = true;
+            // Pan at the depth of what the cursor is over (geometry, else the ground), so that point stays under it.
+            var depth = float3.Dot(SceneDropWorldPosition(origin, size, io.MousePos) - camera.Eye, camera.Forward);
+            scenePanDepth = float.IsFinite(depth) ? Math.Clamp(depth, .5f, 1000) : 10;
+        }
+        if (!scenePanning)
+            return;
+        ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
+        var delta = io.MouseDelta;
+        if (delta.X == 0 && delta.Y == 0)
+            return;
+        var right = float3.Normalize(float3.Cross(camera.Forward, camera.Up));
+        var up = float3.Cross(right, camera.Forward);
+        var perPixel = camera.Orthographic
+            ? camera.OrthographicHeight / size.Y
+            : 2 * scenePanDepth * MathF.Tan(camera.Fov * MathF.PI / 360) / size.Y;
+        if (!float.IsFinite(perPixel) || !float.IsFinite(right.X))
+            return;
+        camera = camera with { Eye = camera.Eye + (up * delta.Y - right * delta.X) * perPixel };
     }
     private float3 SceneDropWorldPosition(float2 origin, float2 size, float2 mousePosition)
     {

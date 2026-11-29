@@ -2,8 +2,10 @@
 #version 410 core
 // The editor's grid on brush faces (SceneRenderer.FaceGrid), after TrenchBroom's face shader: the grid plane is the one
 // across the face normal's largest axis, lines keep a constant width on screen through derivatives, major lines are wider and
-// stronger, lines too dense to read fade out, and the grid fades with distance. Like TrenchBroom's adaptive grid colour, a
-// line is dark on bright surfaces and light on dark ones, judged from a copy of the view drawn so far (uScene).
+// stronger, lines too dense to read fade out, and the grid fades with distance. Lines are a translucent tint of the surface:
+// they darken it, and lighten it only where the view is dark. Like TrenchBroom, which picks one grid colour per face from
+// its texture's average colour, the choice comes from a blurred copy of the view drawn so far (uScene, a coarse mip level),
+// so lines keep one colour across a face instead of flipping between texels.
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 uniform mat4 uViewProjection;
@@ -35,18 +37,19 @@ float lines(vec2 coords, float spacing, float width)
     vec2 pixel=max(fwidth(cell),vec2(1e-6));
     vec2 away=abs(fract(cell-0.5)-0.5);
     vec2 line=1.0-smoothstep(pixel*(width*0.5),pixel*(width*0.5+1.0),away);
-    line*=1.0-smoothstep(vec2(0.12),vec2(0.3),pixel);
+    line*=1.0-smoothstep(vec2(0.08),vec2(0.25),pixel);
     return max(line.x,line.y);
 }
 
 void main() {
     vec3 n=abs(faceNormal);
     vec2 coords=n.x>=n.y && n.x>=n.z ? worldPosition.yz : n.y>=n.z ? worldPosition.xz : worldPosition.xy;
-    float coverage=max(lines(coords,uGridSize,1.0)*0.65,lines(coords,uMajorSize,1.5));
+    float coverage=max(lines(coords,uGridSize,0.75)*0.55,lines(coords,uMajorSize,1.25));
     float fade=mix(1.0,0.5,smoothstep(16.0,32.0,distance(uEye,worldPosition)));
-    float alpha=coverage*fade*pow(uOpacity,0.7);
+    float alpha=coverage*fade*uOpacity;
     if(alpha<0.004) discard;
-    vec3 surface=texture(uScene,gl_FragCoord.xy/uViewSize).rgb;
-    float luma=dot(surface,vec3(0.299,0.587,0.114));
-    fragColor=vec4(vec3(luma>0.45 ? 0.1 : 0.9),alpha);
+    float luma=dot(textureLod(uScene,gl_FragCoord.xy/uViewSize,5.0).rgb,vec3(0.299,0.587,0.114));
+    // 0 on lit surfaces (dark lines), 1 in dark areas (light lines, which need less alpha to read).
+    float light=1.0-smoothstep(0.06,0.16,luma);
+    fragColor=vec4(vec3(light),alpha*mix(1.0,0.6,light));
 }

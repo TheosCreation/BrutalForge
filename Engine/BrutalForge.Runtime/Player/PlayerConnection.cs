@@ -39,7 +39,8 @@ public sealed class PlayerConnection : IDisposable
     private long frameVersion;
     /// <summary>Scene Camera Request.</summary>
     /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Player.SceneCameraRequest.html">Open in Script Reference</seealso>.</remarks>
-    public sealed record SceneCameraRequest(int Width, int Height, float3 Eye, float3 Forward, float3 Up, float Fov, bool Grid, float OrthographicHeight = 0);
+    public sealed record SceneCameraRequest(int Width, int Height, float3 Eye, float3 Forward, float3 Up, float Fov, bool Grid, float OrthographicHeight = 0,
+        Rendering.SceneViewMode ViewMode = Rendering.SceneViewMode.Lit);
     private bool framePresented;
     private string? inspectedObject;
     private long nextInspection;
@@ -415,7 +416,7 @@ public sealed class PlayerConnection : IDisposable
             return;
         }
         var parts = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if ((parts.Length != 13 && parts.Length != 14) || !int.TryParse(parts[0], out var width) || !int.TryParse(parts[1], out var height) || width < 1 || height < 1 || width > MaxFrameWidth || height > MaxFrameHeight)
+        if (parts.Length is < 13 or > 15 || !int.TryParse(parts[0], out var width) || !int.TryParse(parts[1], out var height) || width < 1 || height < 1 || width > MaxFrameWidth || height > MaxFrameHeight)
             return;
         var numbers = new float[10];
         for (var i = 0; i < numbers.Length; i++)
@@ -424,8 +425,12 @@ public sealed class PlayerConnection : IDisposable
         if (!bool.TryParse(parts[12], out var grid))
             return;
         var orthographicHeight = 0f;
-        if(parts.Length == 14 && (!float.TryParse(parts[13], NumberStyles.Float, CultureInfo.InvariantCulture, out orthographicHeight) || !float.IsFinite(orthographicHeight) || orthographicHeight < 0)) return;
-        Volatile.Write(ref sceneCamera, new(width, height, new(numbers[0], numbers[1], numbers[2]), new(numbers[3], numbers[4], numbers[5]), new(numbers[6], numbers[7], numbers[8]), numbers[9], grid, orthographicHeight));
+        if(parts.Length >= 14 && (!float.TryParse(parts[13], NumberStyles.Float, CultureInfo.InvariantCulture, out orthographicHeight) || !float.IsFinite(orthographicHeight) || orthographicHeight < 0)) return;
+        // The editor's Scene view mode (Lit, Unlit, Wireframe); older editors send none.
+        var viewMode = Rendering.SceneViewMode.Lit;
+        if (parts.Length == 15 && (!Enum.TryParse(parts[14], out viewMode) || !Enum.IsDefined(viewMode)))
+            return;
+        Volatile.Write(ref sceneCamera, new(width, height, new(numbers[0], numbers[1], numbers[2]), new(numbers[3], numbers[4], numbers[5]), new(numbers[6], numbers[7], numbers[8]), numbers[9], grid, orthographicHeight, viewMode));
     }
     public void Dispose()
     {

@@ -17,8 +17,8 @@ public sealed partial class SceneRenderer
     public float FaceGridSize { get; set; }
     /// <summary>Major face grid lines fall every this many world units, or on every line when the grid is coarser.</summary>
     public const float FaceGridMajorSpacing = 2;
-    /// <summary>Face grid opacity, like TrenchBroom's grid alpha preference (0-1).</summary>
-    public float FaceGridOpacity { get; set; } = .6f;
+    /// <summary>Face grid opacity, like TrenchBroom's grid alpha preference (0-1, default 0.5 as there).</summary>
+    public float FaceGridOpacity { get; set; } = .5f;
     internal readonly RenderTarget faceGridScene = new();
 
     [StructLayout(LayoutKind.Sequential)]
@@ -42,7 +42,7 @@ public sealed partial class SceneRenderer
 
     /// <summary>
     /// Draws the face grid over the brush faces of the view just rendered into <paramref name="target"/>: depth tested against
-    /// it, never written. A copy of the view picks each line's colour from the surface under it.
+    /// it, never written. A blurred copy of the view picks each line's colour from the surface around it.
     /// </summary>
     internal void DrawFaceGrid(RenderCamera camera, float4x4 projection, RenderTarget target, int2 size)
     {
@@ -62,6 +62,9 @@ public sealed partial class SceneRenderer
         Viewport(0, 0, size.X, size.Y);
         ActiveTexture(GL_TEXTURE0);
         BindTexture(GL_TEXTURE_2D, faceGridScene.Texture.Id);
+        // The shader reads a coarse mip level: the view blurred, so each line's colour follows the surface, not its texels.
+        GenerateMipmap(GL_TEXTURE_2D);
+        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR_MIPMAP_LINEAR);
         faceGridProgram.Use();
         faceGridProgram.Uniform(FaceGridUniform("uScene"), 0);
         faceGridProgram.Uniform(FaceGridUniform("uViewSize"), new float2(size.X, size.Y));

@@ -47,6 +47,8 @@ flat in int material;
 in vec2 textureUv;
 flat in float useTexture;
 uniform sampler2D uTexture;
+// Editor view mode (SceneViewMode): 0 lit, 1 unlit, 2 wireframe.
+uniform int uViewMode;
 out vec4 result;
 float noise(vec3 p) {return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 void main() {
@@ -76,8 +78,10 @@ void main() {
         amount=floor(amount*(aoControl.y-1)+.5)/(aoControl.y-1);
         visibility=1-aoControl.x*amount;
     }
+    if(uViewMode==2) {result=vec4(.72,.78,.88,1);return;}
     vec4 albedo=useTexture>.5?texture(uTexture,textureUv):vec4(1);
     // A transparent texel must not write depth or hide geometry behind the cutout.
     if(baseAlpha*albedo.a<=.001) discard;
+    if(uViewMode==1) {result=vec4(baseColor*albedo.rgb*tint+emissive,baseAlpha*albedo.a);return;}
     result=vec4(baseColor*albedo.rgb*(vertexLighting+max(uAmbient,vec3(0)))*tint*mix(aoTint,vec3(1),visibility)+emissive,baseAlpha*albedo.a);
 }

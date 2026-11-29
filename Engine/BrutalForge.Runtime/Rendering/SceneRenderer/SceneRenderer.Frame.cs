@@ -30,28 +30,34 @@ public sealed partial class SceneRenderer
         GlFramebuffer output, float alpha, int portalView, bool grid, bool history, Action? beforePost = null)
     {
         ApplyFinishedAmbientOcclusion();
+        // Probes bake before an Unlit or Wireframe view turns lighting off: they are cached and shared with Lit views.
         BakeReflectionProbes(world, alpha);
-        RenderPortals(world, eye, forward, up, projection, size, alpha, portalView);
-        worldPostTarget.Resize(size.X, size.Y);
-        BindFramebuffer(GL_FRAMEBUFFER, worldPostTarget.Framebuffer);
-        Viewport(0, 0, size.X, size.Y);
-        Disable(GlCapability.ScissorTest);
-        Disable(GlCapability.Blend);
-        // Draw both sides of world surfaces, including after other renderers change GL state.
-        Disable(GlCapability.CullFace);
-        Enable(GlCapability.DepthTest);
-        DepthMask(true);
-        ClearColor(ViewClearColor);
-        Clear(GlClearBit.Color | GlClearBit.Depth);
-        renderingPostWorld = true;
+        var lighting = Lighting;
+        if (activeViewMode != SceneViewMode.Lit)
+            Lighting = false;
         try
         {
+            RenderPortals(world, eye, forward, up, projection, size, alpha, portalView);
+            worldPostTarget.Resize(size.X, size.Y);
+            BindFramebuffer(GL_FRAMEBUFFER, worldPostTarget.Framebuffer);
+            Viewport(0, 0, size.X, size.Y);
+            Disable(GlCapability.ScissorTest);
+            Disable(GlCapability.Blend);
+            // Draw both sides of world surfaces, including after other renderers change GL state.
+            Disable(GlCapability.CullFace);
+            Enable(GlCapability.DepthTest);
+            DepthMask(true);
+            ClearColor(ViewClearColor);
+            Clear(GlClearBit.Color | GlClearBit.Depth);
+            renderingPostWorld = true;
             DrawScene(world, eye, forward, up, projection, alpha, size, float4.Zero, grid);
             beforePost?.Invoke();
         }
         finally
         {
             renderingPostWorld = false;
+            WireframeEdges(false);
+            Lighting = lighting;
         }
         ApplyPostProcessing(worldPostTarget, output, size, float4x4.CreateLookAt(eye, eye + forward, up) * projection, eye, history);
     }
@@ -105,6 +111,7 @@ public sealed partial class SceneRenderer
             return 0;
         var target = game ? gameViewTarget : sceneViewTarget;
         target.Resize(width, height);
+        activeViewMode = game ? SceneViewMode.Lit : SceneViewMode;
         try
         {
             var size = new int2(width, height);
@@ -118,15 +125,18 @@ public sealed partial class SceneRenderer
             RenderWorldView(world, camera.Eye, camera.Forward, camera.Up, projection, size, target.Framebuffer, alpha, game ? 1 : 2, grid, history: false);
             if (!game && prefabPlacementPreview is { } placement)
                 DrawPrefabPlacementPreview(placement.PrefabId, placement.Position);
-            if (!game)
+            if (!game && !WireframeView)
                 DrawFaceGrid(camera, projection, target, size);
-            DrawGameViewShadow(world, alpha);
+            if (!WireframeView)
+                DrawGameViewShadow(world, alpha);
             if (selectedEntity != null)
             {
                 DrawSelectedMeshOutline(world, selectedEntity, camera, projection);
                 DrawSelectedColliders(world, selectedEntity, camera, projection);
             }
+            WireframeEdges(true);
             DrawGameViewActors(world, camera, size);
+            WireframeEdges(false);
             DrawVoidConsumption(camera.Eye, world.Time);
             if (readback is { } pixels && pixels.Length >= width * height * 4)
                 fixed (byte* data = pixels)
@@ -136,6 +146,8 @@ public sealed partial class SceneRenderer
         }
         finally
         {
+            WireframeEdges(false);
+            activeViewMode = SceneViewMode.Lit;
             BindFramebuffer(GL_FRAMEBUFFER, default);
             Viewport(0, 0, framebuffer.X, framebuffer.Y);
         }

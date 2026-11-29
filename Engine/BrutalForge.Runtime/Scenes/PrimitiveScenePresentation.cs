@@ -18,7 +18,7 @@ internal static class PrimitiveScenePresentation
         foreach (var presenter in windows.Values) presenter.Dispose();
     }
 
-    internal static void Draw(SceneDocument scene, float2 origin, float2 size, float3 eye, float4x4 vp, PrimitiveMaterialLibrary? materials = null)
+    internal static void Draw(SceneDocument scene, float2 origin, float2 size, float3 eye, float4x4 vp, PrimitiveMaterialLibrary? materials = null, SceneViewMode viewMode = SceneViewMode.Lit)
     {
         if(size.X<1 || size.Y<1) return;
         var geometry=PrimitiveSceneGeometry.Get(scene,backgroundUpdates:true,materials:materials);
@@ -28,7 +28,7 @@ internal static class PrimitiveScenePresentation
         var id=ImGui.GetID("primitive-scene"u8);
         if(!windows.TryGetValue(id,out var presenter)) windows[id]=presenter=new Presenter();
         var ambient=SceneLighting.ReadAmbient(scene.Root);
-        presenter.Draw(geometry,origin,size,vp,new float3(ambient.R,ambient.G,ambient.B));
+        presenter.Draw(geometry,origin,size,vp,new float3(ambient.R,ambient.G,ambient.B),viewMode);
     }
 
     private sealed class Presenter : IDisposable
@@ -80,7 +80,7 @@ internal static class PrimitiveScenePresentation
             TexParameterFloat(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,(int)GL_REPEAT);
             textures[path]=texture;return texture;
         }
-        public void Draw(PrimitiveSceneGeometry.Geometry geometry, float2 origin, float2 size, float4x4 vp, float3 ambient)
+        public unsafe void Draw(PrimitiveSceneGeometry.Geometry geometry, float2 origin, float2 size, float4x4 vp, float3 ambient, SceneViewMode viewMode)
         {
             Span<int> framebuffer=stackalloc int[1];GetIntegerv(GL_FRAMEBUFFER_BINDING,framebuffer);
             Span<int> viewport=stackalloc int[4];GetIntegerv(GL_VIEWPORT,viewport);
@@ -88,6 +88,7 @@ internal static class PrimitiveScenePresentation
             Span<int> priorVao=stackalloc int[1];GetIntegerv(GL_VERTEX_ARRAY_BINDING,priorVao);
             Span<int> priorBuffer=stackalloc int[1];GetIntegerv(GL_ARRAY_BUFFER_BINDING,priorBuffer);
             ActiveTexture(GL_TEXTURE0);Span<int> priorTexture=stackalloc int[1];GetIntegerv(GL_TEXTURE_BINDING_2D,priorTexture);
+            var wireframe=viewMode==SceneViewMode.Wireframe;
             var depth=IsEnabled(GL_DEPTH_TEST);var blend=IsEnabled(GL_BLEND);
             var cull=IsEnabled(GL_CULL_FACE);var scissor=IsEnabled(GL_SCISSOR_TEST);
             Span<int> winding=stackalloc int[1];GetIntegerv(GL_FRONT_FACE,winding);
@@ -105,6 +106,9 @@ internal static class PrimitiveScenePresentation
                 // Ambient is scene-wide and changes directly with the inspector; only direct light needs a bake.
                 program.Uniform(program.GetUniformLocation("uAmbient\0"u8),ambient);
                 program.Uniform(program.GetUniformLocation("uTexture\0"u8),0);
+                // Editor view modes (SceneViewMode): 1 unlit, 2 wireframe (triangle edges in one colour, back faces included).
+                program.Uniform(program.GetUniformLocation("uViewMode\0"u8),(int)viewMode);
+                if(wireframe) Native.glPolygonMode(GlFace.FrontAndBack,(GlEnum)GL_LINE);
                 // Keep static room vertices resident while uploading only animated mesh vertices.
                 foreach (var transparent in new[] { false, true })
                 foreach (var layer in geometry.Environment is { } environment ? new[] { environment, geometry } : new[] { geometry })
@@ -120,7 +124,7 @@ internal static class PrimitiveScenePresentation
                     for(uint i=0;i<widths.Length;i++) VertexAttribute(new(i,(int)widths[i],(GlEnum)GL_FLOAT,GlScaling.Float,104,offsets[i]));
                     foreach(var range in layer.Ranges.Where(r => r.Transparent == transparent))
                     {
-                        if(range.Cull) Enable(GlCapability.CullFace);else Disable(GlCapability.CullFace);
+                        if(range.Cull && !wireframe) Enable(GlCapability.CullFace);else Disable(GlCapability.CullFace);
                         if(range.Transparent) {Enable(GlCapability.Blend);BlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);DepthMask(false);}
                         else {Disable(GlCapability.Blend);DepthMask(true);}
                         ActiveTexture(GL_TEXTURE0);BindTexture(GL_TEXTURE_2D,range.Texture==null?0:Texture(range.Texture).Id);
@@ -130,6 +134,7 @@ internal static class PrimitiveScenePresentation
             }
             finally
             {
+                if(wireframe) Native.glPolygonMode(GlFace.FrontAndBack,(GlEnum)GL_FILL);
                 BindFramebuffer(GL_FRAMEBUFFER,new GlFramebuffer((uint)framebuffer[0]));
                 Viewport(viewport[0],viewport[1],viewport[2],viewport[3]);
                 new GlProgram((uint)priorProgram[0]).Use();new GlVertexArray((uint)priorVao[0]).Bind();

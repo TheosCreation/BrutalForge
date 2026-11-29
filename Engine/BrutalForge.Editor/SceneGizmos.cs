@@ -31,6 +31,7 @@ public sealed partial class EditorApp
 {
     private int transformTool = 7;
     private bool localGizmo = true, showGrid = true, moveSnap = true, stopAtCollisions;
+    private BrutalForge.Runtime.Rendering.SceneViewMode sceneViewMode;
     private bool collisionIncludesColliders = true;
     private float moveSnapStep = 1;
     private float4x4 groupGizmoPreview;
@@ -69,6 +70,17 @@ public sealed partial class EditorApp
             ImGui.EndCombo();
         }
         if (SceneToolbarIcon("icons", "Show scene icons", showSceneIcons)) showSceneIcons = !showSceneIcons;
+        ToolbarNext(UiPixels(96));
+        ImGui.SetNextItemWidth(UiPixels(96));
+        var viewModes = ImGui.BeginCombo("##view-mode"u8, U8.Get(sceneViewMode.ToString()));
+        if (!viewModes && ImGui.IsItemHovered())
+            ImGui.SetTooltip("View mode: Lit (final render), Unlit (textures and colours without lighting) or Wireframe (triangle edges)."u8);
+        if (viewModes)
+        {
+            foreach (var mode in Enum.GetValues<BrutalForge.Runtime.Rendering.SceneViewMode>())
+                if (ImGui.Selectable(U8.Get(mode.ToString()), sceneViewMode == mode)) sceneViewMode = mode;
+            ImGui.EndCombo();
+        }
     }
     private bool SceneToolbarIcon(string icon, string tooltip, bool active = false, bool first = false)
     {

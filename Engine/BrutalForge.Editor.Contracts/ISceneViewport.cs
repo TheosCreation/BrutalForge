@@ -58,6 +58,10 @@ public interface ISceneViewport : IDisposable
     void SetFaceGrid(float size)
     {
     }
+    /// <summary>How the Scene view draws the world: the final lit render, unlit materials, or a wireframe.</summary>
+    void SetViewMode(SceneViewMode mode)
+    {
+    }
     bool TryGetPlacementPosition(float3 origin, float3 direction, out float3 position)
     {
         position = default;

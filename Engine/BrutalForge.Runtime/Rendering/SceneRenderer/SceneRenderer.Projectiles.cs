@@ -69,7 +69,7 @@ public sealed partial class SceneRenderer
             }
             WorldUniform(Uniform("uBakedLighting"), 0);
             WorldUniform(Uniform("uAlphaCutoff"), material.AlphaCutoff);
-            WorldUniform(Uniform("uHasTexture"), UseTextures && texture != 0 ? 1 : 0);
+            WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
             WorldUniform(Uniform("uTint"), float3.One);
             BindTexture(GL_TEXTURE_2D, texture);
             FrontFace(source.Clockwise ^ projectileInstances[0].Pose.GetDeterminant() < 0 ? GlFrontFace.Clockwise : GlFrontFace.CounterClockwise);

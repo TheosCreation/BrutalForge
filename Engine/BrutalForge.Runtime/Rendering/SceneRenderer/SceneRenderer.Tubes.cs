@@ -64,7 +64,7 @@ public sealed partial class SceneRenderer
             ApplyGameMaterial(material);
             WorldUniform(Uniform("uBakedLighting"), 0);
             WorldUniform(Uniform("uTint"), new float3(1));
-            WorldUniform(Uniform("uHasTexture"), UseTextures && texture != 0 ? 1 : 0);
+            WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
             BindTexture(GL_TEXTURE_2D, texture);
             mesh.Mesh.Draw();
         }

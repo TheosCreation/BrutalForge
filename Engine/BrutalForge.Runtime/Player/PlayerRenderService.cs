@@ -98,6 +98,7 @@ public sealed class PlayerRenderService(PlayerHost host, SceneRenderer renderer,
         if (now < nextSceneFrame)
             return;
         view.BeginSceneView();
+        renderer.SceneViewMode = scene.ViewMode;
         renderer.RenderView(world, new(scene.Eye, scene.Forward, scene.Up, scene.Fov, scene.OrthographicHeight), scene.Width, scene.Height, size,
             alpha, game: false, grid: scene.Grid, queuedReadback: sceneReadback);
         nextSceneFrame = PlayerConnection.NextCaptureTime(now, 30);

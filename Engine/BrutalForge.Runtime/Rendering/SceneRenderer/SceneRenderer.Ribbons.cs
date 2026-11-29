@@ -52,7 +52,7 @@ public sealed partial class SceneRenderer
         Disable(GlCapability.CullFace);
         WorldUniform(Uniform("uBakedLighting"), 0);
         WorldUniform(Uniform("uAlphaCutoff"), visual.Material.AlphaCutoff);
-        WorldUniform(Uniform("uHasTexture"), UseTextures && visual.Texture != 0 ? 1 : 0);
+        WorldUniform(Uniform("uHasTexture"), SampleTextures && visual.Texture != 0 ? 1 : 0);
         WorldUniform(Uniform("uTint"), new float3(1));
         Enable(GlCapability.Blend);
         BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

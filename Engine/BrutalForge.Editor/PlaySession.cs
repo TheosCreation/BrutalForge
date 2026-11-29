@@ -7,6 +7,7 @@ using Brutal.Numerics;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Projects;
 using BrutalForge.Runtime.Player;
+using BrutalForge.Runtime.Rendering;
 using BrutalForge.Runtime.Logging;
 using BrutalForge.Editor.Contracts;
 using System.Text;
@@ -128,11 +129,11 @@ internal sealed class PlaySession : IDisposable
             input = inputMap.CreateViewAccessor(0, 0, MemoryMappedFileAccess.ReadWrite);
         }
     }
-    public void SetSceneCamera(ViewCamera camera, int width, int height, bool grid)
+    public void SetSceneCamera(ViewCamera camera, int width, int height, bool grid, SceneViewMode viewMode = SceneViewMode.Lit)
     {
         width = Math.Clamp(width, 1, 2048);
         height = Math.Clamp(height, 1, 2048);
-        var value = FormattableString.Invariant($"{width} {height} {camera.Eye.X:R} {camera.Eye.Y:R} {camera.Eye.Z:R} {camera.Forward.X:R} {camera.Forward.Y:R} {camera.Forward.Z:R} {camera.Up.X:R} {camera.Up.Y:R} {camera.Up.Z:R} {camera.Fov:R} {grid} {(camera.Orthographic ? camera.OrthographicHeight : 0):R}");
+        var value = FormattableString.Invariant($"{width} {height} {camera.Eye.X:R} {camera.Eye.Y:R} {camera.Eye.Z:R} {camera.Forward.X:R} {camera.Forward.Y:R} {camera.Forward.Z:R} {camera.Up.X:R} {camera.Up.Y:R} {camera.Up.Z:R} {camera.Fov:R} {grid} {(camera.Orthographic ? camera.OrthographicHeight : 0):R} {viewMode}");
         if (value == lastSceneCamera)
             return;
         lastSceneCamera = value;
