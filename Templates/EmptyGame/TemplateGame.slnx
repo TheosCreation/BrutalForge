@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/TemplateGame/">
+    <Project Path="Game/TemplateGame.Game.csproj" />
+    <Project Path="Player/TemplateGame.Player.csproj" />
+    <Project Path="Editor/TemplateGame.Editor.csproj" />
+    <File Path="game.project.xml" />
+  </Folder>
+</Solution>

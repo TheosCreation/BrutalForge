@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <BaseOutputPath>$(MSBuildThisFileDirectory).build/bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory).build/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**;**/artifacts/**;**/.build/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <EditorConfigFiles><Visible>false</Visible></EditorConfigFiles>
+  </ItemDefinitionGroup>
+</Project>

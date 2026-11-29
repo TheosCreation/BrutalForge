@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "BrutalForge",
+  "identity": "BrutalForge.EmptyGame",
+  "name": "BrutalForge Game",
+  "description": "A new BrutalForge game with Game, Player, Editor, Assets and ProjectSettings.",
+  "classifications": [ "Games", "BrutalForge" ],
+  "shortName": "brutal-game",
+  "sourceName": "TemplateGame",
+  "preferNameDirectory": true,
+  "defaultName": "NewGame",
+  "primaryOutputs": [
+    { "path": "TemplateGame.slnx" },
+    { "path": "Game/TemplateGame.Game.csproj" },
+    { "path": "Player/TemplateGame.Player.csproj" },
+    { "path": "Editor/TemplateGame.Editor.csproj" }
+  ],
+  "tags": { "language": "C#", "type": "solution", "hasMultipleProjects": "true" },
+  "symbols": {
+    "EngineRuntimeProject": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.Runtime/BrutalForge.Runtime.csproj", "replaces": "ENGINE_RUNTIME_PROJECT" },
+    "EngineEditorProject": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.Editor/BrutalForge.Editor.csproj", "replaces": "ENGINE_EDITOR_PROJECT" },
+    "EngineAssetCookingTargets": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.AssetCooking.targets", "replaces": "ENGINE_ASSET_COOKING_TARGETS" }
+  }
+}

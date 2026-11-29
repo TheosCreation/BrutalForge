@@ -1,0 +1,79 @@
+[
+  {
+    "name": "BRUTAL",
+    "role": "Game development framework",
+    "url": "https://ahwoo.com/brutal",
+    "scope": "runtime",
+    "files": ["ThirdParty/BRUTAL/NOTICE.txt", "ThirdParty/BRUTAL/LICENSE.txt"]
+  },
+  {
+    "name": "Dear ImGui",
+    "role": "Editor and game user interface",
+    "url": "https://github.com/ocornut/imgui",
+    "scope": "runtime",
+    "files": ["ThirdParty/Libraries/BRUTAL-IMGUI-THIRD-PARTY-NOTICES.txt"]
+  },
+  {
+    "name": "GLFW",
+    "role": "Windows and input",
+    "url": "https://www.glfw.org",
+    "scope": "runtime",
+    "files": ["ThirdParty/Libraries/BRUTAL-GLFW-THIRD-PARTY-NOTICES.txt"]
+  },
+  {
+    "name": "OpenAL Soft",
+    "role": "Default 3D audio backend",
+    "url": "https://openal-soft.org/",
+    "scope": "runtime",
+    "files": ["ThirdParty/OpenALSoft/NOTICE.txt", "ThirdParty/OpenALSoft/COPYING.txt"]
+  },
+  {
+    "name": "NVorbis",
+    "role": "Ogg Vorbis decoding",
+    "url": "https://github.com/NVorbis/NVorbis",
+    "scope": "runtime",
+    "files": ["ThirdParty/NVorbis/LICENSE.txt"]
+  },
+  {
+    "name": "OggVorbisEncoder",
+    "role": "Ogg Vorbis encoding (build-time audio cooking)",
+    "url": "https://github.com/SteveLillis/.NET-Ogg-Vorbis-Encoder",
+    "scope": "runtime",
+    "files": ["ThirdParty/OggVorbisEncoder/LICENSE.txt"]
+  },
+  {
+    "name": "NLayer",
+    "role": "MP3 decoding",
+    "url": "https://github.com/naudio/NLayer",
+    "scope": "runtime",
+    "files": ["ThirdParty/NLayer/LICENSE.txt"]
+  },
+  {
+    "name": "Jolt Physics",
+    "role": "Game physics",
+    "url": "https://github.com/jrouwe/JoltPhysics",
+    "scope": "game",
+    "files": ["ThirdParty/Libraries/BRUTAL-JOLT-THIRD-PARTY-NOTICES.txt"]
+  },
+  {
+    "name": "meshoptimizer",
+    "role": "Mesh processing",
+    "url": "https://github.com/zeux/meshoptimizer",
+    "scope": "game",
+    "files": ["ThirdParty/Libraries/BRUTAL-MESHOPTIMIZER-THIRD-PARTY-NOTICES.txt"]
+  },
+  {
+    "name": "Native File Dialog",
+    "role": "Editor file picker",
+    "url": "https://github.com/btzy/nativefiledialog-extended",
+    "scope": "editor",
+    "files": ["ThirdParty/Libraries/BRUTAL-NATIVEFILEDIALOG-THIRD-PARTY-NOTICES.txt"]
+  },
+  {
+    "name": "AssimpNetter / Assimp",
+    "role": "Model import tool · excluded from standalone players",
+    "url": "https://github.com/Saalvage/AssimpNetter",
+    "scope": "toolchain",
+    "files": ["ThirdParty/AssimpNetter/LICENSE.txt"]
+  }
+]

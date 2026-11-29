@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.20)
+project(BrutalForgeGizmo LANGUAGES CXX)
+if(NOT WIN32)
+  message(FATAL_ERROR "The editor's native ImGuizmo bridge currently targets Windows x64.")
+endif()
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/imgui.lib"
+  COMMAND "${CMAKE_AR}" /nologo /machine:x64 "/def:${IMGUI_DEF}" "/out:${CMAKE_BINARY_DIR}/imgui.lib"
+  DEPENDS "${IMGUI_DEF}")
+add_custom_target(imgui_import DEPENDS "${CMAKE_BINARY_DIR}/imgui.lib")
+add_library(BrutalForge.ImGuizmo SHARED GizmoBridge.cpp)
+add_dependencies(BrutalForge.ImGuizmo imgui_import)
+target_include_directories(BrutalForge.ImGuizmo PRIVATE vendor/imgui vendor/ImGuizmo)
+target_compile_features(BrutalForge.ImGuizmo PRIVATE cxx_std_17)
+target_compile_definitions(BrutalForge.ImGuizmo PRIVATE "IMGUI_API=__declspec(dllimport)" NOMINMAX)
+target_link_libraries(BrutalForge.ImGuizmo PRIVATE "${CMAKE_BINARY_DIR}/imgui.lib")
+set_target_properties(BrutalForge.ImGuizmo PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/bin/win-x64")

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>BrutalForge.Import</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../tools/BrutalForge.Import/*.cs" Exclude="../../tools/BrutalForge.Import/Program.cs" />
+    <ProjectReference Include="../BrutalForge.Runtime/BrutalForge.Runtime.csproj" />
+    <PackageReference Include="AssimpNetter" Version="6.0.5" />
+    <InternalsVisibleTo Include="BrutalForge.Tests" />
+    <InternalsVisibleTo Include="BrutalForge.Import" />  </ItemGroup>
+</Project>

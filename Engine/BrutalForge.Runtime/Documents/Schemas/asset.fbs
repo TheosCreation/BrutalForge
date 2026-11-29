@@ -1,0 +1,24 @@
+namespace BrutalForge.Runtime.Documents.Binary;
+
+table Attribute {
+  key:string (required);
+  value:string (required);
+}
+
+table Element {
+  name:string (required);
+  parent:int = -1;
+  attributes:[Attribute];
+  value:string;
+}
+
+table Asset {
+  version:uint = 1;
+  source_hash:string (required);
+  compiler:string (required);
+  elements:[Element] (required);
+}
+
+root_type Asset;
+file_identifier "BFAS";
+file_extension "bfbin";

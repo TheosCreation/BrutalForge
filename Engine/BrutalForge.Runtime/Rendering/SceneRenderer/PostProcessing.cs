@@ -1,0 +1,163 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Brutal.GlfwApi;
+using Brutal.TextureApi;
+using BrutalForge.Runtime.Assets;
+using BrutalForge.Runtime.Diagnostics;
+using BrutalForge.Runtime.Documents;
+using BrutalForge.Runtime.Logging;
+using BrutalForge.Runtime.Physics;
+using BrutalForge.Runtime.Scenes;
+using Brutal.Numerics;
+using System.Runtime.CompilerServices;
+using Brutal.OpenGlApi;
+using BrutalForge.Runtime.Rendering;
+using BrutalForge.Runtime.Text;
+using static Brutal.OpenGlApi.OpenGl;
+namespace BrutalForge.Runtime.Rendering;
+
+public sealed partial class SceneRenderer
+{
+    internal readonly RenderTarget worldPostTarget = new() { Hdr = true, SampleDepth = true };
+    internal GlProgram postProgram;
+    internal GlVertexArray postVao;
+    public PostProcessingSettings PostProcessing { get; } = PostProcessingSettings.Load();
+    internal bool renderingPostWorld, postHistoryValid;
+    internal float4x4 previousPostView;
+    internal float3 previousPostEye;
+    internal int2 previousPostSize;
+    internal double previousPostTime;
+    internal readonly Dictionary<string, int> postUniforms = [];
+    // Half-resolution ping-pong pair: bright pass into [0], then alternating blur passes.
+    internal readonly RenderTarget[] bloomTargets = [new() { Hdr = true }, new() { Hdr = true }];
+    internal GlProgram bloomProgram;
+    internal int bloomMode, bloomDirection, bloomThreshold, bloomKnee;
+    /// <summary>Extracts the HDR colour above the bloom threshold from <paramref name="source"/> and blurs it;
+    /// returns the blurred texture, which the post pass adds before tone mapping.</summary>
+    internal GlTexture RenderBloom(RenderTarget source, int2 size, PostProcessingSettings settings)
+    {
+        if (bloomProgram.Id == 0)
+        {
+            bloomProgram = Compile("bloom");
+            bloomMode = bloomProgram.GetUniformLocation("uMode"u8);
+            bloomDirection = bloomProgram.GetUniformLocation("uDirection"u8);
+            bloomThreshold = bloomProgram.GetUniformLocation("uThreshold"u8);
+            bloomKnee = bloomProgram.GetUniformLocation("uKnee"u8);
+        }
+        var half = new int2(Math.Max(1, size.X / 2), Math.Max(1, size.Y / 2));
+        foreach (var target in bloomTargets)
+            target.Resize(half.X, half.Y);
+        Viewport(0, 0, half.X, half.Y);
+        Disable(GlCapability.DepthTest);
+        Disable(GlCapability.CullFace);
+        Disable(GlCapability.Blend);
+        DepthMask(false);
+        bloomProgram.Use();
+        bloomProgram.Uniform(bloomProgram.GetUniformLocation("uSource"u8), 0);
+        bloomProgram.Uniform(bloomThreshold, settings.BloomThreshold);
+        bloomProgram.Uniform(bloomKnee, Math.Max(.0001f, settings.BloomThreshold * settings.BloomSoftKnee));
+        postVao.Bind();
+        ActiveTexture(GL_TEXTURE0);
+        BindFramebuffer(GL_FRAMEBUFFER, bloomTargets[0].Framebuffer);
+        BindTexture(GL_TEXTURE_2D, source.Texture.Id);
+        bloomProgram.Uniform(bloomMode, 0);
+        bloomProgram.Uniform(bloomDirection, new float2(1f / size.X, 1f / size.Y));
+        DrawArrays(GlTopology.Triangles, 3);
+        bloomProgram.Uniform(bloomMode, 1);
+        var texel = new float2(1f / half.X, 1f / half.Y) * settings.BloomSpread;
+        for (var pass = 0; pass < settings.BloomPasses * 2; pass++)
+        {
+            var horizontal = pass % 2 == 0;
+            BindFramebuffer(GL_FRAMEBUFFER, bloomTargets[horizontal ? 1 : 0].Framebuffer);
+            BindTexture(GL_TEXTURE_2D, bloomTargets[horizontal ? 0 : 1].Texture.Id);
+            bloomProgram.Uniform(bloomDirection, horizontal ? new float2(texel.X, 0) : new float2(0, texel.Y));
+            DrawArrays(GlTopology.Triangles, 3);
+        }
+        // An even number of passes always ends with the vertical blur written to [0].
+        return bloomTargets[0].Texture;
+    }
+    internal void ApplyPostProcessing(RenderTarget source, GlFramebuffer destination, int2 size, float4x4 view, float3 eye, bool history)
+    {
+        if (postProgram.Id == 0)
+            postProgram = Compile("post");
+        if (postVao.Id == 0)
+            postVao = GenVertexArray();
+        var now = visualClock.Elapsed.TotalSeconds;
+        var dt = now - previousPostTime;
+        var valid = history && postHistoryValid && size == previousPostSize && dt > 0 && dt < .15 && view != previousPostView && float3.Distance(eye, previousPostEye) < 10 &&
+            float3.Dot(new(view.M13, view.M23, view.M33), new(previousPostView.M13, previousPostView.M23, previousPostView.M33)) > .5f;
+        var settings = PostProcessing;
+        settings.Validate();
+        var bloom = settings.Enabled && settings.Bloom && settings.BloomIntensity > 0 ? RenderBloom(source, size, settings) : default;
+        BindFramebuffer(GL_FRAMEBUFFER, destination);
+        Viewport(0, 0, size.X, size.Y);
+        Disable(GlCapability.DepthTest);
+        Disable(GlCapability.CullFace);
+        Disable(GlCapability.Blend);
+        DepthMask(false);
+        postProgram.Use();
+        int U(string name)
+        {
+            if (!postUniforms.TryGetValue(name, out var location))
+                postUniforms[name] = location = postProgram.GetUniformLocation(U8.Get(name, stackalloc byte[256]));
+            return location;
+        }
+        postProgram.Uniform(U("uColor"), 0);
+        postProgram.Uniform(U("uDepth"), 1);
+        ActiveTexture(GL_TEXTURE0);
+        BindTexture(GL_TEXTURE_2D, source.Texture.Id);
+        ActiveTexture(GL_TEXTURE1);
+        BindTexture(GL_TEXTURE_2D, source.DepthTexture.Id);
+        postProgram.Uniform(U("uBloom"), 2);
+        ActiveTexture(GL_TEXTURE2);
+        BindTexture(GL_TEXTURE_2D, bloom.Id);
+        postProgram.Uniform(U("uBloomIntensity"), bloom.Id != 0 ? settings.BloomIntensity : 0);
+        float4x4.Invert(view, out float4x4 inverse);
+        postProgram.Uniform(U("uInverse"), (inverse));
+        postProgram.Uniform(U("uPrevious"), (valid ? previousPostView : view));
+        postProgram.Uniform(U("uTexel"), new float2(1f / size.X, 1f / size.Y));
+        postProgram.Uniform(U("uMotion"), settings.Enabled && valid ? Math.Clamp(MotionBlurAmount, 0, 1) * settings.MotionScale * Math.Clamp(1f / (60 * (float)dt), 0, 2) : 0);
+        postProgram.Uniform(U("uChromatic"), settings.Enabled ? Math.Clamp(ChromaticAmount, 0, 1) * settings.ChromaticScale : 0);
+        postProgram.Uniform(U("uBlur"), settings.Enabled ? settings.SoftBlur : 0);
+        postProgram.Uniform(U("uStart"), settings.FocusStart);
+        postProgram.Uniform(U("uEnd"), settings.FocusEnd);
+        postProgram.Uniform(U("uRadius"), settings.Enabled ? settings.FocusRadius : 0);
+        postProgram.Uniform(U("uExposure"), settings.ToneMapping == 0 ? Exposure * settings.Exposure / 1.25f : settings.Exposure);
+        postProgram.Uniform(U("uTone"), settings.ToneMapping);
+        postProgram.Uniform(U("uRetro"), RetroEffects ? 1 : 0);
+        postProgram.Uniform(U("uVoidConsumption"), Math.Clamp(sceneVisualFrame.VoidConsumption, 0, 1));
+        float3 voidFade = float3.Zero;
+        foreach (var boundary in sceneVisualFrame.Boundaries)
+            if (boundary.Style == LevelBoundaryStyle.DarkVoid && boundary.VoidEngulfDistance > 0
+                && (voidFade.Z == 0 || boundary.Height > voidFade.X))
+                voidFade = new(boundary.Height, boundary.VoidEngulfDistance, 1);
+        postProgram.Uniform(U("uVoidFade"), voidFade);
+        // The shader uses gl_VertexID; HUD attributes can point at an empty streaming buffer.
+        postVao.Bind();
+        DrawArrays(GlTopology.Triangles, 3);
+        DepthMask(true);
+        ActiveTexture(GL_TEXTURE2);
+        BindTexture(GL_TEXTURE_2D, 0);
+        ActiveTexture(GL_TEXTURE0);
+        worldProgram.Use();
+        WorldUniform(Uniform("uPostProcessHdr"), 0);
+        // Preserve world depth for guidance and editor selections drawn after the composite.
+        BindFramebuffer(GL_READ_FRAMEBUFFER, source.Framebuffer);
+        BindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
+        BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, size.X, size.Y, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        BindFramebuffer(GL_FRAMEBUFFER, destination);
+        Enable(GlCapability.DepthTest);
+        if (history)
+        {
+            previousPostView = view;
+            previousPostEye = eye;
+            previousPostSize = size;
+            previousPostTime = now;
+            postHistoryValid = true;
+        }
+    }
+    /// <summary>The player's motion blur and chromatic aberration amounts (0 to 1); games read them from their options.</summary>
+    /// <summary>Player preferences, 0 to 1.</summary>
+    internal float MotionBlurAmount { get; set; }
+    internal float ChromaticAmount { get; set; }
+}

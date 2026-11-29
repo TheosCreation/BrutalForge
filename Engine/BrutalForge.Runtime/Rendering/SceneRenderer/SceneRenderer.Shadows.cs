@@ -1,0 +1,320 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Brutal.TextureApi;
+using BrutalForge.Runtime.Diagnostics;
+using BrutalForge.Runtime.Documents;
+using BrutalForge.Runtime.Logging;
+using BrutalForge.Runtime.Physics;
+using BrutalForge.Runtime.Scenes;
+using BrutalForge.Runtime.Text;
+using Brutal.GlfwApi;
+using Brutal.Numerics;
+using BrutalForge.Runtime.Assets;
+using BrutalForge.Runtime.Rendering;
+using Brutal.OpenGlApi;
+using static Brutal.OpenGlApi.OpenGl;
+
+namespace BrutalForge.Runtime.Rendering;
+
+/// <summary>
+/// Real-time sun shadows (https://learnopengl.com/Advanced-Lighting/Shadows/Shadow-Mapping), cascaded
+/// (https://learnopengl.com/Guest-Articles/2021/CSM): the view up to the shadow distance is split into depth slices, and
+/// the scene's casters are drawn from the sun's direction into one depth map per slice, each an orthographic box around
+/// its slice, packed in a 2x2 atlas. Near cascades cover little ground at full resolution, far ones a lot, so shadow
+/// detail falls off with distance instead of stopping. The world shader uses the sharpest cascade containing a
+/// fragment (blending into the next near its edge), compares depths with bias and PCF, and fades shadows out towards
+/// the shadow distance. Each portal or mirror view renders its own cascades, so the player's body shadows appear there.
+/// </summary>
+public sealed partial class SceneRenderer
+{
+    internal const int ShadowTextureUnit = 8;
+    internal const int MaxShadowCascades = RenderPipelineAsset.MaxShadowCascades;
+    internal GlFramebuffer shadowFramebuffer;
+    internal GlTexture shadowTexture;
+    /// <summary>One cascade's map size; the atlas is this many texels per tile.</summary>
+    internal int shadowSize;
+    /// <summary>Atlas tiles per side: 1 for a single cascade, else 2.</summary>
+    internal int shadowAtlasTiles;
+    internal readonly float4x4[] shadowCascades = new float4x4[MaxShadowCascades];
+    internal readonly float4[] shadowCascadeParams = new float4[MaxShadowCascades];
+
+    /// <summary>
+    /// Renders the sun's shadow map for this view and binds it for the world shader; turns shadows off when the level has
+    /// no sun or shadows are disabled. Casters are drawn with the world shader in its depth-only mode, so level geometry,
+    /// sprites (by their alpha), enemies, physics props and editor previews cast the silhouettes they draw. The player's
+    /// own body and weapon cast only where that view draws them (portal and mirror views, a detached editor camera), not
+    /// in the first-person view. Leaves the world program in use with the camera's view-projection and clip plane.
+    /// </summary>
+    internal void RenderSunShadows(IRenderWorld world, float alpha, float3 eye, float3 forward, float4x4 view, float4x4 projection, float4 clip, int2 size)
+    {
+        if (!Pipeline.Shadows || !Lighting || Sun(world) is not { } sun)
+        {
+            WorldUniform(Uniform("uShadows"), 0);
+            return;
+        }
+        var settings = ShadowSettings.From(Pipeline);
+        if (settings.Strength <= 0)
+        {
+            WorldUniform(Uniform("uShadows"), 0);
+            return;
+        }
+        // Saved first: creating the map rebinds the framebuffer.
+        Span<int> binding = stackalloc int[1];
+        GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, binding);
+        Span<int> viewport = stackalloc int[4];
+        GetIntegerv(GL_VIEWPORT, viewport);
+        var cull = IsEnabled(GL_CULL_FACE);
+        var scissor = IsEnabled(GL_SCISSOR_TEST);
+        // Portal and mirror views draw one cascade over the whole shadow distance: each such view re-renders the casters,
+        // and a full cascade set per opening (three openings in view = four times the main view's shadow work) halved
+        // the frame rate. Their images are smaller than the screen, so they need less shadow detail. The atlas keeps
+        // the main view's size so switching between views never reallocates it.
+        var cascades = currentPortalView != null ? 1 : settings.Cascades;
+        EnsureShadowMap(settings.Resolution, settings.Cascades);
+        var towards = float3.Normalize(sun.Direction);
+        var up = MathF.Abs(towards.Y) > .99f ? float3.UnitZ : float3.UnitY;
+        var lightRotation = float4x4.CreateLookAt(float3.Zero, -towards, up);
+        float4x4.Invert(lightRotation, out var inverseLightRotation);
+        float4x4.Invert(view, out var inverseView);
+        var pcf = settings.Softness;
+        for (var i = 0; i < cascades; i++)
+        {
+            var (center, radius) = CascadeSphere(inverseView, projection,
+                ShadowCascadeSplit(i, cascades, settings.Distance, settings.Split), ShadowCascadeSplit(i + 1, cascades, settings.Distance, settings.Split));
+            // Casters up to this far behind the box towards the sun (tall walls, cliffs) still shadow it.
+            var depthReach = radius + 200;
+            // Move the box in whole shadow-map texels so shadow edges do not shimmer as the camera moves.
+            var texel = radius * 2 / shadowSize;
+            var local = float3.Transform(center, lightRotation);
+            local = new(MathF.Floor(local.X / texel) * texel, MathF.Floor(local.Y / texel) * texel, local.Z);
+            center = float3.Transform(local, inverseLightRotation);
+            var lightView = float4x4.CreateLookAt(center + towards * depthReach, center, up);
+            shadowCascades[i] = lightView * float4x4.CreateOrthographicOffCenter(-radius, radius, -radius, radius, 0, depthReach + radius);
+            // Normal offset in world units of this cascade's texels, a small constant depth bias (depth spans the box's
+            // length), the edge margin the PCF kernel needs to stay inside the cascade's tile, and the atlas's tiles per
+            // side (portal views draw one cascade into the main view's 2x2 atlas).
+            shadowCascadeParams[i] = new(settings.Bias * texel, .5f * texel / (depthReach + radius), (pcf + 1.5f) / shadowSize, shadowAtlasTiles);
+        }
+
+        // The map is the render target now: nothing may sample it during the pass.
+        ActiveTexture(GL_TEXTURE0 + ShadowTextureUnit);
+        BindTexture(GL_TEXTURE_2D, 0);
+        ActiveTexture(GL_TEXTURE0);
+        BindFramebuffer(GL_FRAMEBUFFER, shadowFramebuffer);
+        // The portal scissor belongs to the color target's viewport, not the shadow atlas.
+        Disable(GlCapability.ScissorTest);
+        Enable(GlCapability.DepthTest);
+        Disable(GlCapability.Blend);
+        DepthMask(true);
+        // Clears the whole atlas; each cascade then draws into its own tile.
+        Viewport(0, 0, shadowSize * shadowAtlasTiles, shadowSize * shadowAtlasTiles);
+        Clear(GlClearBit.Depth);
+        // Shadow work is not part of the view: keep it out of the frame's draw and upload statistics.
+        var (viewDrawCalls, viewUniformUploads) = (drawCalls, UniformUploads);
+        renderingShadowMap = true;
+        try
+        {
+            for (var i = 0; i < cascades; i++)
+            {
+                Viewport(i % 2 * shadowSize, i / 2 * shadowSize, shadowSize, shadowSize);
+                DrawShadowCasters(world, alpha, eye, forward, shadowCascades[i], size);
+            }
+        }
+        finally
+        {
+            renderingShadowMap = false;
+            WorldUniform(Uniform("uShadowCaster"), 0);
+            // Draw modes casters may leave set; the view sets the rest of its uniforms after this.
+            WorldUniform(Uniform("uBlendMode"), 0);
+            WorldUniform(Uniform("uParticleMode"), 0);
+            WorldUniform(Uniform("uParticlePairedTextures"), 0);
+            WorldUniform(Uniform("uRigidPartBatch"), 0);
+            WorldUniform(Uniform("uRigidInstances"), 0);
+            WorldUniform(Uniform("uTrail"), 0);
+            WorldUniform(Uniform("uUnlit"), 0);
+            WorldUniform(Uniform("uWeatherParticles"), 0);
+            WorldUniform(Uniform("uPickupHologram"), 0f);
+            WorldUniform(Uniform("uViewmodel"), 0);
+            WorldUniform(Uniform("uTint"), float3.One);
+            WorldUniform(Uniform("uClipPlane"), clip);
+            Matrix("uViewProjection", view * projection);
+            Matrix("uModel", float4x4.Identity);
+            DepthMask(true);
+            Disable(GlCapability.Blend);
+            if (cull)
+                Enable(GlCapability.CullFace);
+            else
+                Disable(GlCapability.CullFace);
+            BindFramebuffer(GL_FRAMEBUFFER, new GlFramebuffer((uint)binding[0]));
+            Viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            if (scissor)
+                Enable(GlCapability.ScissorTest);
+            (drawCalls, UniformUploads) = (viewDrawCalls, viewUniformUploads);
+        }
+        worldProgram.Use();
+        ActiveTexture(GL_TEXTURE0 + ShadowTextureUnit);
+        BindTexture(GL_TEXTURE_2D, shadowTexture.Id);
+        ActiveTexture(GL_TEXTURE0);
+        WorldUniform(Uniform("uShadowMap"), ShadowTextureUnit);
+        WorldUniform(Uniform("uShadows"), 1);
+        WorldUniform(Uniform("uShadowCascades"), cascades);
+        for (var i = 0; i < cascades; i++)
+        {
+            Matrix(LightSpaceNames[i], shadowCascades[i]);
+            WorldUniform(Uniform(CascadeParamNames[i]), shadowCascadeParams[i]);
+        }
+        // PCF radius, one atlas texel in uv, and where shadows start fading out before the shadow distance.
+        WorldUniform(Uniform("uShadowParams"), new float4(pcf, 1f / (shadowSize * shadowAtlasTiles), settings.Distance * .8f, settings.Distance));
+        WorldUniform(Uniform("uShadowStrength"), settings.Strength);
+    }
+
+    internal static readonly string[] LightSpaceNames = Enumerable.Range(0, MaxShadowCascades).Select(i => $"uLightSpace[{i}]").ToArray();
+    internal static readonly string[] CascadeParamNames = Enumerable.Range(0, MaxShadowCascades).Select(i => $"uShadowCascadeParams[{i}]").ToArray();
+
+    /// <summary>The pipeline's shadow settings, clamped to what the renderer supports (pipeline assets are hand-editable).</summary>
+    internal readonly record struct ShadowSettings(int Cascades, float Distance, float Split, int Resolution, float Bias, int Softness, float Strength)
+    {
+        internal static ShadowSettings From(RenderPipelineAsset pipeline)
+        {
+            static float Safe(float v, float fallback, float lo, float hi) => float.IsFinite(v) ? Math.Clamp(v, lo, hi) : fallback;
+            return new(Math.Clamp(pipeline.ShadowCascades, 1, MaxShadowCascades), Safe(pipeline.ShadowDistance, 200, 5, 1000),
+                Safe(pipeline.ShadowCascadeSplit, .9f, 0, 1),
+                pipeline.ShadowResolution switch { <= 512 => 512, <= 1024 => 1024, <= 2048 => 2048, _ => 4096 },
+                Safe(pipeline.ShadowBias, 1.5f, 0, 8), Math.Clamp(pipeline.ShadowSoftness, 0, 2), Safe(pipeline.ShadowStrength, 1, 0, 1));
+        }
+    }
+
+    /// <summary>
+    /// Where cascade <paramref name="index"/> of <paramref name="count"/> starts, in view depth (index = count is the shadow
+    /// distance). <paramref name="logarithmic"/> (0–1, <see cref="RenderPipelineAsset.ShadowCascadeSplit"/>) blends an even
+    /// split with a logarithmic one, where each cascade covers a similar share of the screen.
+    /// </summary>
+    internal static float ShadowCascadeSplit(int index, int count, float distance, float logarithmic)
+    {
+        const float near = 1;
+        if (index <= 0)
+            return 0;
+        var t = (float)index / count;
+        return logarithmic * near * MathF.Pow(MathF.Max(distance, near) / near, t) + (1 - logarithmic) * distance * t;
+    }
+
+    /// <summary>
+    /// A sphere around the view's slice between two view depths. Its size depends only on the projection and the depths,
+    /// never on where the camera faces, so a cascade's texels keep their size (no shimmering) while the camera turns.
+    /// </summary>
+    internal static (float3 Center, float Radius) CascadeSphere(float4x4 inverseView, float4x4 projection, float near, float far)
+    {
+        float depth, radius;
+        if (projection.M44 == 0)
+        {
+            // Lateral reach per unit of depth (off-centre projections included). The smallest sphere through both corner
+            // rings has its centre on the view axis, at most at the far depth.
+            var x = (1 + MathF.Abs(projection.M31)) / projection.M11;
+            var y = (1 + MathF.Abs(projection.M32)) / projection.M22;
+            var spread = x * x + y * y;
+            depth = MathF.Min((near + far) * (1 + spread) * .5f, far);
+            radius = MathF.Sqrt((far - depth) * (far - depth) + far * far * spread);
+        }
+        else
+        {
+            var x = (1 + MathF.Abs(projection.M41)) / projection.M11;
+            var y = (1 + MathF.Abs(projection.M42)) / projection.M22;
+            depth = (near + far) * .5f;
+            radius = MathF.Sqrt((far - near) * (far - near) * .25f + x * x + y * y);
+        }
+        // Rounded up so tiny projection changes do not resize the cascade every frame.
+        radius = MathF.Ceiling(radius * 4) / 4;
+        // View space looks down -Z.
+        return (float3.Transform(new float3(0, 0, -depth), inverseView), radius);
+    }
+
+    /// <summary>
+    /// Draws everything that casts a sun shadow with the light's view-projection. Billboards keep facing the camera and
+    /// distance culling stays the camera's, so shadows match what this view shows.
+    /// </summary>
+    internal void DrawShadowCasters(IRenderWorld world, float alpha, float3 eye, float3 forward, float4x4 lightSpace, int2 size)
+    {
+        worldProgram.Use();
+        Matrix("uViewProjection", lightSpace);
+        WorldUniform(Uniform("uShadowCaster"), 1);
+        // The camera's eye keeps vertex snapping identical to the view's, so shadows line up with what is drawn.
+        WorldUniform(Uniform("uEye"), (eye));
+        WorldUniform(Uniform("uFabricationProgress"), 1f);
+        WorldUniform(Uniform("uTint"), float3.One);
+        Matrix("uModel", float4x4.Identity);
+        // Portal views clip what lies behind their opening; casters there still shade what the view sees.
+        WorldUniform(Uniform("uClipPlane"), float4.Zero);
+        var frustum = new ViewFrustum(lightSpace);
+        WorldUniform(Uniform("uBlendMode"), 0);
+        foreach (var mesh in opaqueDrawOrder)
+            DrawOpaqueMapMesh(mesh, world, alpha, eye, forward, frustum);
+        // Alpha-blended surfaces (sprites, cut-outs) cast where mostly opaque (world.glsl); additive glows and painted
+        // overlays never do.
+        WorldUniform(Uniform("uBlendMode"), 1);
+        foreach (var mesh in blendedShadowCasters)
+            DrawOpaqueMapMesh(mesh, world, alpha, eye, forward, frustum);
+        WorldUniform(Uniform("uBlendMode"), 0);
+        DrawGameShadowCasters(world, eye, forward, alpha, lightSpace, size, frustum);
+        Matrix("uViewProjection", lightSpace);
+        DepthMask(true);
+        Disable(GlCapability.Blend);
+    }
+
+    internal void EnsureShadowMap(int size, int cascades)
+    {
+        var tiles = cascades > 1 ? 2 : 1;
+        if (shadowSize == size && shadowAtlasTiles == tiles && shadowTexture.Id != 0)
+            return;
+        if (shadowFramebuffer.Id == 0)
+        {
+            Span<GlFramebuffer> f = stackalloc GlFramebuffer[1];
+            GenFramebuffers(f);
+            shadowFramebuffer = f[0];
+            Span<GlTexture> t = stackalloc GlTexture[1];
+            GenTextures(t);
+            shadowTexture = t[0];
+        }
+        unsafe
+        {
+            ActiveTexture(GL_TEXTURE0);
+            BindTexture(GL_TEXTURE_2D, shadowTexture.Id);
+            TexImage2D(GL_TEXTURE_2D, 0, (int)GL_DEPTH_COMPONENT24, size * tiles, size * tiles, 0, GL_DEPTH_COMPONENT, GL_FLOAT, null);
+        }
+        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_NEAREST);
+        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_NEAREST);
+        // Outside the map counts as lit: the shader also checks the range, this covers filtering at the edge.
+        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
+        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
+        BindTexture(GL_TEXTURE_2D, 0);
+        BindFramebuffer(GL_FRAMEBUFFER, shadowFramebuffer);
+        FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTexture.Id, 0);
+        DisableColorBuffers();
+        if (CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            throw new InvalidOperationException("The sun shadow map framebuffer is incomplete.");
+        BindFramebuffer(GL_FRAMEBUFFER, default);
+        shadowSize = size;
+        shadowAtlasTiles = tiles;
+    }
+
+    // glDrawBuffer/glReadBuffer(GL_NONE): a depth-only framebuffer. The bindings do not expose them.
+    internal static unsafe delegate* unmanaged<uint, void> drawBuffer, readBuffer;
+    internal static unsafe void DisableColorBuffers()
+    {
+        if (drawBuffer == null)
+        {
+            drawBuffer = (delegate* unmanaged<uint, void>)Glfw.GetProcAddress("glDrawBuffer\0"u8);
+            readBuffer = (delegate* unmanaged<uint, void>)Glfw.GetProcAddress("glReadBuffer\0"u8);
+        }
+        drawBuffer(0);
+        readBuffer(0);
+    }
+
+    internal void DisposeShadows()
+    {
+        if (shadowFramebuffer.Id != 0)
+            DeleteFramebuffers([shadowFramebuffer]);
+        if (shadowTexture.Id != 0)
+            DeleteTextures([shadowTexture]);
+    }
+}

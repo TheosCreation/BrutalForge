@@ -1,0 +1,71 @@
+using System.Text.Json;
+using BrutalForge.Runtime.Documents;
+using BrutalForge.Runtime.Projects;
+
+namespace BrutalForge.Editor;
+
+internal sealed class UserPreferences
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true, PropertyNameCaseInsensitive = true, WriteIndented = true };
+    internal static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BrutalForge", "Editor", "user-preferences.json");
+    private static string LegacyFilePath => Path.ChangeExtension(FilePath, ".json");
+    public int Version = 1;
+    public string Theme = "Dark", FontPath = "", Language = "en";
+    public string SourceIde = "Rider";
+    public string SourceIdeExecutable = "";
+    public float UiScale = 1, SceneSpeed = 10, SceneSpeedMultiplier = 1;
+    public bool RememberScene = true, ShowGrid = true, AutoCompileOnFocus = true, CompileOnSave;
+    public bool RenderDocEnabled;
+    public string RenderDocLibrary = "";
+    public int? RenderDocOverlayBits;
+    public string? RenderDocCapturePath;
+    public Dictionary<string, JsonElement> RenderDocCaptureOptions = [];
+    public static UserPreferences Load()
+    {
+        var result = new UserPreferences();
+        if (File.Exists(FilePath))
+            result = JsonSerializer.Deserialize<UserPreferences>(File.ReadAllText(FilePath), JsonOptions) ?? result;
+        else if (File.Exists(LegacyFilePath))
+            result.LoadLegacy(LegacyFilePath);
+        result.Normalize();
+        return result;
+    }
+    private void LoadLegacy(string path)
+    {
+        var xml = GameProject.ReadDocument(path);
+        Theme = (string?)xml.Property("theme") ?? "Dark";
+        FontPath = (string?)xml.Property("font") ?? "";
+        Language = (string?)xml.Property("language") == "zh-Hans" ? "zh-Hans" : "en";
+        UiScale = (float?)xml.Property("uiScale") ?? 1;
+        SceneSpeed = (float?)xml.Property("sceneSpeed") ?? 10;
+        SceneSpeedMultiplier = (float?)xml.Property("sceneSpeedMultiplier") ?? 1;
+        RememberScene = (bool?)xml.Property("rememberScene") ?? true;
+        ShowGrid = (bool?)xml.Property("showGrid") ?? true;
+        AutoCompileOnFocus = (bool?)xml.Property("autoCompileOnFocus") ?? true;
+        CompileOnSave = (bool?)xml.Property("compileOnSave") ?? false;
+    }
+    private void Normalize()
+    {
+        if (SourceIde is not ("Rider" or "VS Code" or "Visual Studio" or "Custom"))
+        {
+            SourceIde = "Rider";
+        }
+        SourceIdeExecutable ??= "";
+        RenderDocCaptureOptions ??= [];
+        if (Language != "zh-Hans")
+            Language = "en";
+        if (!float.IsFinite(UiScale) || UiScale is < .75f or > 2)
+            UiScale = 1;
+        if (!float.IsFinite(SceneSpeed) || SceneSpeed is < 1 or > 100)
+            SceneSpeed = 10;
+        if (!float.IsFinite(SceneSpeedMultiplier) || SceneSpeedMultiplier is < .1f or > 100)
+            SceneSpeedMultiplier = 1;
+    }
+    public void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        var temporary = FilePath + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(this, JsonOptions));
+        File.Move(temporary, FilePath, true);
+    }
+}

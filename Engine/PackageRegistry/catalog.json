@@ -1,0 +1,194 @@
+{
+    "version":  1,
+    "plugins":  [
+                    {
+                        "id":  "brutalforge.audio.openal",
+                        "version":  "1.25.2",
+                        "name":  "OpenAL Soft",
+                        "description":  "Default audio backend, included with the engine. WAV, Ogg and MP3 playback, positional effects, loops and music.",
+                        "author":  "OpenAL Soft contributors / BrutalForge",
+                        "license":  "LGPL-2.0-or-later (OpenAL Soft); MIT decoders",
+                        "website":  "https://openal-soft.org/",
+                        "category":  "Audio",
+                        "apiVersion":  1,
+                        "builtin":  true
+                    },
+                    {
+                        "id":  "brutalforge.audio.fmod",
+                        "version":  "1.1.0",
+                        "name":  "FMOD Audio",
+                        "description":  "Optional FMOD Core backend. Add your FMOD runtime from your SDK after installation; the package does not contain it.",
+                        "author":  "BrutalForge",
+                        "license":  "FMOD SDK terms apply to the supplied FMOD runtime",
+                        "website":  "https://www.fmod.com/download",
+                        "apiVersion":  1,
+                        "category":  "Audio",
+                        "entryAssembly":  "BrutalForge.Audio.Fmod.dll",
+                        "entryType":  "BrutalForge.Audio.Fmod.FmodPlugin",
+                        "runtimeFile":  "fmod.dll",
+                        "audioBackendId":  "fmod",
+                        "platforms":  [
+                                          "win-x64"
+                                      ],
+                        "downloadUrl":  "brutalforge.audio.fmod-1.1.0.bfplugin",
+                        "sha256":  "6e90ce2b1facc122b66b844ec9f715b0d0620191d740459c3802d085c6b1683e"
+                    },
+                    {
+                        "id":  "brutalforge.physics.box3d",
+                        "version":  "1.0.0",
+                        "name":  "Box3D Physics",
+                        "description":  "Optional Box3D 3D physics backend. The Windows x64 and Linux x64 native runtimes and Box3D MIT notice are included.",
+                        "author":  "BrutalForge",
+                        "license":  "MIT",
+                        "website":  "https://github.com/erincatto/box3d",
+                        "apiVersion":  1,
+                        "category":  "Physics",
+                        "entryAssembly":  "BrutalForge.Physics.Box3D.dll",
+                        "entryType":  "BrutalForge.Physics.Box3D.Box3DPlugin",
+                        "runtimeFile":  "box3d.dll",
+                        "physicsBackend3DId":  "box3d",
+                        "platforms":  [
+                                          "win-x64",
+                                          "linux-x64"
+                                      ],
+                        "runtimeFiles":  {
+                                             "win-x64":  "box3d.dll",
+                                             "linux-x64":  "libbox3d.so"
+                                         },
+                        "downloadUrl":  "brutalforge.physics.box3d-1.0.0.bfplugin",
+                        "sha256":  "3991e2d0dba9b5e763e894cdd690eeb730771dfa90650f51903f269cef4acba6"
+                    },
+                    {
+                        "id":  "brutalforge.steamworks",
+                        "version":  "1.3.0",
+                        "name":  "Steamworks",
+                        "description":  "Steam identity, overlay, achievements, leaderboards, lobbies, networking and optional SteamPipe publishing. Configure Steamworks in Player Settings. Supply steam_api64.dll for runtime support.",
+                        "author":  "BrutalForge",
+                        "license":  "Steamworks.NET: MIT; Steamworks SDK terms apply to the supplied native runtime",
+                        "website":  "https://steamworks.github.io/",
+                        "apiVersion":  1,
+                        "category":  "Platform",
+                        "entryAssembly":  "BrutalForge.Steamworks.dll",
+                        "entryType":  "BrutalForge.Steamworks.SteamPlugin",
+                        "runtimeFile":  "steam_api64.dll",
+                        "platforms":  [
+                                          "win-x64",
+                                          "linux-x64"
+                                      ],
+                        "editorAssembly":  "BrutalForge.Steamworks.Editor.dll",
+                        "runtimeFiles":  {
+                                             "win-x64":  "steam_api64.dll",
+                                             "linux-x64":  "libsteam_api.so"
+                                         },
+                        "downloadUrl":  "brutalforge.steamworks-1.3.0.bfplugin",
+                        "sha256":  "ce53f755236c753705e1d928e067b90e6874888931fc2ee963f26a3bb6c92223"
+                    },
+                    {
+                        "id":  "brutalforge.audio.steamaudio",
+                        "version":  "1.1.0",
+                        "name":  "Steam Audio",
+                        "description":  "Steam Audio acoustics extension for FMOD/OpenAL: HRTF, acoustic geometry, probe baking, occlusion, transmission and baked parametric reverb.",
+                        "author":  "BrutalForge",
+                        "license":  "Apache-2.0; bundled dependencies retain their licenses",
+                        "website":  "https://github.com/ValveSoftware/steam-audio",
+                        "apiVersion":  1,
+                        "category":  "Audio",
+                        "entryAssembly":  "BrutalForge.Audio.SteamAudio.dll",
+                        "entryType":  "BrutalForge.Audio.SteamAudio.SteamAudioPlugin",
+                        "runtimeFile":  "phonon.dll",
+                        "platforms":  [
+                                          "win-x64"
+                                      ],
+                        "downloadUrl":  "brutalforge.audio.steamaudio-1.1.0.bfplugin",
+                        "sha256":  "24ba9311739b8f2508f2ded66b9cf9702fb651ef8f5f8024f0034c8a5306d5dd"
+                    },
+                    {
+                        "id":  "brutalforge.networking.raknet",
+                        "version":  "1.0.0",
+                        "name":  "BRUTAL RakNet",
+                        "description":  "Reliable ordered UDP packet transport through BRUTAL RakNet.",
+                        "author":  "BrutalForge",
+                        "apiVersion":  1,
+                        "category":  "Networking",
+                        "entryAssembly":  "BrutalForge.Networking.RakNet.dll",
+                        "entryType":  "BrutalForge.Networking.RakNet.RakNetPlugin",
+                        "platforms":  [
+                                          "win-x64"
+                                      ],
+                        "downloadUrl":  "brutalforge.networking.raknet-1.0.0.bfplugin",
+                        "sha256":  "43ced16bf621e8c56ed9b92aedaa6053e227fdb07dbc489cb436944f572f21f0"
+                    },
+{
+    "id":  "brutalforge.networking.relay",
+    "version":  "1.0.0",
+    "name":  "Hosted Lobby Relay",
+    "description":  "Short room codes and outbound UDP tunnels for RakNet clients and separate local servers.",
+    "author":  "BrutalForge",
+    "apiVersion":  1,
+    "category":  "Networking",
+    "entryAssembly":  "BrutalForge.Networking.Relay.dll",
+    "entryType":  "BrutalForge.Networking.Relay.RelayPlugin",
+    "platforms":  [
+                      "win-x64"
+                  ],
+    "downloadUrl":  "brutalforge.networking.relay-1.0.0.bfplugin",
+    "sha256":  "a4b8d86f3ab7ce83027f0ccbcfd7ef3385d40edeae6171a4d8b71b8169f36b2d"
+},
+{
+    "id":  "brutalforge.voice.opus",
+    "version":  "1.0.0",
+    "name":  "Opus Voice",
+    "description":  "Push-to-talk microphone capture and jitter-buffered positional Opus voice playback.",
+    "author":  "BrutalForge",
+    "apiVersion":  1,
+    "category":  "Audio",
+    "entryAssembly":  "BrutalForge.Voice.Opus.dll",
+    "entryType":  "BrutalForge.Voice.Opus.OpusVoicePlugin",
+    "platforms":  [
+                      "win-x64"
+                  ],
+    "downloadUrl":  "brutalforge.voice.opus-1.0.0.bfplugin",
+    "sha256":  "31b25849ae01f2dbb0aae6db5dad293f89702424038292d21532d477a165ecef"
+}
+,
+{
+    "id":  "brutalforge.csg",
+    "version":  "1.0.0",
+    "name":  "CSG Modeling",
+    "description":  "ProBuilder-style CSG brushes with boolean operations and editor-time baking.",
+    "author":  "BrutalForge",
+    "license":  "MIT",
+    "apiVersion":  1,
+    "category":  "Modeling",
+    "entryAssembly":  "BrutalForge.Csg.dll",
+    "entryType":  "BrutalForge.Csg.CsgRuntimePlugin",
+    "editorAssembly":  "BrutalForge.Csg.Editor.dll",
+    "platforms":  [
+                      "win-x64",
+                      "linux-x64"
+                  ],
+    "downloadUrl":  "brutalforge.csg-1.0.0.bfplugin",
+    "sha256":  "37c0ce19a99e8fc238aa1e4fe8a1d4e25a87dac3efdebd4e11268811974544af"
+}
+,
+{
+    "id":  "brutalforge.terrain",
+    "version":  "1.0.0",
+    "name":  "Terrain",
+    "description":  "Low-poly sculptable heightfield terrain with vertex colour painting and static physics collision.",
+    "author":  "BrutalForge",
+    "license":  "MIT",
+    "apiVersion":  1,
+    "category":  "Modeling",
+    "entryAssembly":  "BrutalForge.Terrain.dll",
+    "entryType":  "BrutalForge.Terrain.TerrainRuntimePlugin",
+    "editorAssembly":  "BrutalForge.Terrain.Editor.dll",
+    "platforms":  [
+                      "win-x64",
+                      "linux-x64"
+                  ],
+    "downloadUrl":  "brutalforge.terrain-1.0.0.bfplugin",
+    "sha256":  "7a0b6b74a10e1d37db926b8bb37b4a6b4805bc5194e1479e04e86723a6eaec07"
+}
+]
+}

@@ -1,0 +1,144 @@
+using Brutal.OpenGlApi;
+using Brutal.Numerics;
+using static Brutal.OpenGlApi.OpenGl;
+
+namespace BrutalForge.Runtime.Rendering;
+
+public sealed partial class SceneRenderer
+{
+    internal static readonly float4 ViewClearColor = new(0.035f, 0.045f, 0.065f, 1);
+
+    /// <summary>A perspective (or orthographic, when <paramref name="orthographicHeight"/> is positive) projection with OpenGL's [-1,1] clip depth.</summary>
+    internal static float4x4 ViewProjection(float fov, float orthographicHeight, int2 size)
+    {
+        var projection = orthographicHeight > 0
+            ? float4x4.CreateOrthographic(orthographicHeight * size.X / size.Y, orthographicHeight, .04f, 3000)
+            : float4x4.CreatePerspectiveFieldOfView(fov * MathF.PI / 180, (float)size.X / size.Y, .04f, 3000);
+        // Convert System.Numerics' [0,1] clip depth to OpenGL [-1,1].
+        projection.M33 = 2 * projection.M33 - projection.M34;
+        projection.M43 = 2 * projection.M43 - projection.M44;
+        return projection;
+    }
+
+    /// <summary>
+    /// Renders the world from one camera into <paramref name="output"/>: settles ambient occlusion and reflection probes,
+    /// draws the portal views (<paramref name="portalView"/> picks their target set), the scene and post-processing.
+    /// <paramref name="beforePost"/> draws extra world geometry that post-processing should treat as part of the world.
+    /// The caller has set up GL state and cleared <paramref name="output"/>; overlays are drawn by the caller afterwards.
+    /// </summary>
+    internal void RenderWorldView(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 projection, int2 size,
+        GlFramebuffer output, float alpha, int portalView, bool grid, bool history, Action? beforePost = null)
+    {
+        ApplyFinishedAmbientOcclusion();
+        BakeReflectionProbes(world, alpha);
+        RenderPortals(world, eye, forward, up, projection, size, alpha, portalView);
+        worldPostTarget.Resize(size.X, size.Y);
+        BindFramebuffer(GL_FRAMEBUFFER, worldPostTarget.Framebuffer);
+        Viewport(0, 0, size.X, size.Y);
+        Disable(GlCapability.ScissorTest);
+        Disable(GlCapability.Blend);
+        // Draw both sides of world surfaces, including after other renderers change GL state.
+        Disable(GlCapability.CullFace);
+        Enable(GlCapability.DepthTest);
+        DepthMask(true);
+        ClearColor(ViewClearColor);
+        Clear(GlClearBit.Color | GlClearBit.Depth);
+        renderingPostWorld = true;
+        try
+        {
+            DrawScene(world, eye, forward, up, projection, alpha, size, float4.Zero, grid);
+            beforePost?.Invoke();
+        }
+        finally
+        {
+            renderingPostWorld = false;
+        }
+        ApplyPostProcessing(worldPostTarget, output, size, float4x4.CreateLookAt(eye, eye + forward, up) * projection, eye, history);
+    }
+
+    /// <summary>The resolution the world renders at for a quality setting (0: half, 1: three quarters, 2: full).</summary>
+    internal static int2 RenderSize(int2 output, int quality)
+    {
+        var scale = Math.Clamp(quality, 0, 2) switch
+        {
+            0 => .5f,
+            1 => .75f,
+            _ => 1f
+        };
+        return new(Math.Max(1, (int)(output.X * scale)), Math.Max(1, (int)(output.Y * scale)));
+    }
+
+    /// <summary>
+    /// Draws the game's frame to the window: the world from <paramref name="camera"/> at the <see cref="Quality"/> resolution,
+    /// post-processing, the game's overlays, then scales it to <paramref name="outputSize"/>.
+    /// </summary>
+    public void DrawFrame(IRenderWorld world, RenderCamera camera, int2 outputSize, float alpha)
+    {
+        var size = RenderSize(outputSize, Quality);
+        LastGameRenderSize = size;
+        var scaled = size.X != outputSize.X || size.Y != outputSize.Y;
+        if (scaled)
+            qualityTarget.Resize(size.X, size.Y);
+        BeginGameView(world, alpha, frame: true);
+        RenderWorldView(world, camera.Eye, camera.Forward, camera.Up, ViewProjection(camera.Fov, camera.OrthographicHeight, size), size,
+            scaled ? qualityTarget.Framebuffer : default, alpha, 0, grid: false, history: true, () => DrawGameFrameWorld(world, alpha));
+        DrawGameFrameOverlay(world, camera, size);
+        DrawVoidConsumption(camera.Eye, world.Time);
+        if (!scaled)
+            return;
+        Disable(GlCapability.ScissorTest);
+        BindFramebuffer(GL_READ_FRAMEBUFFER, qualityTarget.Framebuffer);
+        BindFramebuffer(GL_DRAW_FRAMEBUFFER, default);
+        BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, outputSize.X, outputSize.Y, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        BindFramebuffer(GL_FRAMEBUFFER, default);
+        Viewport(0, 0, outputSize.X, outputSize.Y);
+    }
+
+    /// <summary>
+    /// Draws a view to a texture (the editor's Scene and Game views, thumbnails) and returns it; optionally reads the pixels
+    /// back at once or queues the readback. Selection outlines are drawn for <paramref name="selectedEntity"/>.
+    /// </summary>
+    internal unsafe uint RenderView(IRenderWorld world, RenderCamera camera, int width, int height, int2 framebuffer, float alpha, bool game,
+        bool grid = false, string? selectedEntity = null, byte[]? readback = null, GpuFrameReadback? queuedReadback = null)
+    {
+        if (width <= 0 || height <= 0 || framebuffer.X <= 0 || framebuffer.Y <= 0)
+            return 0;
+        var target = game ? gameViewTarget : sceneViewTarget;
+        target.Resize(width, height);
+        try
+        {
+            var size = new int2(width, height);
+            var projection = ViewProjection(camera.Fov, camera.OrthographicHeight, size);
+            BeginGameView(world, alpha, frame: false);
+            BindFramebuffer(GL_FRAMEBUFFER, target.Framebuffer);
+            Viewport(0, 0, width, height);
+            DepthMask(true);
+            ClearColor(ViewClearColor);
+            Clear(GlClearBit.Color | GlClearBit.Depth);
+            RenderWorldView(world, camera.Eye, camera.Forward, camera.Up, projection, size, target.Framebuffer, alpha, game ? 1 : 2, grid, history: false);
+            if (!game && prefabPlacementPreview is { } placement)
+                DrawPrefabPlacementPreview(placement.PrefabId, placement.Position);
+            if (!game)
+                DrawFaceGrid(camera, projection);
+            DrawGameViewShadow(world, alpha);
+            if (selectedEntity != null)
+            {
+                DrawSelectedMeshOutline(world, selectedEntity, camera, projection);
+                DrawSelectedColliders(world, selectedEntity, camera, projection);
+            }
+            DrawGameViewActors(world, camera, size);
+            DrawVoidConsumption(camera.Eye, world.Time);
+            if (readback is { } pixels && pixels.Length >= width * height * 4)
+                fixed (byte* data = pixels)
+                    ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, data);
+            queuedReadback?.TryEnqueue(width, height);
+            return target.Texture.Id;
+        }
+        finally
+        {
+            BindFramebuffer(GL_FRAMEBUFFER, default);
+            Viewport(0, 0, framebuffer.X, framebuffer.Y);
+        }
+    }
+
+}

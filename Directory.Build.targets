@@ -1,0 +1,30 @@
+<Project>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(OutputType)' == 'WinExe'">
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="bin/**;obj/**;artifacts/**;.build/**" />
+    <Content Remove="bin/**;obj/**;artifacts/**;.build/**" />
+    <Folder Remove="bin/**;obj/**;artifacts/**;.build/**" />
+  </ItemGroup>
+  <!--
+    Editors load plugins from Games/*/Packages/Installed, not from build output. After a plugin project builds,
+    overwrite every installed copy of its assembly so plugin changes reach the editor without repackaging.
+    Only assemblies already installed are touched; packages and the registry still come from tools/Build-PluginPackages.ps1.
+    Only the editor's configuration (Debug; override with -p:InstalledPluginRefreshConfiguration=...) refreshes them:
+    validation/test configurations used to overwrite the installed copies on every build, even with no code change,
+    so the next Debug build copied them back, re-staged plugins and invalidated the editor's Play build cache.
+  -->
+  <PropertyGroup>
+    <InstalledPluginRefreshConfiguration Condition="'$(InstalledPluginRefreshConfiguration)' == ''">Debug</InstalledPluginRefreshConfiguration>
+  </PropertyGroup>
+  <Target Name="RefreshInstalledPluginAssemblies" AfterTargets="Build"
+          Condition="'$(SkipInstalledPluginRefresh)' != 'true' and '$(Configuration)' == '$(InstalledPluginRefreshConfiguration)' and $([System.String]::Copy('$(MSBuildProjectDirectory)').Replace('\','/').Contains('/Plugins/'))">
+    <ItemGroup>
+      <_InstalledPluginCopy Include="$(MSBuildThisFileDirectory)Games/*/Packages/Installed/*/*/$(TargetFileName)" />
+    </ItemGroup>
+    <Copy Condition="'@(_InstalledPluginCopy)' != ''" SourceFiles="@(_InstalledPluginCopy->'$(TargetPath)')" DestinationFiles="@(_InstalledPluginCopy)"
+          SkipUnchangedFiles="true" ContinueOnError="WarnAndContinue" />
+    <Message Condition="'@(_InstalledPluginCopy)' != ''" Importance="high" Text="$(TargetFileName) -> installed plugin copies refreshed (restart a running editor)." />
+  </Target>
+</Project>

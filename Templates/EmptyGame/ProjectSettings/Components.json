@@ -1,0 +1,32 @@
+{
+  "format": "brutalforge.asset",
+  "version": 1,
+  "kind": "components",
+  "attributes": {
+    "version": "1"
+  },
+  "entities": {},
+  "components": {},
+  "data": {
+    "component": {
+      "tag": "component",
+      "order": 0,
+      "attributes": {
+        "menu": "Spin",
+        "type": "TemplateGame.Spin"
+      },
+      "children": {
+        "property:speed": {
+          "tag": "property",
+          "order": 0,
+          "attributes": {
+            "name": "speed",
+            "type": "float"
+          },
+          "value": "1",
+          "children": {}
+        }
+      }
+    }
+  }
+}

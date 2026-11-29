@@ -1,0 +1,15 @@
+OpenAL Soft 1.25.2, by Chris Robinson and contributors.
+https://openal-soft.org/
+https://github.com/kcat/openal-soft/tree/1.25.2
+
+This distribution dynamically links the unmodified Windows x64 OpenAL Soft
+binary from openal-soft-1.25.2-bin.zip. The OpenAL Soft LGPL license is in
+COPYING.txt. The complete corresponding upstream source is included as
+openal-soft-1.25.2.tar.bz2 beside this notice.
+
+Binary archive SHA-256:
+67a0c4b800bd860c93c04f38caf8cbe4875f9c84700ac430efc451f70e265434
+Packaged OpenAL32.dll (upstream bin/Win64/soft_oal.dll) SHA-256:
+3963b06e319180700be0bcc0d027336664bb3a4975876b4a5442f10746fab5b4
+Corresponding source archive SHA-256:
+1dbaac44e7579d5bc8847ca8db4b2e8b9fd3961041f35ee20def4958301e1089

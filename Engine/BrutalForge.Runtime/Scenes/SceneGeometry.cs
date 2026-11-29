@@ -1,0 +1,60 @@
+using Brutal.Numerics;
+using BrutalForge.Runtime.Documents;
+using BrutalForge.Runtime.Assets;
+using BrutalForge.Runtime.Rendering;
+using BrutalForge.Runtime.Physics;
+
+namespace BrutalForge.Runtime.Scenes;
+
+/// <summary>Scene Geometry.</summary>
+/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.SceneGeometry.html">Open in Script Reference</seealso>.</remarks>
+public class SceneGeometry
+{
+    public string Name { get; set; } = "";
+    public AssetNode? GameData
+    {
+        get; init;
+    }
+    public GameAssetCatalog? GameAssets
+    {
+        get; init;
+    }
+    public Dictionary<string, GameMaterial> Materials { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, List<CollisionTriangle>> EntityCollision { get; } = [];
+    public HashSet<string> HiddenEntities { get; } = [];
+    public bool BakedLighting
+    {
+        get; set;
+    }
+    public LightmapAtlas? Lightmaps
+    {
+        get; set;
+    }
+    public List<MapSurface> Surfaces { get; } = [];
+    public List<CollisionTriangle> Collision { get; } = [];
+    public List<DynamicColliderGeometry> DynamicColliders { get; } = [];
+    public List<(string Entity, string? Owner, CollisionTriangle Triangle)> CollisionOrigins { get; } = [];
+    public List<string> Warnings { get; } = [];
+    public float3 Spawn { get; set; } = new(0, 1, 7);
+    public float SpawnYaw
+    {
+        get; set;
+    }
+    public float3 Min { get; set; } = new(float.MaxValue);
+    public float3 Max { get; set; } = new(float.MinValue);
+    public virtual IEnumerable<MapSurface> AllSurfaces => Surfaces;
+    /// <summary>Skinned parts an editor preview poses, by surface index.</summary>
+    internal Dictionary<int, Rendering.GameModel.SkinPart> PreviewSkinParts { get; } = [];
+    /// <summary>The scene file it was loaded from, when it came from one.</summary>
+    public string? SourcePath
+    {
+        get; init;
+    }
+    /// <summary>Where its entities are now and which are shown, once the scene is running.</summary>
+    public SceneRuntimeState? RuntimeState
+    {
+        get; set;
+    }
+}
+
+public sealed record DynamicColliderGeometry(string Owner, string Entity, CollisionTriangle[] Triangles);

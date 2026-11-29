@@ -1,0 +1,6 @@
+# Authored data stays readable and has consistent line endings across platforms.
+# Use normal text merges; validate authored data after merging.
+*.xml text eol=lf
+*.json text eol=lf
+*.fbs text eol=lf
+*.bfbin binary

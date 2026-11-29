@@ -1,0 +1,16 @@
+<idea-plugin>
+  <id>com.brutalforge.rider</id>
+  <name>BrutalForge</name>
+  <version>0.1.0</version>
+  <vendor>BrutalForge</vendor>
+  <description>Creates BrutalForge games and groups their projects in the current solution.</description>
+  <idea-version since-build="263" />
+  <depends>com.intellij.modules.rider</depends>
+  <actions>
+    <action id="BrutalForge.NewGame" class="com.brutalforge.rider.NewGameAction"
+            text="New BrutalForge Game…" description="Create a game under Games and add its projects to a solution folder">
+      <add-to-group group-id="SolutionExplorerPopupMenu" anchor="first" />
+      <add-to-group group-id="SolutionViewAddGroup.SolutionSection" anchor="first" />
+    </action>
+  </actions>
+</idea-plugin>

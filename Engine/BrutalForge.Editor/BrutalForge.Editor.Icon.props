@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <AssemblyTitle>BrutalForge Editor</AssemblyTitle>
+    <Product>BrutalForge Editor</Product>
+    <ApplicationIcon Condition="'$(ApplicationIcon)' == ''">$(MSBuildThisFileDirectory)../BrutalForge.Runtime/Branding/engine-icon.ico</ApplicationIcon>
+  </PropertyGroup>
+</Project>

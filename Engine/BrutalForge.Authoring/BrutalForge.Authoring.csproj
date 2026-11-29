@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><RootNamespace>BrutalForge.Editor</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../BrutalForge.Editor/*.cs" Exclude="../BrutalForge.Editor/Program.cs" />
+    <ProjectReference Include="../BrutalForge.Runtime/BrutalForge.Runtime.csproj" />
+    <ProjectReference Include="../BrutalForge.Editor.Contracts/BrutalForge.Editor.Contracts.csproj" />
+    <ProjectReference Include="../BrutalForge.Importing/BrutalForge.Importing.csproj" />
+    <ProjectReference Include="../../Plugins/BrutalForge.Csg/BrutalForge.Csg.csproj" />
+    <PackageReference Include="Ahwoo.BRUTAL.NativeFileDialog" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.BRUTAL.RenderDoc" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.BRUTAL.RenderDoc.ImGui" Version="2026.10.3" />
+    <InternalsVisibleTo Include="BrutalForge.Tests" />
+    <None Include="../BrutalForge.Editor/Branding/AnimationClip.png" Link="Branding/AnimationClip.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

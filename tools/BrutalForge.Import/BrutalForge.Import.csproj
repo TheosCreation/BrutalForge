@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>BrutalForge.Import</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="*.cs" />
+    <Compile Include="Program.cs" />
+    <ProjectReference Include="../../Engine/BrutalForge.Importing/BrutalForge.Importing.csproj" />
+    <InternalsVisibleTo Include="BrutalForge.Tests" />
+  </ItemGroup>
+</Project>

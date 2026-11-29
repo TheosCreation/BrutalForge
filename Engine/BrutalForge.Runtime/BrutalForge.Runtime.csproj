@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../BrutalForge.Dependencies.props" />
+  <PropertyGroup>
+    <RootNamespace>BrutalForge.Runtime</RootNamespace>
+  </PropertyGroup>
+  <!-- ScriptDocs configuration: dedicated build used by tools/Build-ScriptReference.ps1 for the docs website. -->
+  <PropertyGroup Condition="'$(Configuration)'=='ScriptDocs'">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591;1574</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0-rc.2.26504.105" />
+    <PackageReference Include="Google.FlatBuffers" Version="25.2.10" />
+    <PackageReference Include="NLayer" Version="3.0.0" />
+    <PackageReference Include="NVorbis" Version="1.0.0-rc.2" />
+    <PackageReference Include="OggVorbisEncoder" Version="1.2.2" />
+    <None Update="Shaders/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Branding/**/*;ThirdParty/**/*;NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Branding/**/*;ThirdParty/**/*" />
+    <EmbeddedResource Include="Documents/Schemas/*.fbs" />
+    <InternalsVisibleTo Include="YoureHereAgain.Game" />
+    <InternalsVisibleTo Include="YoureHereAgain.Editor" />
+    <InternalsVisibleTo Include="YoureHereAgain.Authoring" />
+    <InternalsVisibleTo Include="BrutalForge.Editor" />
+    <InternalsVisibleTo Include="BrutalForge.Authoring" />
+    <InternalsVisibleTo Include="BrutalForge.Tests" />
+    <InternalsVisibleTo Include="BrutalForge.Import" />
+    <InternalsVisibleTo Include="BrutalForge.Importing" />
+    <InternalsVisibleTo Include="BloonsTD.Game" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.BRUTAL.Concurrency" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.BRUTAL.Box2D" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.BRUTAL.MeshOptimizer" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.BRUTAL.Jolt" Version="2026.10.4" />
+    <PackageReference Include="MIConvexHull" Version="1.2.0" />
+    <PackageReference Include="CoACD.NET" Version="1.0.14" />
+    <PackageReference Include="Ahwoo.BRUTAL.Render.Mesh" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.BRUTAL.OpenAl" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.BRUTAL.ShaderC" Version="2026.10.3" />
+    <ProjectReference Include="../BrutalForge.Generators/BrutalForge.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="Native/ImGuizmo/bin/win-x64/BrutalForge.ImGuizmo.dll" Link="BrutalForge.ImGuizmo.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <GizmoSource Include="../../tools/Build-EditorGizmo.ps1;Native/ImGuizmo/GizmoBridge.cpp;Native/ImGuizmo/CMakeLists.txt;Native/ImGuizmo/vendor/ImGuizmo/*.cpp;Native/ImGuizmo/vendor/ImGuizmo/*.h;Native/ImGuizmo/vendor/imgui/*.h" />
+  </ItemGroup>
+  <Target Name="BuildRuntimeGizmo" BeforeTargets="BeforeBuild" Inputs="@(GizmoSource)" Outputs="$(MSBuildProjectDirectory)/Native/ImGuizmo/bin/win-x64/BrutalForge.ImGuizmo.dll" Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../tools/Build-EditorGizmo.ps1&quot;" />
+  </Target>
+</Project>

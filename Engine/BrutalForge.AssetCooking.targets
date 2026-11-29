@@ -1,0 +1,93 @@
+<Project>
+  <PropertyGroup>
+    <BrutalForgeProjectFile Condition="'$(BrutalForgeProjectFile)' == '' and Exists('$(MSBuildProjectDirectory)/../game.project.json')">$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../game.project.json'))</BrutalForgeProjectFile>
+    <BrutalForgeProjectFile Condition="'$(BrutalForgeProjectFile)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../game.project.xml'))</BrutalForgeProjectFile>
+    <BrutalForgeCompilerProject>$(MSBuildThisFileDirectory)BrutalForge.Cli/BrutalForge.Cli.csproj</BrutalForgeCompilerProject>
+    <BrutalForgePackagesRoot>$([System.IO.Path]::GetDirectoryName('$(BrutalForgeProjectFile)'))/Packages</BrutalForgePackagesRoot>
+    <BrutalForgeProjectSettingsPath>$([System.IO.Path]::GetDirectoryName('$(BrutalForgeProjectFile)'))/ProjectSettings/steamworks.json</BrutalForgeProjectSettingsPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <BrutalForgePluginStageInput Include="$(BrutalForgeProjectFile)" Condition="Exists('$(BrutalForgeProjectFile)')" />
+    <BrutalForgePluginStageInput Include="$(BrutalForgePackagesRoot)/packages.lock.json" Condition="Exists('$(BrutalForgePackagesRoot)/packages.lock.json')" />
+    <BrutalForgePluginStageInput Include="$(BrutalForgePackagesRoot)/Installed/**/*" Condition="Exists('$(BrutalForgePackagesRoot)/Installed')" />
+    <BrutalForgePluginStageInput Include="$(BrutalForgeProjectSettingsPath)" Condition="Exists('$(BrutalForgeProjectSettingsPath)')" />
+  </ItemGroup>
+  <!--
+    Linux players ship with the conventional .x86_64 suffix. Done here, not in Build-Game.ps1, so every publish path
+    (editor Build Linux, Steam upload, build profiles, plain dotnet publish) produces the same name.
+    Opt out with -p:BrutalForgeLinuxExecutableSuffix=false.
+  -->
+  <Target Name="BrutalForgeRenameLinuxExecutable" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true' and '$(RuntimeIdentifier)' == 'linux-x64' and '$(BrutalForgeLinuxExecutableSuffix)' != 'false' and Exists('$(PublishDir)$(AssemblyName)')">
+    <Delete Files="$(PublishDir)$(AssemblyName).x86_64" />
+    <Move SourceFiles="$(PublishDir)$(AssemblyName)" DestinationFiles="$(PublishDir)$(AssemblyName).x86_64" />
+  </Target>
+  <Target Name="BrutalForgeCookPublishedAssets" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true' and '$(SkipAssetCooking)' != 'true' and Exists('$(BrutalForgeProjectFile)')">
+    <Exec Command="dotnet run --project &quot;$(BrutalForgeCompilerProject)&quot; -c Release -- package-assets &quot;$(BrutalForgeProjectFile)&quot; &quot;$(PublishDir).&quot;" />
+  </Target>
+  <Target Name="BrutalForgePackagePlugins" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true' and Exists('$(BrutalForgeProjectFile)')">
+    <Exec Command="dotnet run --project &quot;$(BrutalForgeCompilerProject)&quot; -c Release -- package-plugins &quot;$(BrutalForgeProjectFile)&quot; &quot;$(PublishDir).&quot; &quot;$(RuntimeIdentifier)&quot;" />
+  </Target>
+  <!--
+    Publish-time BrutalForgeApplyPluginRootVariants. A game's project reference to a plugin builds for no runtime, so
+    it publishes the Windows dependency (Steamworks.NET.dll, Pack 8 callbacks). Single-file publishing bundles that copy
+    into the executable, where staging cannot replace it, and the plugin shares it. Publish the installed plugin's
+    runtimes/<rid>/ variant in its place instead.
+  -->
+  <Target Name="BrutalForgePublishPluginRootVariants" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(DesignTimeBuild)' != 'true' and '$(RuntimeIdentifier)' != '' and Exists('$(BrutalForgePackagesRoot)/Installed')">
+    <ItemGroup>
+      <_BrutalForgePublishVariant Include="$(BrutalForgePackagesRoot)/Installed/*/*/runtimes/$(RuntimeIdentifier)/*" />
+      <_BrutalForgePublishVariant RelativePath="%(Filename)%(Extension)" />
+      <_BrutalForgeUnusedVariant Include="@(_BrutalForgePublishVariant)" />
+      <_BrutalForgeUnusedVariant Remove="@(ResolvedFileToPublish)" MatchOnMetadata="RelativePath" MatchOnMetadataOptions="PathLike" />
+      <_BrutalForgeUsedVariant Include="@(_BrutalForgePublishVariant)" Exclude="@(_BrutalForgeUnusedVariant)" />
+      <ResolvedFileToPublish Remove="@(_BrutalForgeUsedVariant)" MatchOnMetadata="RelativePath" MatchOnMetadataOptions="PathLike" />
+      <ResolvedFileToPublish Include="@(_BrutalForgeUsedVariant)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <Message Condition="'@(_BrutalForgeUsedVariant)' != ''" Importance="high" Text="Publishing $(RuntimeIdentifier) plugin variants: @(_BrutalForgeUsedVariant->'%(RelativePath)')" />
+  </Target>
+  <!--
+    Project references (e.g. CSG) copy both platforms' natives beside the player, since they build for no runtime.
+    A published build keeps only its target's: no libmanifoldc.so in Windows builds, no manifoldc.dll in Linux builds.
+  -->
+  <Target Name="BrutalForgeStripOtherPlatformNatives" AfterTargets="BrutalForgePackagePlugins" Condition="'$(DesignTimeBuild)' != 'true' and '$(RuntimeIdentifier)' != ''">
+    <Exec Command="dotnet run --project &quot;$(BrutalForgeCompilerProject)&quot; -c Release -- strip-platform-natives &quot;$(PublishDir).&quot; &quot;$(RuntimeIdentifier)&quot;" />
+  </Target>
+  <!--
+    Last publish step: a Unity-style folder. Only the executable stays at the top; content moves into
+    <AssemblyName>_Data and native libraries into <AssemblyName>_Data/Plugins/x86_64 (EnginePaths.ContentRoot and
+    NativeLibraryPaths find them). Opt out with -p:BrutalForgeDataFolder=false (players that resolve content beside
+    the executable themselves).
+  -->
+  <Target Name="BrutalForgeArrangePlayerFolder" AfterTargets="Publish" DependsOnTargets="BrutalForgeStripOtherPlatformNatives" Condition="'$(DesignTimeBuild)' != 'true' and '$(RuntimeIdentifier)' != '' and '$(BrutalForgeDataFolder)' != 'false'">
+    <Exec Command="dotnet run --project &quot;$(BrutalForgeCompilerProject)&quot; -c Release -- arrange-player &quot;$(PublishDir).&quot; &quot;$(AssemblyName)&quot; &quot;$(RuntimeIdentifier)&quot;" />
+  </Target>
+  <!--
+    Stages installed plugins next to the built player. The compiler is built inside this build, in this configuration,
+    so it reuses the engine assemblies just built instead of a nested `dotnet run -c Release` (a separate restore and
+    evaluation, plus a Release compile of the engine whenever engine code changed).
+  -->
+  <Target Name="BrutalForgeStagePlugins" AfterTargets="Build" Inputs="@(BrutalForgePluginStageInput)" Outputs="$(TargetDir)Plugins/.brutalforge-stage.stamp" Condition="'$(DesignTimeBuild)' != 'true' and Exists('$(BrutalForgeProjectFile)') and (Exists('$(BrutalForgePackagesRoot)/packages.lock.json') or Exists('$(TargetDir)Plugins/packages.lock.json'))">
+    <MSBuild Projects="$(BrutalForgeCompilerProject)" Targets="Build" Properties="Configuration=$(Configuration)"
+             RemoveProperties="RuntimeIdentifier;SelfContained;PublishSingleFile;PublishTrimmed;IncludeNativeLibrariesForSelfExtract;PublishDir;OutDir;OutputPath;TargetFramework">
+      <Output TaskParameter="TargetOutputs" ItemName="_BrutalForgeCompilerAssembly" />
+    </MSBuild>
+    <PropertyGroup>
+      <_BrutalForgeDotnet>$(DOTNET_HOST_PATH)</_BrutalForgeDotnet>
+      <_BrutalForgeDotnet Condition="'$(_BrutalForgeDotnet)' == ''">dotnet</_BrutalForgeDotnet>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_BrutalForgeDotnet)&quot; &quot;@(_BrutalForgeCompilerAssembly)&quot; package-plugins &quot;$(BrutalForgeProjectFile)&quot; &quot;$(TargetDir).&quot; &quot;$(RuntimeIdentifier)&quot;" />
+    <MakeDir Directories="$(TargetDir)Plugins" />
+    <Touch Files="$(TargetDir)Plugins/.brutalforge-stage.stamp" AlwaysCreate="true" />
+  </Target>
+  <!--
+    A plugin's platform-specific file (runtimes/<rid>/, e.g. the Linux Steamworks.NET.dll) also replaces the same-named
+    dependency the game's project reference copies beside the player, which is built for no runtime (the Windows one).
+    Staging is incremental but that copy is not, so re-apply the list staging wrote after every build.
+  -->
+  <Target Name="BrutalForgeApplyPluginRootVariants" AfterTargets="BrutalForgeStagePlugins" Condition="'$(DesignTimeBuild)' != 'true' and Exists('$(TargetDir)Plugins/root-variants.txt')">
+    <ReadLinesFromFile File="$(TargetDir)Plugins/root-variants.txt">
+      <Output TaskParameter="Lines" ItemName="_BrutalForgeRootVariant" />
+    </ReadLinesFromFile>
+    <Copy SourceFiles="@(_BrutalForgeRootVariant->'$(TargetDir)%(Identity)')" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" Condition="'@(_BrutalForgeRootVariant)' != ''" />
+  </Target>
+</Project>

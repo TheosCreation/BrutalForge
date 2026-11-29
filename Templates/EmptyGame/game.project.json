@@ -1,0 +1,72 @@
+{
+  "format": "brutalforge.asset",
+  "version": 1,
+  "kind": "game-project",
+  "attributes": {
+    "id": "TemplateGame",
+    "name": "TemplateGame",
+    "version": "1"
+  },
+  "entities": {},
+  "components": {},
+  "data": {
+    "assets": {
+      "tag": "assets",
+      "order": 0,
+      "attributes": {
+        "root": "Assets"
+      },
+      "value": "",
+      "children": {}
+    },
+    "build": {
+      "tag": "build",
+      "order": 1,
+      "attributes": {
+        "root": ".build"
+      },
+      "value": "",
+      "children": {}
+    },
+    "player": {
+      "tag": "player",
+      "order": 3,
+      "attributes": {
+        "project": "Player/TemplateGame.Player.csproj",
+        "sceneArgument": "--scene"
+      },
+      "value": "",
+      "children": {}
+    },
+    "runtime": {
+      "tag": "runtime",
+      "order": 2,
+      "attributes": {
+        "assembly": ".build/bin/TemplateGame.Game/Debug/net10.0/TemplateGame.Game.dll",
+        "module": "TemplateGame.GameModule"
+      },
+      "value": "",
+      "children": {}
+    },
+    "scenes": {
+      "tag": "scenes",
+      "order": 4,
+      "attributes": {},
+      "children": {
+        "scene:Main@Assets/Scenes/Main.scene.json": {
+          "tag": "scene",
+          "order": 0,
+          "attributes": {
+            "enabled": "true",
+            "format": "scene",
+            "id": "main",
+            "name": "Main",
+            "path": "Assets/Scenes/Main.scene.json"
+          },
+          "value": "",
+          "children": {}
+        }
+      }
+    }
+  }
+}

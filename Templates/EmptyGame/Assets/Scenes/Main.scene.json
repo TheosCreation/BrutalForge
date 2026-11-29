@@ -1,0 +1,177 @@
+{
+  "format": "brutalforge.asset",
+  "version": 1,
+  "kind": "scene",
+  "attributes": {
+    "id": "main",
+    "name": "Main",
+    "version": "1"
+  },
+  "entities": {
+    "camera": {
+      "parentId": null,
+      "order": 0,
+      "attributes": {
+        "active": "true",
+        "name": "Camera"
+      },
+      "data": {
+        "transform": {
+          "tag": "transform",
+          "order": 0,
+          "attributes": {
+            "position": "0 2 7",
+            "rotation": "-0.09983342 0 0 0.9950042",
+            "scale": "1 1 1"
+          },
+          "value": "",
+          "children": {}
+        }
+      }
+    },
+    "cube": {
+      "parentId": null,
+      "order": 1,
+      "attributes": {
+        "active": "true",
+        "name": "Cube"
+      },
+      "data": {
+        "transform": {
+          "tag": "transform",
+          "order": 0,
+          "attributes": {
+            "position": "0 1 0",
+            "rotation": "0 0 0 1",
+            "scale": "2 2 2"
+          },
+          "value": "",
+          "children": {}
+        }
+      }
+    },
+    "title": {
+      "parentId": null,
+      "order": 2,
+      "attributes": {
+        "active": "true",
+        "name": "Title"
+      },
+      "data": {
+        "rect-transform": {
+          "tag": "rect-transform",
+          "order": 1,
+          "attributes": {
+            "anchorMax": "0.5 1",
+            "anchorMin": "0.5 1",
+            "pivot": "0.5 1",
+            "position": "0 -30",
+            "sizeDelta": "800 80"
+          },
+          "value": "",
+          "children": {}
+        },
+        "transform": {
+          "tag": "transform",
+          "order": 0,
+          "attributes": {
+            "position": "0 0 0",
+            "rotation": "0 0 0 1",
+            "scale": "1 1 1"
+          },
+          "value": "",
+          "children": {}
+        }
+      }
+    }
+  },
+  "components": {
+    "camera/Engine.Camera": {
+      "entityId": "camera",
+      "order": 1,
+      "attributes": {
+        "type": "Engine.Camera"
+      },
+      "data": {
+        "property:fov": {
+          "tag": "property",
+          "order": 0,
+          "attributes": {
+            "name": "fov",
+            "type": "float"
+          },
+          "value": "70",
+          "children": {}
+        }
+      }
+    },
+    "cube/Engine.Mesh": {
+      "entityId": "cube",
+      "order": 1,
+      "attributes": {
+        "type": "Engine.Mesh"
+      },
+      "data": {
+        "property:primitive": {
+          "tag": "property",
+          "order": 0,
+          "attributes": {
+            "name": "primitive",
+            "type": "string"
+          },
+          "value": "Cube",
+          "children": {}
+        }
+      }
+    },
+    "cube/TemplateGame.Spin": {
+      "entityId": "cube",
+      "order": 2,
+      "attributes": {
+        "type": "TemplateGame.Spin"
+      },
+      "data": {
+        "property:speed": {
+          "tag": "property",
+          "order": 0,
+          "attributes": {
+            "name": "speed",
+            "type": "float"
+          },
+          "value": "1",
+          "children": {}
+        }
+      }
+    },
+    "title/Engine.UI.Text": {
+      "entityId": "title",
+      "order": 2,
+      "attributes": {
+        "type": "Engine.UI.Text"
+      },
+      "data": {
+        "property:fontSize": {
+          "tag": "property",
+          "order": 1,
+          "attributes": {
+            "name": "fontSize",
+            "type": "float"
+          },
+          "value": "48",
+          "children": {}
+        },
+        "property:text": {
+          "tag": "property",
+          "order": 0,
+          "attributes": {
+            "name": "text",
+            "type": "string"
+          },
+          "value": "TemplateGame",
+          "children": {}
+        }
+      }
+    }
+  },
+  "data": {}
+}
