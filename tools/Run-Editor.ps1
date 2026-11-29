@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Project='Games/YoureHereAgain/game.project.xml',[string]$Scene,[switch]$SmokeTest)
+param([Parameter(Mandatory)][string]$Project,[string]$Scene,[switch]$SmokeTest)
 $ErrorActionPreference='Stop'
 $editorRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $editorDotnet=Join-Path $env:USERPROFILE '.dotnet/dotnet.exe'

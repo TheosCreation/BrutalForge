@@ -36,7 +36,24 @@ public sealed record PluginCatalogEntry : PluginManifest
     }
     public string DownloadUrl { get; init; } = "";
     public string Sha256 { get; init; } = "";
+    /// <summary>Optional source repository or home page of the plugin, shown in the Package Manager.</summary>
+    public string Repository { get; init; } = "";
+    /// <summary>Name of the registry this entry was read from. Set by the reader, not stored in catalogs.</summary>
+    public string Source { get; init; } = "";
+    /// <summary>Trust level of that registry (see <see cref="PluginRegistrySource.Trust"/>). Set by the reader.</summary>
+    public string Trust { get; init; } = "";
 }
+/// <summary>
+/// A plugin registry the Package Manager reads: an HTTPS or local <c>catalog.json</c>.
+/// <paramref name="Trust"/> is <c>builtin</c>, <c>local</c>, <c>official</c>, <c>project</c> or <c>community</c>;
+/// community entries are unreviewed and may not reuse an id from a more trusted registry.
+/// </summary>
+public sealed record PluginRegistrySource(string Name, string Url, string Trust = PluginRegistrySource.Official)
+{
+    public const string BuiltinTrust = "builtin", Local = "local", Official = "official", Project = "project", Community = "community";
+}
+/// <summary>The engine's default registries, read from <c>registries.json</c> beside the bundled catalog.</summary>
+public sealed record PluginRegistryList(int Version, PluginRegistrySource[] Registries);
 /// <summary>Plugin Catalog.</summary>
 /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Plugins.PluginCatalog.html">Open in Script Reference</seealso>.</remarks>
 public sealed record PluginCatalog(int Version, PluginCatalogEntry[] Plugins);

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "registries": [
+    {
+      "name": "BrutalForge Plugins",
+      "url": "https://github.com/TheosCreation/BrutalForgePlugins/releases/latest/download/catalog.json",
+      "trust": "official"
+    },
+    {
+      "name": "Community plugins",
+      "url": "https://raw.githubusercontent.com/TheosCreation/BrutalForgePlugins/master/community.json",
+      "trust": "community"
+    }
+  ]
+}

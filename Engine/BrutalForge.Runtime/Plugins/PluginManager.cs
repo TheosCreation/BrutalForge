@@ -22,15 +22,92 @@ public sealed class PluginManager
     public PluginManager(string projectRoot) => ProjectRoot = Path.GetFullPath(projectRoot);
     public IReadOnlyList<InstalledPlugin> Installed => File.Exists(LockPath) ? PluginJson.Read<PluginLock>(LockPath).Plugins : [];
     public string InstalledDirectory(InstalledPlugin plugin) => Inside(Path.Combine(PackagesRoot, "Installed"), plugin.Id, plugin.Version);
-    public static string? BundledCatalog()
+    /// <summary>The engine's bundled catalog of built-in packages (Engine/PackageRegistry/catalog.json).</summary>
+    public static string? BundledCatalog() => BundledFile("catalog.json");
+    /// <summary>Default registries shipped with the engine: Engine/PackageRegistry/registries.json.</summary>
+    public static IReadOnlyList<PluginRegistrySource> DefaultRegistries()
     {
-        var packaged = Path.Combine(EnginePaths.ContentRoot, "PluginRegistry", "catalog.json");
+        var path = BundledFile("registries.json");
+        if (path == null)
+            return [];
+        var list = PluginJson.Read<PluginRegistryList>(path);
+        if (list.Version != 1)
+            throw new InvalidDataException("Unsupported plugin registry list version.");
+        return list.Registries;
+    }
+    /// <summary>
+    /// Packages built from a local plugins checkout (<c>.build/PackageRegistry/catalog.json</c> in the engine
+    /// workspace, written by Plugins/tools/Build-PluginPackages.ps1). Null outside a development workspace.
+    /// </summary>
+    public static string? LocalBuildCatalog()
+    {
+        foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+            for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)
+            {
+                var candidate = Path.Combine(dir.FullName, ".build", "PackageRegistry", "catalog.json");
+                if (File.Exists(candidate) && Directory.Exists(Path.Combine(dir.FullName, "Engine")))
+                    return candidate;
+            }
+        return null;
+    }
+    /// <summary>
+    /// Every registry to read, most trusted first: the bundled catalog, a local build, the engine defaults,
+    /// then this project's registries. Community registries come last.
+    /// </summary>
+    public IReadOnlyList<PluginRegistrySource> Sources()
+    {
+        var sources = new List<PluginRegistrySource>();
+        if (BundledCatalog() is { } bundled)
+            sources.Add(new("Built in", bundled, PluginRegistrySource.BuiltinTrust));
+        if (LocalBuildCatalog() is { } local)
+            sources.Add(new("Local build", local, PluginRegistrySource.Local));
+        var defaults = DefaultRegistries();
+        sources.AddRange(defaults.Where(source => source.Trust != PluginRegistrySource.Community));
+        sources.AddRange(Registries.Select(url => new PluginRegistrySource(url, url, PluginRegistrySource.Project)));
+        sources.AddRange(defaults.Where(source => source.Trust == PluginRegistrySource.Community));
+        return sources.DistinctBy(source => source.Url, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    /// <summary>
+    /// Reads every source. Failures are reported, not thrown, so one offline registry does not hide the others.
+    /// Community entries whose id belongs to a more trusted registry are dropped, so they cannot impersonate it.
+    /// </summary>
+    public async Task<(PluginCatalogEntry[] Entries, string[] Failures)> ReadAllAsync(CancellationToken cancellation = default)
+    {
+        var entries = new List<PluginCatalogEntry>();
+        var failures = new List<string>();
+        foreach (var source in Sources())
+        {
+            try
+            {
+                entries.AddRange((await ReadCatalogAsync(source.Url, cancellation)).Select(entry => entry with { Source = source.Name, Trust = source.Trust }));
+            }
+            catch (Exception error) when (error is not OperationCanceledException) { failures.Add(source.Name + ": " + error.Message); }
+        }
+        var trusted = entries.Where(entry => entry.Trust != PluginRegistrySource.Community).Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal);
+        return (entries.Where(entry => entry.Trust != PluginRegistrySource.Community || !trusted.Contains(entry.Id))
+            .DistinctBy(entry => (entry.Id, entry.Version)).ToArray(), failures.ToArray());
+    }
+    /// <summary>
+    /// Registry locations accept a GitHub repository (<c>owner/repo</c> or its https://github.com URL), meaning the
+    /// <c>catalog.json</c> asset of its latest release; package downloads then resolve beside it.
+    /// </summary>
+    public static string NormalizeRegistry(string location)
+    {
+        location = location.Trim();
+        var match = Regex.Match(location, @"^(?:https://github\.com/)?(?<owner>[A-Za-z0-9-]+)/(?<repo>[A-Za-z0-9._-]+?)(?:\.git)?/?$");
+        if (match.Success && !location.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && (location.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) || !location.Contains(':') && !File.Exists(location) && !Directory.Exists(location)))
+            return $"https://github.com/{match.Groups["owner"].Value}/{match.Groups["repo"].Value}/releases/latest/download/catalog.json";
+        return location;
+    }
+    private static string? BundledFile(string name)
+    {
+        var packaged = Path.Combine(EnginePaths.ContentRoot, "PluginRegistry", name);
         if (File.Exists(packaged))
             return packaged;
         foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
             for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)
             {
-                var candidate = Path.Combine(dir.FullName, "Engine", "PackageRegistry", "catalog.json");
+                var candidate = Path.Combine(dir.FullName, "Engine", "PackageRegistry", name);
                 if (File.Exists(candidate))
                     return candidate;
             }
@@ -39,7 +116,7 @@ public sealed class PluginManager
     public string[] Registries => File.Exists(RegistrySettingsPath) ? PluginJson.Read<string[]>(RegistrySettingsPath) : [];
     public void AddRegistry(string location)
     {
-        var uri = Location(location);
+        var uri = Location(NormalizeRegistry(location));
         ValidateUri(uri);
         Write(RegistrySettingsPath, Registries.Append(uri.AbsoluteUri).Distinct(StringComparer.Ordinal).ToArray());
     }

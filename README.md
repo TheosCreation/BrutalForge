@@ -142,8 +142,9 @@ A plugin can be pure C#, or wrap existing libraries:
   SDK runtime with its own licence, goes in `runtimeFile`/`runtimeFiles` instead, as FMOD and
   Steamworks do.
 
-See [Plugins and audio backends](#plugins-and-audio-backends) for the manifest, package format
-and registries.
+To share it, publish the package on GitHub and add it to the community list; everyone then sees it
+in their Package Manager. See [Plugins and audio backends](#plugins-and-audio-backends) for the manifest,
+package format and registries.
 
 ## Contribute to the engine
 
@@ -234,23 +235,25 @@ and schemas belong in Git; `.cache/`, `.build/` and `.bfbin` outputs do not. See
 
 ## Build players
 
+In the editor, use **File > Build Player...** and choose Windows or Linux and an output folder.
+From the command line, publish the game's Player project; asset cooking, plugin staging and the
+player layout run as part of any publish:
+
 ```powershell
-./Build-Game.ps1 -Project Games/MyGame/game.project.json -SmokeTest
-./Build-Game.ps1 -Project Games/MyGame/game.project.json -RuntimeIdentifier linux-x64 -Zip
-./Build-Editor.ps1 -Project Games/MyGame/game.project.json -SmokeTest
+dotnet publish Games/MyGame/Player/MyGame.Player.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -o artifacts/MyGame-win-x64
+dotnet publish Games/MyGame/Player/MyGame.Player.csproj -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -o artifacts/MyGame-linux-x64
 ```
 
-Players build for Windows x64 and Linux x64; the editor is Windows-only. `-SmokeTest` runs
-the built player, so it must run on the matching OS and architecture. Linux builds include
+Players build for Windows x64 and Linux x64; the editor is Windows-only. Linux builds include
 the bundled native runtime libraries but need a working desktop/OpenGL environment.
 The optional Steamworks plugin currently supports Windows x64 only.
 
-Builds go to fresh standalone folders in `artifacts`. A player build includes .NET and its
-content and excludes editor assemblies. Managed dependencies are bundled into the player
-executable; native libraries and enabled plugins are distributed alongside it. Trimming is
-disabled so reflected game components and assets remain available. The editor needs a
-.NET 10 SDK to compile a project's player on Play. The editor also offers
-**File > Build Player...**.
+A player build includes .NET and its content and excludes editor assemblies. Managed
+dependencies are bundled into the player executable; native libraries and enabled plugins are
+distributed alongside it. Trimming is disabled so reflected game components and assets remain
+available. The editor needs a .NET 10 SDK to compile a project's player on Play. A game can add
+its own build profiles (for example a demo with fewer levels) that run a script from the game
+folder; see the `profile` entries of `game.project.json`.
 
 Builds keep scene dependencies and explicit roots for assets loaded by name; unused exports
 and editor/source-only data are omitted. Each build gets a
@@ -1100,7 +1103,7 @@ JSON remains the editable source. `AssetDocument.Save` builds its `.bfbin` cache
 
 Referenced-content packaging follows IDs and paths inside serialized JSON settings as well as ordinary document properties. Native controller states store their settings in a JSON-valued `state` node; nested `CodeAsset` arrays use JSON-valued `field` nodes. `ReferencedContent` traverses object values and array elements before applying its scalar-reference/path checks, retaining transitive attacks, projectiles, emitters and audio. Property names and text merely mentioning an ID do not root an asset, and exclusions/ignored fields still apply. `--embedded-asset-references-test` verifies this through cooking, filtered catalogs and typed runtime loading; `--packaged-content-test <build>` also resolves the real packaged enemy states and controller attacks.
 
-Failed gameplay initialization stops attached scripts and releases committed map bodies even when `CombatSystem` construction fails before assignment. `--map-load-failure-test` checks cleanup and a subsequent healthy load. `tools/Test-GameBuild.ps1` rejects logged load failures, verifies a menu-to-first-level transition, and renders each included campaign level for 120 frames from outside the build directory.
+Failed gameplay initialization stops attached scripts and releases committed map bodies even when `CombatSystem` construction fails before assignment. `--map-load-failure-test` checks cleanup and a subsequent healthy load.
 
 The cooker shares repeated FlatBuffer strings. The validated binary reader decodes each shared string offset once, then assembles private mutable records without emitting edit notifications during construction. Older binaries with the same schema/compiler identity still load. Document records use compact ordered property arrays and allocate child lists only when needed. Copies preserve independent nodes/properties and live edit notifications while sharing immutable strings. Cold reads hash the bytes already read; cached reads continue hashing the file so edits preserving file length and timestamps are detected. The bounded document cache still returns an independent tree to each caller.
 
@@ -1459,8 +1462,7 @@ One member-driven pipeline for every persisted asset:
 - **Phase 3 — catalog + editor integration.** `GameAssetCatalog.ResolveAsset` routes CodeAssets
   through the shared apply; `SpriteAuthoring`/inspectors build from member templates; the 9-slice
   editor window consumes the typed fields. Verify with `--asset-creation-test`,
-  `--content-move-test`, `--content-rename-test`, `--content-delete-test`, `--ui-prefab-test`, and
-  `Build-Game.ps1 -LevelCount 3 -SmokeTest`.
+  `--content-move-test`, `--content-rename-test`, `--content-delete-test` and `--ui-prefab-test`.
 - **Phase 4 — evaluate remaining document assets.** `Material`, `StateController`, `GameObject`
   may stay document-native; decide per type after Phase 2 experience. Do not force them into
   settings classes.
@@ -1753,18 +1755,34 @@ Settings > Pages > Source: GitHub Actions). It can also be run manually from the
 
 ## Plugins and audio backends
 
-Open **Project > Package Manager** to search the available plugin database, filter
-installed packages, install/remove packages and enable/disable project plugins.
-OpenAL Soft is built in. The bundled catalog also offers the optional FMOD adapter.
-The manager runs downloads in the background and reports errors in its window.
+Open **Project > Package Manager** to search every available plugin, filter installed
+packages, install/remove packages and enable/disable project plugins. Downloads run in the
+background; errors and unreachable registries are reported in the window.
 
-Under **Registries**, add an HTTPS catalog URL or a local `catalog.json`. A registry
-is a JSON document with `version: 1` and a `plugins` array. Each entry contains the
-fields from `Plugins/Audio.Fmod/BrutalForge.Audio.Fmod/plugin.json`, plus `downloadUrl` and a
-SHA-256 `sha256` for the package archive. Relative download URLs resolve against
-the catalog URL. This is a file-based registry format; no hosted public service
-or account is required. The bundled catalog is the initial database, rather than
-a claim to list plugins hosted on other services.
+The list combines these registries, most trusted first:
+
+| Registry | Where | Contents |
+| --- | --- | --- |
+| Built in | `Engine/PackageRegistry/catalog.json` | Packages included with the engine (OpenAL Soft) |
+| Local build | `.build/PackageRegistry/catalog.json` | Plugins built from a `Plugins/` checkout (editor builds and `Plugins/tools/Build-PluginPackages.ps1`) |
+| BrutalForge Plugins | the latest [BrutalForgePlugins release](https://github.com/TheosCreation/BrutalForgePlugins/releases/latest) | The official plugins |
+| Project | `ProjectSettings/plugin-registries.json` | Registries you add under **Registries** |
+| Community plugins | [`community.json`](https://github.com/TheosCreation/BrutalForgePlugins/blob/master/community.json) in BrutalForgePlugins | Plugins made by the community, listed by pull request |
+
+The default online registries come from `Engine/PackageRegistry/registries.json`. Community
+plugins are marked in the list and are not reviewed: installing one runs its code in the editor
+and player. A community entry cannot reuse the id of a plugin from a more trusted registry.
+
+Under **Registries**, add another source: a GitHub repository as `owner/repo` (its latest
+release's `catalog.json`), an HTTPS catalog URL, or a local `catalog.json`. A registry is a JSON
+document with `version: 1` and a `plugins` array. Each entry holds the fields of the plugin's
+`plugin.json` plus `downloadUrl`, the SHA-256 `sha256` of the package archive, and optionally
+`repository`. Relative download URLs resolve against the catalog URL. Installs verify the
+checksum, the package's own `plugin.json` and every archive path before extracting.
+
+To share a plugin, publish its `.bfplugin` (and, for your own registry, a `catalog.json`) as
+GitHub release assets, then list it in `community.json` with a pull request; see the
+[BrutalForgePlugins README](https://github.com/TheosCreation/BrutalForgePlugins#community-plugins).
 
 ### Writing a plugin
 
@@ -1781,7 +1799,7 @@ optionally install it into a game while developing:
 
 The script builds the editor project (which builds the runtime), packs `plugin.json`, the
 entry and editor assemblies and any `NOTICE*`/`LICENSE*` files into
-`Engine/PackageRegistry/<id>-<version>.bfplugin`, and upserts the plugin's catalog entry.
+`.build/PackageRegistry/<id>-<version>.bfplugin`, and upserts the plugin's entry in the local build catalog.
 Editor builds run `Plugins/tools/Build-PluginPackages.ps1`, which packages every plugin under
 `Plugins/` this way except those with native runtimes that keep a dedicated script.
 
@@ -1917,12 +1935,8 @@ The hash check detects changes before editing but is not an interprocess file lo
 
 ### Verification and current limits
 
-```powershell
-pwsh -NoProfile -File tools/Test-McpServer.ps1
-pwsh -NoProfile -File tools/Test-McpServer.ps1 -TestWrites -EditorSmoke
-```
-
-This exercises a real server process: protocol negotiation, tool discovery,
+An end-to-end check (`Test-McpServer.ps1`, kept with a game because it needs a real project)
+exercises a real server process: protocol negotiation, tool discovery,
 project/catalog/scene reads, invalid path rejection, read-only enforcement, and
 protocol-only stdout. It does not launch a coding-agent application.
 

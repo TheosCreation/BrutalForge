@@ -13,7 +13,7 @@
     <BrutalForgePluginStageInput Include="$(BrutalForgeProjectSettingsPath)" Condition="Exists('$(BrutalForgeProjectSettingsPath)')" />
   </ItemGroup>
   <!--
-    Linux players ship with the conventional .x86_64 suffix. Done here, not in Build-Game.ps1, so every publish path
+    Linux players ship with the conventional .x86_64 suffix. Done here, not in a build script, so every publish path
     (editor Build Linux, Steam upload, build profiles, plain dotnet publish) produces the same name.
     Opt out with -p:BrutalForgeLinuxExecutableSuffix=false.
   -->

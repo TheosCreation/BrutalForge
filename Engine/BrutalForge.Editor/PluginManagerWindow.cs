@@ -27,21 +27,11 @@ public sealed partial class EditorApp
     {
         if (pluginCatalogTask != null)
             return;
-        var sources = new[] { PluginManager.BundledCatalog() }.Where(source => source != null).Cast<string>().Concat(Packages.Registries).ToArray();
         pluginCatalogTask = Task.Run(async () =>
         {
-            var entries = new List<PluginCatalogEntry>();
-            var failures = new List<string>();
-            foreach (var source in sources)
-            {
-                try
-                {
-                    entries.AddRange(await Packages.ReadCatalogAsync(source));
-                }
-                catch (Exception error) { failures.Add(source + ": " + error.Message); }
-            }
-            pluginStatus = failures.Count == 0 ? "Catalog refreshed." : string.Join("\n", failures);
-            return entries.DistinctBy(entry => (entry.Id, entry.Version)).OrderBy(entry => entry.Builtin ? 0 : 1).ThenBy(entry => entry.Name, StringComparer.Ordinal).ToArray();
+            var (entries, failures) = await Packages.ReadAllAsync();
+            pluginStatus = failures.Length == 0 ? "Catalog refreshed." : string.Join("\n", failures);
+            return entries.OrderBy(entry => entry.Builtin ? 0 : entry.Trust == PluginRegistrySource.Community ? 2 : 1).ThenBy(entry => entry.Name, StringComparer.Ordinal).ToArray();
         });
     }
     private void PluginOperation(Func<Task> operation)
@@ -106,7 +96,8 @@ public sealed partial class EditorApp
                 foreach (var entry in pluginCatalog.Where(entry => (search.Length == 0 || (entry.Name + " " + entry.Description + " " + entry.Id).Contains(search, StringComparison.OrdinalIgnoreCase)) && (pluginFilter == 0 || (pluginFilter == 1) == (entry.Builtin || installed.Any(plugin => plugin.Id == entry.Id)))))
                 {
                     var key = entry.Id + "@" + entry.Version;
-                    if (ImGui.Selectable(U8.Get(entry.Name + (entry.Builtin ? " (built in)" : installed.Any(plugin => plugin.Id == entry.Id) ? " (installed)" : "") + "##" + key), pluginSelected == key))
+                    var tag = entry.Builtin ? " (built in)" : installed.Any(plugin => plugin.Id == entry.Id) ? " (installed)" : entry.Trust == PluginRegistrySource.Community ? " (community)" : entry.Trust == PluginRegistrySource.Local ? " (local build)" : "";
+                    if (ImGui.Selectable(U8.Get(entry.Name + tag + "##" + key), pluginSelected == key))
                         pluginSelected = key;
                 }
                 foreach (var item in installed.Where(item => pluginFilter != 2 && item.Id.Contains(search, StringComparison.OrdinalIgnoreCase) && !pluginCatalog.Any(entry => entry.Id == item.Id)))
@@ -132,7 +123,14 @@ public sealed partial class EditorApp
                     ImGui.TextWrapped(U8.Get(entry.Description));
                     ImGui.TextWrapped(U8.Get("Author: " + entry.Author));
                     ImGui.TextWrapped(U8.Get("License: " + entry.License));
-                    ImGui.TextWrapped(U8.Get(entry.Website));
+                    if (entry.Website.Length > 0)
+                        ImGui.TextWrapped(U8.Get(entry.Website));
+                    if (entry.Repository.Length > 0)
+                        ImGui.TextWrapped(U8.Get("Repository: " + entry.Repository));
+                    if (entry.Source.Length > 0)
+                        ImGui.TextWrapped(U8.Get("Source: " + entry.Source));
+                    if (entry.Trust == PluginRegistrySource.Community)
+                        ImGui.TextColored(new float4(1, .75f, .3f, 1), "Community plugin: not reviewed by BrutalForge. Installing runs its code in the editor and player; install only plugins you trust."u8);
                     var current = installed.FirstOrDefault(item => item.Id == entry.Id);
                     ImGui.BeginDisabled(busy || play != null);
                     if (entry.Builtin)
@@ -192,9 +190,8 @@ public sealed partial class EditorApp
             ImGui.TextWrapped(U8.Get(pluginStatus));
             if (ImGui.CollapsingHeader("Registries"u8))
             {
-                var bundled = PluginManager.BundledCatalog();
-                if (bundled != null)
-                    ImGui.TextWrapped(U8.Get("Bundled: " + bundled));
+                foreach (var source in Packages.Sources().Where(source => source.Trust != PluginRegistrySource.Project))
+                    ImGui.TextWrapped(U8.Get(source.Name + " (" + source.Trust + "): " + source.Url));
                 foreach (var source in Packages.Registries)
                 {
                     ImGui.PushID(U8.Get(source));
@@ -208,7 +205,7 @@ public sealed partial class EditorApp
                     ImGui.PopID();
                 }
                 ImGui.SetNextItemWidth(-110);
-                ImGui.InputTextWithHint("##registry-url"u8, "HTTPS catalog URL or local catalog.json"u8, pluginRegistryUrl);
+                ImGui.InputTextWithHint("##registry-url"u8, "GitHub owner/repo, HTTPS catalog URL or local catalog.json"u8, pluginRegistryUrl);
                 ImGui.SameLine();
                 if (ImGui.Button("Add registry"u8))
                     Try(() => { Packages.AddRegistry(pluginRegistryUrl.ToString()); pluginRegistryUrl.SetValue("".AsSpan()); RefreshPluginCatalog(); });

@@ -1,5 +1,5 @@
 # Builds one plugin from its plugin.json and writes <id>-<version>.bfplugin plus its catalog entry
-# into Engine/PackageRegistry. Works for any plugin laid out like Templates/Plugin:
+# into .build/PackageRegistry. Works for any plugin laid out like Templates/Plugin:
 #   Plugins/<Area>/<Name>/<Name>.csproj + plugin.json, optional sibling Plugins/<Area>/<Name>.Editor/<Name>.Editor.csproj.
 # Packaged files: plugin.json, entryAssembly, editorAssembly, any NOTICE*/LICENSE* beside plugin.json, and the optional
 # "packageFiles" list in plugin.json: NuGet dependency assemblies or native (C/C++) libraries the plugin needs,
@@ -40,7 +40,7 @@ foreach ($extra in @($manifest.packageFiles) | Where-Object { $_ }) {
     $files[[IO.Path]::GetFileName($extra)] = (Resolve-Path -LiteralPath $path).Path
 }
 
-$registry = Join-Path $workspace 'Engine/PackageRegistry'
+$registry = Join-Path $workspace '.build/PackageRegistry'
 New-Item -ItemType Directory -Force $registry | Out-Null
 $archive = Join-Path $registry "$($manifest.id)-$($manifest.version).bfplugin"
 Add-Type -AssemblyName System.IO.Compression

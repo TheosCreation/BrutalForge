@@ -15,10 +15,10 @@
     <InternalsVisibleTo Include="BrutalForge.Tests" />
     <None Update="Branding/AnimationClip.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../PackageRegistry/**/*" Link="PluginRegistry/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- Plugins/ is the optional BrutalForgePlugins repository. When it is cloned, editor builds repackage changed plugins into ../PackageRegistry. -->
+    <!-- Plugins/ is the optional BrutalForgePlugins repository. When it is cloned, editor builds repackage changed plugins into .build/PackageRegistry (the "Local build" registry). -->
     <PluginPackageSource Include="../../Plugins/**/*.cs;../../Plugins/**/*.csproj;../../Plugins/**/plugin.json;../../Plugins/**/ThirdParty/**/*;../../Plugins/tools/*.ps1;../../tools/Build-PluginPackage.ps1;../BrutalForge.Editor.Contracts/*.cs;../BrutalForge.Runtime/Plugins/PluginManifest.cs;../BrutalForge.Runtime/Audio/*.cs;../BrutalForge.Runtime/Platform/*.cs;../BrutalForge.Runtime/Networking/*.cs" Exclude="../../Plugins/**/bin/**;../../Plugins/**/obj/**" />
   </ItemGroup>
-  <Target Name="BuildOptionalPluginRegistry" AfterTargets="Build" Inputs="@(PluginPackageSource)" Outputs="$(MSBuildProjectDirectory)/../PackageRegistry/catalog.json" Condition="'$(SkipPluginRegistry)' != 'true' and $([MSBuild]::IsOSPlatform('Windows')) and Exists('$(MSBuildProjectDirectory)/../../Plugins/tools/Build-PluginPackages.ps1')">
+  <Target Name="BuildOptionalPluginRegistry" AfterTargets="Build" Inputs="@(PluginPackageSource)" Outputs="$(MSBuildProjectDirectory)/../../.build/PackageRegistry/catalog.json" Condition="'$(SkipPluginRegistry)' != 'true' and $([MSBuild]::IsOSPlatform('Windows')) and Exists('$(MSBuildProjectDirectory)/../../Plugins/tools/Build-PluginPackages.ps1')">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../Plugins/tools/Build-PluginPackages.ps1&quot; -Configuration &quot;$(Configuration)&quot;" />
     <ItemGroup><GeneratedPluginRegistry Include="../PackageRegistry/**/*" /></ItemGroup>
     <Copy SourceFiles="@(GeneratedPluginRegistry)" DestinationFiles="@(GeneratedPluginRegistry->'$(TargetDir)PluginRegistry/%(RecursiveDir)%(Filename)%(Extension)')" />
