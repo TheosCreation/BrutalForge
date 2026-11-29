@@ -1,7 +1,9 @@
 # BrutalForge
 
 A native C# game engine and separate editor built with BRUTAL, for .NET 10.
-See [why BrutalForge](#why-build-with-brutalforge) for what it focuses on.
+Everything is plain C# and text files, so every feature can be covered by automated tests, and
+the engine ships with a built-in MCP server for AI coding agents. See
+[why BrutalForge](#why-build-with-brutalforge) for what it focuses on.
 
 | | |
 | --- | --- |
@@ -338,6 +340,33 @@ Create a game from the supplied template through the Rider integration or comman
 It creates separate Game, Player, and Editor projects, with a working native scene to build
 on. The generated editor uses the shared editor rather than copying its implementation
 into each game.
+
+### Test every feature
+
+**Want to know a change did not break something three systems away?** Games, plugins and the
+engine are ordinary .NET code with no closed runtime in the way, so you can write automated
+checks for anything: component logic, scene and prefab loading, physics, navigation, UI
+bindings, serialization, asset cooking and full player builds. A check is a small console
+project that references your game or plugin and the engine; it loads project and scene
+documents, runs the simulation and asserts on the results, and checks that need rendering open a
+hidden window. Scenes, prefabs and assets are text (JSON), so fixtures diff cleanly in Git. The
+engine and plugins are developed this way: every plugin keeps its checks in
+`Plugins/<Area>/Tests`, and CI can run the same executables.
+
+### Built for AI coding agents
+
+BrutalForge is designed to be easy for AI assistants to work on, not just people:
+
+- **Built-in MCP server.** `BrutalForge.Mcp` lets MCP clients (Claude Code, Cursor, VS Code and
+  others) inspect a project directly: project info, asset search, scenes, entities and component
+  defaults, plus guarded saved-file edits. See [Coding-agent MCP server](#coding-agent-mcp-server).
+- **Everything is text.** Code is C#, and scenes, prefabs, materials, input and project settings are
+  JSON with stable IDs, so an agent can read, diff and edit them like source code.
+- **Documented APIs.** XML comments on public types feed IDE hover help and the
+  [Script Reference](https://theoscreation.github.io/BrutalForge/); this README holds the
+  architecture guide, and `AGENTS.md` gives agents the repository's rules.
+- **Verifiable changes.** Agents can build from the command line and run the same automated checks
+  as you, so their work is tested rather than guessed.
 
 ### Know what you are adopting
 
@@ -1893,7 +1922,7 @@ Configure your MCP client with this server entry, replacing the absolute paths:
     "brutalforge": {
       "command": "dotnet",
       "args": [
-        "C:/path/to/HelloBrutal/.build/bin/BrutalForge.Mcp/AttackValidation/net10.0/BrutalForge.Mcp.dll",
+        "C:/path/to/BrutalForge/.build/bin/BrutalForge.Mcp/AttackValidation/net10.0/BrutalForge.Mcp.dll",
         "--project",
         "C:/path/to/BrutalForge/Games/MyGame/game.project.json"
       ]
