@@ -6,10 +6,10 @@ using BrutalForge.Runtime.Text;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Library Credit.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.LibraryCredit.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.LibraryCredit.html">Open in Script Reference</seealso>.</remarks>
 public sealed record LibraryCredit(string Name, string Role, string Url, string Scope, string Text);
 /// <summary>Library Credits.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.LibraryCredits.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.LibraryCredits.html">Open in Script Reference</seealso>.</remarks>
 public static class LibraryCredits
 {
     public const string BrutalCopyright = "BRUTAL game development framework is Copyright (c) 2024 Ahwoo Limited.";
@@ -25,7 +25,7 @@ public static class LibraryCredits
 }
 
 /// <summary>Credits Panel.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.CreditsPanel.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.CreditsPanel.html">Open in Script Reference</seealso>.</remarks>
 public sealed class CreditsPanel
 {
     private int selected;

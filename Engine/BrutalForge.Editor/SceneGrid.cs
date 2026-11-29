@@ -4,7 +4,7 @@ namespace BrutalForge.Editor;
 
 /// <summary>
 /// The Scene view grid, with TrenchBroom's keys: the grid size is the snap step, doubled and halved in powers of two, with
-/// presets 1-9 for TrenchBroom's 1-256 unit grids at 32 units per metre (1/32 m to 8 m). See Plugins/BrutalForge.Csg/TRENCHBROOM.md.
+/// presets 1-9 for TrenchBroom's 1-256 unit grids at 32 units per metre (1/32 m to 8 m). See "TrenchBroom parity" in the CSG plugin README.
 /// </summary>
 public static class SceneGridSteps
 {

@@ -4,7 +4,7 @@ namespace BrutalForge.Runtime.Rendering;
 
 // Planes use the same -w..w clip volume as the graphics API. Bounds may straddle a plane.
 /// <summary>View Frustum.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.ViewFrustum.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.ViewFrustum.html">Open in Script Reference</seealso>.</remarks>
 public readonly struct ViewFrustum(float4x4 viewProjection)
 {
     private readonly float4 left = new(viewProjection.M14 + viewProjection.M11, viewProjection.M24 + viewProjection.M21, viewProjection.M34 + viewProjection.M31, viewProjection.M44 + viewProjection.M41);

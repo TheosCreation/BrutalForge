@@ -6,7 +6,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.Assets;
 
 /// <summary>A catalog asset loaded as its C# type. Identity is retained when references are saved.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.AssetObject.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.AssetObject.html">Open in Script Reference</seealso>.</remarks>
 public abstract class AssetObject
 {
     [JsonIgnore] public string Id { get; internal set; } = "";
@@ -14,7 +14,7 @@ public abstract class AssetObject
 }
 
 /// <summary>A reusable prefab asset. Each instance has its own editable scene document.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.GameObject.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.GameObject.html">Open in Script Reference</seealso>.</remarks>
 public sealed class GameObject : AssetObject
 {
     private readonly AssetNode document;
@@ -39,7 +39,7 @@ public sealed class MeshAsset : AssetObject
 }
 
 /// <summary>An audio clip asset ready for playback by an audio service.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.AudioClip.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.AudioClip.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AudioClip : AssetObject
 {
     private readonly string? path;
@@ -67,7 +67,7 @@ public sealed class AudioClip : AssetObject
 }
 
 /// <summary>An authored sprite asset, including its texture and geometry references.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.Sprite.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.Sprite.html">Open in Script Reference</seealso>.</remarks>
 public sealed class Sprite : CodeAsset
 {
     public override string AssetType => "Engine.Sprite";
@@ -118,7 +118,7 @@ public sealed class Sprite : CodeAsset
 }
 
 /// <summary>A shared controller asset that creates independent states when applied to an actor.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.StateController.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.StateController.html">Open in Script Reference</seealso>.</remarks>
 public sealed class StateController : AssetObject
 {
     private readonly GameAssetCatalog? assets;

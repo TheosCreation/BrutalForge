@@ -13,7 +13,7 @@ namespace BrutalForge.Runtime.Player;
 
 // Optional player control transport. No editor assembly is loaded by the player.
 /// <summary>Player Connection.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Player.PlayerConnection.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Player.PlayerConnection.html">Open in Script Reference</seealso>.</remarks>
 public sealed class PlayerConnection : IDisposable
 {
     public const int MaxFrameWidth = 2048, MaxFrameHeight = 2048, FrameHeaderSize = 16;
@@ -38,7 +38,7 @@ public sealed class PlayerConnection : IDisposable
     private SceneCameraRequest? sceneCamera;
     private long frameVersion;
     /// <summary>Scene Camera Request.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Player.SceneCameraRequest.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Player.SceneCameraRequest.html">Open in Script Reference</seealso>.</remarks>
     public sealed record SceneCameraRequest(int Width, int Height, float3 Eye, float3 Forward, float3 Up, float Fov, bool Grid, float OrthographicHeight = 0);
     private bool framePresented;
     private string? inspectedObject;

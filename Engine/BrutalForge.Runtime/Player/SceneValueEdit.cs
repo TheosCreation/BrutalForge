@@ -7,7 +7,7 @@ using BrutalForge.Runtime.Documents;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Scene Value Edit.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Player.SceneValueEdit.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Player.SceneValueEdit.html">Open in Script Reference</seealso>.</remarks>
 public sealed record SceneValueEdit(string ObjectId, string Path, string Value)
 {
     public string Encode() => Convert.ToBase64String(Encoding.UTF8.GetBytes(new AssetNode("edit", new AssetProperty("object", ObjectId), new AssetProperty("path", Path), Value).ToJson()));

@@ -31,25 +31,40 @@ public sealed partial class EditorApp
         Selection = () => play == null ? HierarchySelectedNodes() : []
     }));
 
-    /// <summary>The content index's assets of one type, for scene tools such as the CSG material browser.</summary>
+    /// <summary>
+    /// The project's assets of one type, for scene tools such as the CSG material browser. The in-game editor adds the game's
+    /// own assets of that type, which its content browser hides but which stay assignable (as in the object picker).
+    /// </summary>
     private IReadOnlyList<EditorAssetEntry> ProjectAssets(string type)
     {
         EnsureContentIndex();
         if (!contentIndexReady)
             return [];
-        return contentEntries.Where(entry => entry.Type == type && entry.Id != null)
-            .Select(entry => new EditorAssetEntry(entry.Id!,entry.Name,entry.Type,ContentFullPath(entry))).ToArray();
+        var listed = contentEntries.Where(entry => entry.Type == type && entry.Id != null)
+            .Select(entry => new EditorAssetEntry(entry.Id!,entry.Name,entry.Type,ContentFullPath(entry))).ToList();
+        if (embeddedOptions != null && embeddedAssets != null)
+        {
+            var shown = listed.Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal);
+            listed.AddRange(embeddedAssets.Assets.Values.Where(asset => asset.Type == type && !shown.Contains(asset.Id))
+                .Select(asset => new EditorAssetEntry(asset.Id,asset.Name,asset.Type,embeddedAssets.ResolveExisting(asset.Path))));
+        }
+        return listed;
     }
 
     /// <summary>Draws an asset's content-browser thumbnail at a screen rectangle; false while it is not ready.</summary>
     private bool DrawAssetThumbnail(string reference,float2 origin,float2 size)
     {
-        if (FindContentReference(reference) is not { } entry)
+        string path,type;
+        if (FindContentReference(reference) is { } entry)
+            (path,type)=(ContentFullPath(entry),entry.Type);
+        else if (embeddedOptions != null && embeddedAssets?.Assets.TryGetValue(reference,out var asset) == true)
+            (path,type)=(embeddedAssets.ResolveExisting(asset.Path),asset.Type);
+        else
             return false;
         contentThumbnails ??= new(project)
         {
             PreviewError = message => AddConsoleMessage(message,ConsoleSeverity.Warning)
         };
-        return contentThumbnails.Draw(ContentFullPath(entry),entry.Type,entry.Id,origin,size,window.FramebufferSize,viewport as IAssetPreviewSource);
+        return contentThumbnails.Draw(path,type,reference,origin,size,window.FramebufferSize,viewport as IAssetPreviewSource);
     }
 }

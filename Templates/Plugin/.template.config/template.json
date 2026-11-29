@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "BrutalForge",
+  "identity": "BrutalForge.Plugin",
+  "name": "BrutalForge Plugin",
+  "description": "A BrutalForge engine plugin: runtime assembly, editor assembly and plugin.json manifest.",
+  "classifications": [ "BrutalForge", "Plugin" ],
+  "shortName": "brutal-plugin",
+  "sourceName": "TemplatePlugin",
+  "preferNameDirectory": false,
+  "defaultName": "MyPlugin",
+  "primaryOutputs": [
+    { "path": "TemplatePlugin/TemplatePlugin.csproj" },
+    { "path": "TemplatePlugin.Editor/TemplatePlugin.Editor.csproj" }
+  ],
+  "tags": { "language": "C#", "type": "project", "hasMultipleProjects": "true" },
+  "symbols": {
+    "PluginClass": { "type": "parameter", "datatype": "text", "defaultValue": "MyPlugin", "replaces": "PluginClass", "fileRename": "PluginClass", "description": "Class-name prefix: the last segment of the plugin name." },
+    "PluginFolder": { "type": "parameter", "datatype": "text", "defaultValue": "MyPlugin", "replaces": "PluginFolder", "description": "Folder under Plugins/ that holds the runtime and editor projects." },
+    "PluginId": { "type": "parameter", "datatype": "text", "defaultValue": "my.plugin", "replaces": "TEMPLATE_PLUGIN_ID" },
+    "EngineRuntimeProject": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.Runtime/BrutalForge.Runtime.csproj", "replaces": "ENGINE_RUNTIME_PROJECT" },
+    "EngineGeneratorsProject": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.Generators/BrutalForge.Generators.csproj", "replaces": "ENGINE_GENERATORS_PROJECT" },
+    "EngineAuthoringProject": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.Authoring/BrutalForge.Authoring.csproj", "replaces": "ENGINE_AUTHORING_PROJECT" }
+  }
+}

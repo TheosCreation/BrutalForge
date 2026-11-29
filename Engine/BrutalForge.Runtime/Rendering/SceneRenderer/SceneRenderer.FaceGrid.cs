@@ -17,6 +17,9 @@ public sealed partial class SceneRenderer
     public float FaceGridSize { get; set; }
     /// <summary>Major face grid lines fall every this many world units, or on every line when the grid is coarser.</summary>
     public const float FaceGridMajorSpacing = 2;
+    /// <summary>Face grid opacity, like TrenchBroom's grid alpha preference (0-1).</summary>
+    public float FaceGridOpacity { get; set; } = .6f;
+    internal readonly RenderTarget faceGridScene = new();
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct FaceGridVertex(float3 Position, float3 Normal);
@@ -37,23 +40,36 @@ public sealed partial class SceneRenderer
         faceGridDirty = true;
     }
 
-    /// <summary>Draws the face grid over the brush faces of the view just rendered; depth tested against it, never written.</summary>
-    internal void DrawFaceGrid(RenderCamera camera, float4x4 projection)
+    /// <summary>
+    /// Draws the face grid over the brush faces of the view just rendered into <paramref name="target"/>: depth tested against
+    /// it, never written. A copy of the view picks each line's colour from the surface under it.
+    /// </summary>
+    internal void DrawFaceGrid(RenderCamera camera, float4x4 projection, RenderTarget target, int2 size)
     {
-        var size = FaceGridSize;
-        if (!float.IsFinite(size) || size <= 0 || selectionMap == null || !EnsureFaceGridProgram())
+        var spacing = FaceGridSize;
+        if (!float.IsFinite(spacing) || spacing <= 0 || selectionMap == null || !EnsureFaceGridProgram())
             return;
         if (faceGridDirty || !ReferenceEquals(faceGridMap, selectionMap))
             BuildFaceGrid(selectionMap);
         if (faceGridVertexCount == 0)
             return;
         float4x4 viewProjection = float4x4.CreateLookAt(camera.Eye, camera.Eye + camera.Forward, camera.Up) * projection;
+        faceGridScene.Resize(size.X, size.Y);
+        BindFramebuffer(GL_READ_FRAMEBUFFER, target.Framebuffer);
+        BindFramebuffer(GL_DRAW_FRAMEBUFFER, faceGridScene.Framebuffer);
+        BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, size.X, size.Y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        BindFramebuffer(GL_FRAMEBUFFER, target.Framebuffer);
+        Viewport(0, 0, size.X, size.Y);
+        ActiveTexture(GL_TEXTURE0);
+        BindTexture(GL_TEXTURE_2D, faceGridScene.Texture.Id);
         faceGridProgram.Use();
+        faceGridProgram.Uniform(FaceGridUniform("uScene"), 0);
+        faceGridProgram.Uniform(FaceGridUniform("uViewSize"), new float2(size.X, size.Y));
         faceGridProgram.Uniform(FaceGridUniform("uViewProjection"), viewProjection);
-        faceGridProgram.Uniform(FaceGridUniform("uGridSize"), size);
-        faceGridProgram.Uniform(FaceGridUniform("uMajorSize"), Math.Max(FaceGridMajorSpacing, size));
+        faceGridProgram.Uniform(FaceGridUniform("uGridSize"), spacing);
+        faceGridProgram.Uniform(FaceGridUniform("uMajorSize"), Math.Max(FaceGridMajorSpacing, spacing));
         faceGridProgram.Uniform(FaceGridUniform("uEye"), camera.Eye);
-        faceGridProgram.Uniform(FaceGridUniform("uOpacity"), 1f);
+        faceGridProgram.Uniform(FaceGridUniform("uOpacity"), Math.Clamp(FaceGridOpacity, 0, 1));
         Enable(GlCapability.DepthTest);
         DepthFunc(GlFunc.LessEqual);
         DepthMask(false);
@@ -167,5 +183,6 @@ public sealed partial class SceneRenderer
         if (faceGridProgram.Id != 0)
             faceGridProgram.Dispose();
         faceGridProgram = default;
+        faceGridScene.Dispose();
     }
 }

@@ -3,7 +3,7 @@ using Brutal.Numerics;
 namespace BrutalForge.Runtime.Physics;
 
 /// <summary>Physics Contact Phase.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Physics.PhysicsContactPhase.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Physics.PhysicsContactPhase.html">Open in Script Reference</seealso>.</remarks>
 public enum PhysicsContactPhase
 {
     Enter,
@@ -12,7 +12,7 @@ public enum PhysicsContactPhase
 }
 
 /// <summary>struct.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Physics.struct.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Physics.struct.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct PhysicsContact(
     PhysicsContactPhase Phase,
     uint Body1,

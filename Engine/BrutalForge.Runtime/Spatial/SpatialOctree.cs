@@ -3,7 +3,7 @@ using Brutal.Numerics;
 namespace BrutalForge.Runtime.Spatial;
 
 /// <summary>struct.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Spatial.struct.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Spatial.struct.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct SpatialBounds(float3 Center, float3 Size)
 {
     public float3 Min => Center - Size * .5f;
@@ -12,7 +12,7 @@ public readonly record struct SpatialBounds(float3 Center, float3 Size)
     public float3 Closest(float3 p) => float3.Clamp(p, Min, Max);
 }
 /// <summary>One octree cell.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Spatial.SpatialOctreeNode.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Spatial.SpatialOctreeNode.html">Open in Script Reference</seealso>.</remarks>
 public sealed class SpatialOctreeNode(int id, SpatialBounds bounds, bool leaf, bool collision, bool outside, int depth)
 {
     public int Id { get; } = id;
@@ -29,7 +29,7 @@ public sealed class SpatialOctreeNode(int id, SpatialBounds bounds, bool leaf, b
 // Reads the original OctNav OCVF/OCTV binary files. Every load owns its ID map;
 // concurrent level loads cannot corrupt one another through static dictionaries.
 /// <summary>An octree of a 3D region: leaves classified as free, colliding or outside, with face links between free leaves. Generic spatial data; AI flight is one user.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Spatial.SpatialOctree.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Spatial.SpatialOctree.html">Open in Script Reference</seealso>.</remarks>
 public sealed class SpatialOctree
 {
     public SpatialBounds Bounds

@@ -5,11 +5,11 @@ using BrutalForge.Runtime.Spatial;
 namespace BrutalForge.Runtime.Navigation;
 
 /// <summary>A route through the octree.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Navigation.AiOctreePath.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Navigation.AiOctreePath.html">Open in Script Reference</seealso>.</remarks>
 public sealed record AiOctreePath(float3[] Points, bool ReachedDestination, int Visited);
 
 /// <summary>AI flight over a <see cref="BrutalForge.Runtime.Spatial.SpatialOctree"/>: free leaves linked by faces, hierarchical A* with clearance.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Navigation.AiOctreeNavigation.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Navigation.AiOctreeNavigation.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AiOctreeNavigation
 {
     private readonly SpatialOctreeNode[] nodes;

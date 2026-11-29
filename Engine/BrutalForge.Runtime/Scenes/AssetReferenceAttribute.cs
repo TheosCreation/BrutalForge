@@ -3,7 +3,7 @@ namespace BrutalForge.Runtime.Scenes;
 /// <summary>Authors a typed asset member with browser selection and drag/drop inferred from its C# type.</summary>
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
 /// <summary>Asset Reference Attribute.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.AssetReferenceAttribute.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.AssetReferenceAttribute.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AssetReferenceAttribute : Attribute
 {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, string> inferredTypes = new();

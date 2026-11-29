@@ -34,7 +34,7 @@ public sealed partial class EditorApp
             ImGui.TextWrapped(U8.Get(example));
             if (ImGui.SmallButton("Copy Listener Example"u8))
                 ImGui.SetClipboardText(U8.Get(example));
-            ImGui.TextWrapped("Register this component with your game SceneModule and add it to the scene. EventId is a string setting; paste this asset's stable ID. See Engine/EVENTS.md for publishing, button connections and typed event buses."u8);
+            ImGui.TextWrapped("Register this component with your game SceneModule and add it to the scene. EventId is a string setting; paste this asset's stable ID. See Events and button connections in the engine README for publishing, button connections and typed event buses."u8);
             ImGui.TreePop();
         }
         return true;

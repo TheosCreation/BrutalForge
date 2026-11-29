@@ -5,7 +5,7 @@ namespace BrutalForge.Runtime.Input;
 
 // Raw frame input. Games choose their own bindings and behaviours.
 /// <summary>Input State.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Input.InputState.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Input.InputState.html">Open in Script Reference</seealso>.</remarks>
 public static class InputState
 {
     private static readonly bool[] keys = new bool[349], previousKeys = new bool[349], buttons = new bool[8], previousButtons = new bool[8];

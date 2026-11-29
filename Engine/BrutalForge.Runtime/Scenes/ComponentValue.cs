@@ -4,7 +4,7 @@ using BrutalForge.Runtime.Events;
 namespace BrutalForge.Runtime.Scenes;
 
 /// <summary>Reads Inspector-authored JSON collections from a component field or property.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.ComponentValue.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.ComponentValue.html">Open in Script Reference</seealso>.</remarks>
 public static class ComponentValue
 {
     public static T Read<T>(AssetNode field, Func<string, Type, object?>? resolve = null)

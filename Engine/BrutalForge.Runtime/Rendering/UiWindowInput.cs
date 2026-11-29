@@ -6,7 +6,7 @@ using BrutalForge.Runtime.Input;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Ui Window Input.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.UiWindowInput.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.UiWindowInput.html">Open in Script Reference</seealso>.</remarks>
 public static class UiWindowInput
 {
     public static void UpdateText(PlayerInputSnapshot? forwarded, ref long lastSequence)

@@ -5,7 +5,7 @@ namespace BrutalForge.Runtime.Scenes;
 // Imported component fields and their portable render records describe the same
 // object. Keep them in sync when a prefab is edited, without running scripts.
 /// <summary>Prefab Rendering.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.PrefabRendering.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.PrefabRendering.html">Open in Script Reference</seealso>.</remarks>
 public static class PrefabRendering
 {
     private static string Field(AssetNode? component, string name, string fallback = "") => component?.Children().FirstOrDefault(p => (string?)p.Property("name") == name) is { } field ? (string?)field.Property("ref") ?? field.Value : fallback;

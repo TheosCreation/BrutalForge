@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $testRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $testDotnet=Join-Path $env:USERPROFILE '.dotnet/dotnet.exe'
 if(-not (Test-Path -LiteralPath $testDotnet)) {$testDotnet=(Get-Command dotnet -ErrorAction Stop).Source}
-& $testDotnet build (Join-Path $testRoot 'BrutalForge.slnx') -c Release -v quiet
+& $testDotnet build (Join-Path $testRoot 'BrutalForge.Engine.slnx') -c Release -v quiet
 if($LASTEXITCODE -ne 0) {throw 'Workspace build failed.'}
 $testRunner=Join-Path $testRoot '.build/bin/BrutalForge.Tests/Release/net10.0/BrutalForge.Tests.dll'
 foreach($testFlag in @('--startup-test','--editor-tools-test','--flexible-scene-test','--content-inspector-test','--architecture-test','--port-test','--port-pose-test','--port-animation-test','--port-gameplay-test','--port-spawner-test','--port-parity-test','--port-editor-test','--octnav-test','--port-ui-test','--source-correction-test','--source-runtime-test','--model-import-test','--audio-test','--self-test')) {

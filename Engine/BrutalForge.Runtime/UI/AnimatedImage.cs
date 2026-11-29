@@ -4,7 +4,7 @@ using BrutalForge.Runtime.Assets;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>A sequence of sprite frames selected by the UI host's model binding.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.UI.AnimatedImage.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.UI.AnimatedImage.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AnimatedImage : UiComponent
 {
     [JsonSerialization]

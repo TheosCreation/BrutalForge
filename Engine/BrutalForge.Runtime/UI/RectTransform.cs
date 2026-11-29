@@ -6,7 +6,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>struct.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.UI.struct.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.UI.struct.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct Rect(float2 Min, float2 Size)
 {
     public float2 Max => Min + Size;
@@ -14,7 +14,7 @@ public readonly record struct Rect(float2 Min, float2 Size)
 
 // Canvas coordinates use bottom-left (0,0), matching familiar anchor/pivot semantics.
 /// <summary>Rect Transform.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.UI.RectTransform.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.UI.RectTransform.html">Open in Script Reference</seealso>.</remarks>
 public sealed class RectTransform : UiComponent
 {
     [JsonSerialization] public float2 AnchorMin;

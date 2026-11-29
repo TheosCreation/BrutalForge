@@ -26,6 +26,8 @@ public interface ISceneGeometryProvider
     Func<AssetNode,IEnumerable<SceneTriangle>> PreparePicking(AssetNode scene);
     (float3 Min,float3 Max)? Bounds(AssetNode component);
     bool CreateObject(string kind, SceneDocument scene, AssetNode entity) => false;
+    /// <summary>Discards geometry cached for <paramref name="root"/> so the next query rebuilds it, e.g. after an editor moves a contributing object.</summary>
+    void ClearCache(AssetNode root) { }
 }
 public static class SceneGeometryExtensions
 {
@@ -43,4 +45,6 @@ public static class SceneGeometryExtensions
     public static void TransferCache(AssetNode source, AssetNode target)
     { foreach (var provider in providers) provider.TransferCache(source,target); }
     public static bool CreateObject(string kind, SceneDocument scene, AssetNode entity) => providers.Any(p => p.CreateObject(kind,scene,entity));
+    public static void ClearCache(AssetNode root)
+    { foreach (var provider in providers) provider.ClearCache(root); }
 }

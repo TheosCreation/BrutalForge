@@ -3,7 +3,7 @@ using BrutalForge.Runtime.Assets;
 namespace BrutalForge.Runtime.Animation;
 
 /// <summary>struct.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.struct.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.struct.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct AnimatorMotion(string Name, float Duration, float Speed)
 {
     public float PlaybackDuration => Duration / Speed;
@@ -11,7 +11,7 @@ public readonly record struct AnimatorMotion(string Name, float Duration, float 
 }
 
 /// <summary>Resolves a named state motion through animator layers, nested state machines, and clip overrides.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.AnimatorMotionResolver.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.AnimatorMotionResolver.html">Open in Script Reference</seealso>.</remarks>
 public static class AnimatorMotionResolver
 {
     public static bool TryResolve(GameAssetCatalog assets, string controllerId, string stateName, out AnimatorMotion motion)

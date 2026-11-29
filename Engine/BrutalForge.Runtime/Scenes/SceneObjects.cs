@@ -6,7 +6,7 @@ namespace BrutalForge.Runtime.Scenes;
 
 // Legacy flat UI files are an import format. Editing uses the same entities as every other scene.
 /// <summary>Scene Objects.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.SceneObjects.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.SceneObjects.html">Open in Script Reference</seealso>.</remarks>
 public static class SceneObjects
 {
     /// <summary>

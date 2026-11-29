@@ -6,7 +6,7 @@ using BrutalForge.Runtime.Player;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Ui Context.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.UiContext.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.UiContext.html">Open in Script Reference</seealso>.</remarks>
 public sealed class UiContext : IDisposable
 {
     private readonly ImGuiContextPtr context;

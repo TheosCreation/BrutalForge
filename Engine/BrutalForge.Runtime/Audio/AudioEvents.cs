@@ -8,7 +8,7 @@ namespace BrutalForge.Runtime.Audio;
 /// the scene's audio backend decodes, positions and plays it asynchronously.
 /// </summary>
 /// <summary>struct.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Audio.struct.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Audio.struct.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct AudioEvent(string? SoundId, float3? Position = null, float Volume = 1)
 {
     /// <summary>Cancellation token; cancelling stops the sound after the backend starts it.</summary>
@@ -34,11 +34,11 @@ public readonly record struct AudioEvent(string? SoundId, float3? Position = nul
 /// audio backend each frame. Scripts reach it as <c>GameBehaviour.Audio</c>, or resolve
 /// <see cref="AudioEvents"/> from scene services directly.
 /// </summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Audio.AudioEvents.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Audio.AudioEvents.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AudioEvents
 {
     /// <summary>A looping cue definition: asset path, volume and pitch multiplier.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Audio.Loop.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Audio.Loop.html">Open in Script Reference</seealso>.</remarks>
     public sealed record Loop(string Path, float Volume, float Pitch)
     {
         public float3? Position

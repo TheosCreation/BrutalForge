@@ -9,28 +9,28 @@ namespace BrutalForge.Runtime.Events;
 // IDs are serialized, but authors choose functions from a catalog rather than typing method names.
 [AttributeUsage(AttributeTargets.Method, Inherited = true)]
 /// <summary>Event Function Attribute.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.EventFunctionAttribute.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.EventFunctionAttribute.html">Open in Script Reference</seealso>.</remarks>
 public sealed class EventFunctionAttribute(string id) : Attribute
 {
     public string Id { get; } = id;
 }
 [AttributeUsage(AttributeTargets.Class)]
 /// <summary>Event Target Attribute.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.EventTargetAttribute.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.EventTargetAttribute.html">Open in Script Reference</seealso>.</remarks>
 public sealed class EventTargetAttribute(string id) : Attribute
 {
     public string Id { get; } = id;
 }
 
 /// <summary>Event Context.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.EventContext.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.EventContext.html">Open in Script Reference</seealso>.</remarks>
 public sealed record EventContext(string Source, string String = "", float Float = 0, int Int = 0, bool Bool = false, string Reference = "");
 /// <summary>Event Diagnostic.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.EventDiagnostic.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.EventDiagnostic.html">Open in Script Reference</seealso>.</remarks>
 public sealed record EventDiagnostic(string Source, string Message);
 
 /// <summary>A reusable signal asset. Listeners belong to a runtime dispatcher, never to the asset.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.EventAsset.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.EventAsset.html">Open in Script Reference</seealso>.</remarks>
 public sealed record EventAsset(string Id, string Name)
 {
     public static EventAsset Load(GameAssetCatalog catalog, string reference)
@@ -49,7 +49,7 @@ public sealed record EventAsset(string Id, string Name)
 /// publishes struct payloads to <see cref="IEventBus"/> buses and reports diagnostics.
 /// Scripts access it through <c>World.Events</c>.
 /// </summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.EventDispatcher.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.EventDispatcher.html">Open in Script Reference</seealso>.</remarks>
 public sealed class EventDispatcher : IDisposable
 {
     private sealed record Target(object Instance, Func<bool>? Active);
@@ -192,13 +192,13 @@ public sealed class EventDispatcher : IDisposable
 }
 
 /// <summary>Click Binding Mode.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.ClickBindingMode.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.ClickBindingMode.html">Open in Script Reference</seealso>.</remarks>
 public enum ClickBindingMode
 {
     String, Event, Function, Bus
 }
 /// <summary>Click Binding.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.ClickBinding.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.ClickBinding.html">Open in Script Reference</seealso>.</remarks>
 public sealed record ClickBinding(ClickBindingMode Mode, string Action, string Event, string Target, string Function, EventContext Arguments, string? Error = null)
 {
     public string Bus { get; init; } = "";

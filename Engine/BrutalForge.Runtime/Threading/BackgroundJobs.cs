@@ -3,7 +3,7 @@ using Brutal.Concurrency.Jobs;
 namespace BrutalForge.Runtime.Threading;
 
 /// <summary>Background Jobs.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Threading.BackgroundJobs.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Threading.BackgroundJobs.html">Open in Script Reference</seealso>.</remarks>
 public static class BackgroundJobs
 {
     private sealed class WorkJob(Action run) : IJob

@@ -86,14 +86,58 @@ if (args.Length == 2 && args[0] == "upgrade-scene")
     Console.WriteLine($"Upgraded scene: {path}; {scene.Entities.Count()} objects.");
     return;
 }
-if (args.Length < 3 || args[0] != "new") { Console.WriteLine("BrutalForge new <ProjectName> <destination> [--engine <engine-folder>]"); return; }
+if (args.Length >= 3 && args[0] == "new-plugin")
+{
+    // Creates <plugins-folder>/<Area>/<Name> (runtime) and <Area>/<Name>.Editor from Templates/Plugin.
+    var pluginName = args[1];
+    if (!Regex.IsMatch(pluginName, @"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$"))
+        throw new ArgumentException("Use a C# namespace as the plugin name, for example BrutalForge.Water.");
+    // Each plugin gets its own folder under Plugins/, named without a "BrutalForge." prefix:
+    // Plugins/Water/BrutalForge.Water and Plugins/Water/BrutalForge.Water.Editor.
+    var pluginFolder = pluginName.StartsWith("BrutalForge.", StringComparison.Ordinal) ? pluginName["BrutalForge.".Length..] : pluginName;
+    var pluginsFolder = Path.Combine(Path.GetFullPath(args[2]), pluginFolder);
+    var pluginEngineIndex = Array.IndexOf(args, "--engine");
+    var pluginEngine = pluginEngineIndex >= 0 && pluginEngineIndex + 1 < args.Length ? Path.GetFullPath(args[pluginEngineIndex + 1]) : FindEngine();
+    if (pluginEngine == null || !File.Exists(Path.Combine(pluginEngine, "BrutalForge.Runtime", "BrutalForge.Runtime.csproj")))
+        throw new DirectoryNotFoundException("Pass --engine with the BrutalForge Engine folder.");
+    var pluginTemplate = Path.Combine(AppContext.BaseDirectory, "Templates", "Plugin");
+    if (!Directory.Exists(pluginTemplate)) throw new DirectoryNotFoundException("Plugin template is missing.");
+    foreach (var folder in new[] { pluginName, pluginName + ".Editor" })
+        if (Directory.Exists(Path.Combine(pluginsFolder, folder))) throw new IOException($"{Path.Combine(pluginsFolder, folder)} already exists.");
+    var pluginClass = pluginName[(pluginName.LastIndexOf('.') + 1)..];
+    foreach (var source in Directory.EnumerateFiles(pluginTemplate, "*", SearchOption.AllDirectories))
+    {
+        var relative = Path.GetRelativePath(pluginTemplate, source);
+        if (relative.Split(Path.DirectorySeparatorChar).Any(p => p.StartsWith('.'))) continue;
+        var target = Path.Combine(pluginsFolder, relative.Replace("PluginFolder", pluginFolder).Replace("PluginClass", pluginClass).Replace("TemplatePlugin", pluginName));
+        var targetFolder = Path.GetDirectoryName(target)!;
+        Directory.CreateDirectory(targetFolder);
+        string Engine(string project) => SecurityElement.Escape(Path.GetRelativePath(targetFolder, Path.Combine(pluginEngine, project)).Replace('\\', '/'))!;
+        File.WriteAllText(target, File.ReadAllText(source)
+            .Replace("PluginFolder", pluginFolder).Replace("PluginClass", pluginClass).Replace("TemplatePlugin", pluginName)
+            .Replace("TEMPLATE_PLUGIN_ID", pluginName.ToLowerInvariant())
+            .Replace("ENGINE_RUNTIME_PROJECT", Engine("BrutalForge.Runtime/BrutalForge.Runtime.csproj"))
+            .Replace("ENGINE_GENERATORS_PROJECT", Engine("BrutalForge.Generators/BrutalForge.Generators.csproj"))
+            .Replace("ENGINE_AUTHORING_PROJECT", Engine("BrutalForge.Authoring/BrutalForge.Authoring.csproj")));
+    }
+    Console.WriteLine($"Created plugin {pluginName}: {Path.Combine(pluginsFolder, pluginName)}");
+    Console.WriteLine(Path.Combine(pluginsFolder, pluginName, pluginName + ".csproj"));
+    Console.WriteLine(Path.Combine(pluginsFolder, pluginName + ".Editor", pluginName + ".Editor.csproj"));
+    return;
+}
+if (args.Length < 3 || args[0] != "new")
+{
+    Console.WriteLine("BrutalForge new <ProjectName> <destination> [--engine <engine-folder>]");
+    Console.WriteLine("BrutalForge new-plugin <PluginName> <plugins-folder> [--engine <engine-folder>]");
+    return;
+}
 var name = args[1];
 if (!Regex.IsMatch(name, @"^[A-Za-z_][A-Za-z0-9_]*$")) throw new ArgumentException("Use a C# identifier as the project name.");
 var destination = Path.GetFullPath(args[2]);
 if (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any()) throw new IOException("Destination must be empty.");
 var index = Array.IndexOf(args, "--engine");
 string? engine = index >= 0 && index + 1 < args.Length ? Path.GetFullPath(args[index + 1]) : null;
-if (engine == null) for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent) if (File.Exists(Path.Combine(d.FullName, "Engine", "BrutalForge.Runtime", "BrutalForge.Runtime.csproj"))) { engine = Path.Combine(d.FullName, "Engine"); break; }
+engine ??= FindEngine();
 if (engine == null || !File.Exists(Path.Combine(engine, "BrutalForge.Runtime", "BrutalForge.Runtime.csproj"))) throw new DirectoryNotFoundException("Pass --engine with the BrutalForge Engine folder.");
 var template = Path.Combine(AppContext.BaseDirectory, "Templates", "EmptyGame");
 if (!Directory.Exists(template)) throw new DirectoryNotFoundException("Game templates are missing.");
@@ -113,3 +157,11 @@ foreach (var source in Directory.EnumerateFiles(template, "*", SearchOption.AllD
 Console.WriteLine($"Created {name}: {destination}");
 Console.WriteLine($"Standalone: dotnet run --project \"{Path.Combine(destination, "Player", name + ".Player.csproj")}\"");
 Console.WriteLine($"Editor: dotnet run --project \"{Path.Combine(destination, "Editor", name + ".Editor.csproj")}\"");
+
+// The engine folder that contains this CLI's source, found by walking up from the build output.
+static string? FindEngine()
+{
+    for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+        if (File.Exists(Path.Combine(d.FullName, "Engine", "BrutalForge.Runtime", "BrutalForge.Runtime.csproj"))) return Path.Combine(d.FullName, "Engine");
+    return null;
+}

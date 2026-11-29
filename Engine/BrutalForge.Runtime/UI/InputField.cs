@@ -7,7 +7,7 @@ using System.Text;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>An editable string field bound to a value in the current UI model.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.UI.InputField.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.UI.InputField.html">Open in Script Reference</seealso>.</remarks>
 public sealed class InputField : UiComponent
 {
     [JsonSerialization]

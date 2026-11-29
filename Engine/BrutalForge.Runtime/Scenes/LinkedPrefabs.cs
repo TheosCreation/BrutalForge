@@ -8,7 +8,7 @@ namespace BrutalForge.Runtime.Scenes;
 // Expanded instances remain editable in ordinary scene documents. Explicit
 // asset-relative links refresh their source while retaining instance identities.
 /// <summary>Linked Prefabs.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.LinkedPrefabs.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.LinkedPrefabs.html">Open in Script Reference</seealso>.</remarks>
 public static class LinkedPrefabs
 {
     private static string? AssetRoot(string path)

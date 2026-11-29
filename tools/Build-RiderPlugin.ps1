@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param([string]$RiderHome, [switch]$Install)
 $ErrorActionPreference='Stop'
+# Windows PowerShell 5.1 does not load the zip API by default.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $pluginWorkspace=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if(-not $RiderHome) {
     $pluginHomeHint=Join-Path $env:LOCALAPPDATA 'JetBrains/Rider2026.3/.home'

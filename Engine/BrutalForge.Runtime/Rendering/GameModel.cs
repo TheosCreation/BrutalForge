@@ -9,7 +9,7 @@ namespace BrutalForge.Runtime.Rendering;
 // Native hierarchy and four-influence skinning. Authored transforms and animation
 // curves remain in Unity coordinates until the final Z reflection.
 /// <summary>Game Model.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.GameModel.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.GameModel.html">Open in Script Reference</seealso>.</remarks>
 public sealed partial class GameModel
 {
     private sealed record Node(string Id, string Path, int Parent, JointTransform Rest)
@@ -18,7 +18,7 @@ public sealed partial class GameModel
         public bool RenderEnabled { get; init; } = true;
     }
     /// <summary>Part.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.Part.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.Part.html">Open in Script Reference</seealso>.</remarks>
     public sealed record Part(string Material, GameMaterial Settings, string? Texture, SceneVertex[] Vertices, uint[] Indices)
     {
         public bool Visible { get; set; } = true;

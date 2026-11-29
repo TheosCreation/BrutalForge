@@ -6,11 +6,11 @@ using BrutalForge.Runtime.Projects;
 namespace BrutalForge.Runtime.Documents;
 
 /// <summary>Asset Pipeline.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.AssetPipeline.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.AssetPipeline.html">Open in Script Reference</seealso>.</remarks>
 public static class AssetPipeline
 {
     /// <summary>Migration Result.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.MigrationResult.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.MigrationResult.html">Open in Script Reference</seealso>.</remarks>
     public sealed record MigrationResult(int Migrated, int References, string? BackupDirectory);
     private sealed record ContentFile(string Path, long Size, string Sha256);
     private sealed record ContentManifest(string Format, int Version, ContentFile[] Files);

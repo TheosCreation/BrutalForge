@@ -3,7 +3,7 @@ using BrutalForge.Runtime.Documents;
 namespace BrutalForge.Runtime.Events;
 
 /// <summary>An inspector-authored bus event on any component property.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.struct.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.struct.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct EventBusBinding(string Bus, string EventType, string Payload)
 {
     public static EventBusBinding Read(AssetNode property, Func<string, string>? expand = null)

@@ -5,7 +5,7 @@ using System.Reflection;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Runtime Value Access.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Player.RuntimeValueAccess.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Player.RuntimeValueAccess.html">Open in Script Reference</seealso>.</remarks>
 public static class RuntimeValueAccess
 {
     public static object ConvertValue(string value, Type type)

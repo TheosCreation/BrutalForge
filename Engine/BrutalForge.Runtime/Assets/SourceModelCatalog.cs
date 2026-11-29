@@ -5,7 +5,7 @@ using Brutal.Numerics;
 namespace BrutalForge.Runtime.Assets;
 
 /// <summary>Source Model Catalog.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.SourceModelCatalog.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.SourceModelCatalog.html">Open in Script Reference</seealso>.</remarks>
 public static class SourceModelCatalog
 {
     private const string CatalogPath = "SourceModels/source-models.json";

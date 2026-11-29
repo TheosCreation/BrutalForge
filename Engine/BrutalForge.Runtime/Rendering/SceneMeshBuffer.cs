@@ -6,7 +6,7 @@ using static Brutal.OpenGlApi.OpenGl;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Scene Mesh Buffer.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.SceneMeshBuffer.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.SceneMeshBuffer.html">Open in Script Reference</seealso>.</remarks>
 public class SceneMeshBuffer : IDisposable
 {
     public SceneMeshBuffer(SceneVertex[] vertices, bool reorderTriangles = true)

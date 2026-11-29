@@ -7,7 +7,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.Assets;
 
 /// <summary>Assets use stable catalog IDs by default; explicit inline members embed independent snapshots, including arrays and settings objects.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.AssetReferenceSerialization.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.AssetReferenceSerialization.html">Open in Script Reference</seealso>.</remarks>
 public static class AssetReferenceSerialization
 {
     public static JsonSerializerOptions Options(Func<string, Type, object?>? resolve = null)

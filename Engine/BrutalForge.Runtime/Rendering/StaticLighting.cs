@@ -11,7 +11,7 @@ namespace BrutalForge.Runtime.Rendering;
 // A portable, deliberately low-resolution vertex light bake suits the PS1 style.
 // Visibility uses the actual triangle BVH, rather than treating every light as unoccluded.
 /// <summary>Static Lighting.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.StaticLighting.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.StaticLighting.html">Open in Script Reference</seealso>.</remarks>
 public static class StaticLighting
 {
     private readonly record struct Light(float3 Position, float3 Direction, float3 Color, float Range, bool Directional);

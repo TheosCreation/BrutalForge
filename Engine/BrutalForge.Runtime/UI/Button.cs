@@ -7,7 +7,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>A clickable UI component with an inline label and authored click connection.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.UI.Button.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.UI.Button.html">Open in Script Reference</seealso>.</remarks>
 public sealed class Button : UiComponent
 {
     [JsonSerialization]

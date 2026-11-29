@@ -11,7 +11,7 @@ namespace BrutalForge.Runtime.Scenes;
 /// Public scalar fields and properties appear in the inspector and are applied before <see cref="Start"/>.
 /// Game modules discover concrete scene behaviours automatically, including shared component bases.
 /// Explicit registration is only needed for custom factories or aliases.
-/// Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.SceneBehaviour.html">Open in Script Reference</seealso>.
+/// Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.SceneBehaviour.html">Open in Script Reference</seealso>.
 /// </remarks>
 public abstract class SceneBehaviour : ISceneBehaviour
 {
@@ -103,7 +103,7 @@ public abstract class SceneBehaviour : ISceneBehaviour
 /// A cancellable scheduled callback returned by <see cref="SceneBehaviour.InvokeAfter(float, Action)"/>.
 /// Dispose it to cancel the callback early.
 /// </summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.ScheduledCall.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.ScheduledCall.html">Open in Script Reference</seealso>.</remarks>
 public sealed class ScheduledCall : IDisposable
 {
     /// <summary>Seconds left until the callback fires. The number pauses while the owner script is disabled.</summary>

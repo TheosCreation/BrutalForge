@@ -4,7 +4,7 @@ using BrutalForge.Runtime.Assets;
 namespace BrutalForge.Runtime.StateMachines;
 
 /// <summary>A shared controller definition; reading it creates fresh state instances for each actor.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.CodeStateControllerAsset.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.CodeStateControllerAsset.html">Open in Script Reference</seealso>.</remarks>
 public static class CodeStateControllerAsset
 {
     public const string AssetType = "Engine.StateController";

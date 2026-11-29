@@ -4,7 +4,7 @@ namespace BrutalForge.Runtime.Events;
 /// A named bus for typed, in-process events. Scene scripts read it through
 /// <c>World.Events.Buses.Get(IEventBus.SceneBus)</c> to publish gameplay event structs.
 /// </summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.IEventBus.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.IEventBus.html">Open in Script Reference</seealso>.</remarks>
 public interface IEventBus
 {
     /// <summary>Application-wide bus name for editor and cross-scene events.</summary>
@@ -19,7 +19,7 @@ public interface IEventBus
 }
 
 /// <summary>Instance-local, synchronous, exact-type delivery on the publishing thread.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.EventBus.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.EventBus.html">Open in Script Reference</seealso>.</remarks>
 public sealed class EventBus : IEventBus, IDisposable
 {
     private sealed record Listener(Delegate Handler, object? Owner);
@@ -132,7 +132,7 @@ public sealed class EventBus : IEventBus, IDisposable
 
 /// <summary>Owns independent named buses. Custom implementations can also be registered.</summary>
 /// <summary>Named registry of <see cref="IEventBus"/> instances; the application registry seeds per-scene registries.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.EventBusRegistry.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.EventBusRegistry.html">Open in Script Reference</seealso>.</remarks>
 public sealed class EventBusRegistry : IDisposable
 {
     private readonly Dictionary<string, IEventBus> buses = new(StringComparer.Ordinal);

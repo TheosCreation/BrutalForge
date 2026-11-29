@@ -10,7 +10,7 @@
   <!--
     Editors load plugins from Games/*/Packages/Installed, not from build output. After a plugin project builds,
     overwrite every installed copy of its assembly so plugin changes reach the editor without repackaging.
-    Only assemblies already installed are touched; packages and the registry still come from tools/Build-PluginPackages.ps1.
+    Only assemblies already installed are touched; packages and the registry still come from Plugins/tools/Build-PluginPackages.ps1.
     Only the editor's configuration (Debug; override with -p:InstalledPluginRefreshConfiguration=...) refreshes them:
     validation/test configurations used to overwrite the installed copies on every build, even with no code change,
     so the next Debug build copied them back, re-staged plugins and invalidated the editor's Play build cache.

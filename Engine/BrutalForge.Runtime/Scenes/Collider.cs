@@ -5,7 +5,7 @@ using BrutalForge.Runtime.Physics;
 namespace BrutalForge.Runtime.Scenes;
 
 /// <summary>Adapter the scene uses to create and own physics bodies for script colliders.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.ISceneColliderSource.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.ISceneColliderSource.html">Open in Script Reference</seealso>.</remarks>
 public interface ISceneColliderSource
 {
     /// <summary>True when this source can serve the entity's collider definition (for example, when the game creates sphere, box and capsule bodies itself).</summary>
@@ -14,7 +14,7 @@ public interface ISceneColliderSource
     ISceneColliderBody CreateCollider(Collider collider);
 }
 /// <summary>A physical body behind a scene collider, owned by its physics adapter.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.ISceneColliderBody.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.ISceneColliderBody.html">Open in Script Reference</seealso>.</remarks>
 public interface ISceneColliderBody : IDisposable
 {
     /// <summary>The physics body id reported by contacts and trigger callbacks.</summary>
@@ -31,7 +31,7 @@ public interface ISceneColliderBody : IDisposable
 /// Callbacks receive it through <see cref="Collider.GetComponent&lt;T&gt;"/>. Position is not authoritative;
 /// use collisions or <see cref="ICharacterMotion.Launch"/> rather than direct teleporting.
 /// </summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.ICharacterMotion.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.ICharacterMotion.html">Open in Script Reference</seealso>.</remarks>
 public interface ICharacterMotion
 {
     float3 Position
@@ -41,7 +41,7 @@ public interface ICharacterMotion
     void Launch(float3 velocity);
 }
 /// <summary>Authoritative activity source for scene entities; editors and runtime systems provide implementations.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.ISceneActivation.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.ISceneActivation.html">Open in Script Reference</seealso>.</remarks>
 public interface ISceneActivation
 {
     /// <summary>Reports whether an entity should run its scripts and colliders.</summary>
@@ -56,7 +56,7 @@ public interface ISceneActivation
 /// <remarks>
 /// Read the contacted actor's script components through <see cref="Collider.GetComponent&lt;T&gt;">GetComponent&lt;T&gt;</see>;
 /// virtual player colliders expose their `PlayerState` and <see cref="ICharacterMotion"/> there.
-/// Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.Collider.html">Open in Script Reference</seealso>.
+/// Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.Collider.html">Open in Script Reference</seealso>.
 /// </remarks>
 public sealed class Collider : IDisposable
 {

@@ -5,7 +5,7 @@ namespace BrutalForge.Runtime.Spatial;
 // Native octree authoring uses triangle/box SAT intersection, so sloped triangles
 // do not incorrectly fill their entire axis-aligned bounding boxes with obstacles.
 /// <summary>Builds a <see cref="SpatialOctree"/> from triangles (triangle/box SAT, so slopes do not fill their bounding boxes).</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Spatial.SpatialOctreeBuilder.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Spatial.SpatialOctreeBuilder.html">Open in Script Reference</seealso>.</remarks>
 public static class SpatialOctreeBuilder
 {
     /// <summary>Builds and saves an octree (the .ocv format), optionally storing Z reversed.</summary>

@@ -1,48 +1,161 @@
 # BrutalForge
 
-A native C# runtime and separate editor built with BRUTAL. Open **BrutalForge.slnx** in Rider.
-You're Here Again is a game project using the engine, rather than the engine's default player.
+A native C# game engine and separate editor built with BRUTAL, for .NET 10.
+See [why BrutalForge](#why-build-with-brutalforge) for what it focuses on.
 
-## Projects
-
-| Project | Responsibility |
+| | |
 | --- | --- |
-| Engine/BrutalForge.Runtime | Scenes, asset/model loading, animation/skinning, GPU mesh buffers and render targets, lighting/navigation baking, Jolt physics, audio, input and player connection |
-| Engine/BrutalForge.Editor.Contracts | Optional scene-preview extension interface |
-| Engine/BrutalForge.Editor | Editor executable: hierarchy, inspector, scene/UI canvas, project browser and play controls |
-| Engine/BrutalForge.Cli | Create independent game projects from the template |
-| Games/YoureHereAgain/Runtime | Game rules, actors and game-specific world/presentation adapters built on the shared runtime |
-| Games/YoureHereAgain/Assets | Game-owned scenes, prefabs, models, UI and audio |
-| Games/YoureHereAgain/Player | Standalone You're Here Again executable |
-| Games/YoureHereAgain/Editor | Game-specific editor launcher and preview extension; never referenced by the player |
-| Tools/BrutalForge.Import | Assimp model conversion and cache/asset tooling; excluded from the player |
-| Games/Tests/BrutalForge.Tests | Engine architecture, editor data and game-port regression checks |
+| **Script Reference** | <https://theoscreation.github.io/BrutalForge/>: every public engine type and member, generated from the XML documentation comments |
+| **Engine guide** | [Subsystem documentation](#engine-guide) further down this page: runtime, scenes, input, events, rendering, assets, scripting, plugins and more |
+| **Plugins** | <https://github.com/TheosCreation/BrutalForgePlugins>: CSG, terrain, Steamworks, networking, voice, FMOD, Steam Audio, Box3D |
 
-The runtime engine has no reference to the editor or a concrete game. The editor has no
-reference to You're Here Again. It loads a project's optional preview extension from its
-manifest. The game/player do not reference editor, file-dialog or Assimp import code.
-Game-specific compatibility rendering still lives with the existing game because it depends
-on its actors; it has not been presented as a general-purpose engine subsystem.
-Reusable systems expose public APIs from `BrutalForge.Runtime`; another game does not need
-to reference or copy the You're Here Again project. See [the runtime boundary](Engine/RUNTIME.md).
-Discord Rich Presence is available for the editor and optional for games;
-see [Discord setup and game API](Engine/DISCORD.md).
-Build outputs and intermediate files live in the ignored `.build` folder, outside the source
-projects. The Game project shows linked Assets; the Player includes them for publishing
-without displaying a second asset tree. SDK analyzer configuration links are hidden.
+## Getting started
 
-## Run
+### 1. Requirements
 
-From this folder, with the .NET 10 SDK installed:
+- Windows 10/11 x64. The editor is Windows-only; games also build for Linux x64.
+- [JetBrains Rider](https://www.jetbrains.com/rider/) 2026.3 or later.
+- The rest is checked and, with your confirmation, installed by `Setup.bat`:
+  the .NET 10 SDK, Git, and the Visual Studio 2022 C++ build tools with CMake (used for the
+  editor's small native gizmo library). Installs use `winget`.
+
+### 2. Clone and run Setup.bat
 
 ```powershell
-./Games/YoureHereAgain/Tools/Play-Port.ps1
-./tools/Run-Editor.ps1
-./Games/YoureHereAgain/Tools/Play-Port.ps1 -UiEditor
+git clone https://github.com/TheosCreation/BrutalForge
+cd BrutalForge
+.\Setup.bat
 ```
 
-The last command opens the actual main-menu UI document. Text fields persist into the
-running game. F2/F3 no longer open editor windows inside the shipping player.
+Close Rider before running it. `Setup.bat` (which runs `tools/Setup.ps1`):
+
+1. Checks for the .NET 10 SDK, Git and the C++ build tools, offering to install what is missing.
+2. Clones [BrutalForgePlugins](https://github.com/TheosCreation/BrutalForgePlugins) into `Plugins/`.
+3. Builds and installs the BrutalForge Rider plugin, which adds **New BrutalForge Game…** and
+   **New BrutalForge Plugin…** to the Solution Explorer's right-click menu.
+4. Writes `BrutalForge.slnx` with the engine, every plugin and every game.
+5. Builds the engine and editor once, restoring all packages.
+
+It is safe to run again; finished steps are skipped. Options: `-Yes` (accept all installs),
+`-SkipPlugins`, `-SkipRider`, `-SkipBuild`.
+
+### 3. Open BrutalForge.slnx in Rider
+
+Start Rider and open `BrutalForge.slnx`. Right-click in the Solution Explorer and choose
+**New BrutalForge Game…** to create `Games/<Name>` with its Game, Player and Editor projects;
+Rider gets run configurations for each. Run the game's **Editor** configuration to open it in
+the BrutalForge editor, or **Player** to play it.
+
+From the command line instead:
+
+```powershell
+./tools/New-Game.ps1 -Name MyGame
+./tools/Update-Workspace.ps1
+./tools/Run-Editor.ps1 -Project Games/MyGame/game.project.json
+```
+
+### Solutions and repositories
+
+- `BrutalForge.slnx`: **the one to open.** Generated by `tools/Update-Workspace.ps1` and ignored
+  by Git: the engine plus every project in `Plugins/` and `Games/`, with a solution folder per
+  plugin and per game. Run the script again after cloning into `Plugins/` or `Games/`, or after
+  adding projects outside Rider (the Rider actions update the open solution themselves).
+- `BrutalForge.Engine.slnx`: the engine only, tracked in Git; the generated solution starts from it.
+
+`Plugins/` and `Games/` are ignored by this repository so each can be its own repository cloned
+into place. Keep your games in a repository of their own (it can be private):
+
+```powershell
+git clone <your-games-repo> Games
+./tools/Update-Workspace.ps1
+```
+
+Projects in them reference the engine by relative path, for example
+`../../../Engine/BrutalForge.Runtime/BrutalForge.Runtime.csproj` from `Games/MyGame/Game`.
+
+## Repository layout
+
+| Path | Responsibility |
+| --- | --- |
+| `Engine/BrutalForge.Runtime` | Scenes, asset/model loading, animation/skinning, rendering, lighting/navigation baking, Jolt physics, audio, input, UI and player hosting |
+| `Engine/BrutalForge.Editor.Contracts` | Editor and scene-preview extension interfaces for games and plugins |
+| `Engine/BrutalForge.Authoring` / `BrutalForge.Editor` | Shared editor library / standalone editor executable |
+| `Engine/BrutalForge.Importing` | Reusable model and asset importer |
+| `Engine/BrutalForge.Cli` | Creates games and plugins from `Templates/`; asset audit, cook and migration commands |
+| `Engine/BrutalForge.Mcp` | MCP server for coding agents ([guide](#coding-agent-mcp-server)) |
+| `Templates/` | `EmptyGame` and `Plugin` templates |
+| `tools/` | Setup, build, import, workspace and Rider integration scripts |
+| `Plugins/` | The [BrutalForgePlugins](https://github.com/TheosCreation/BrutalForgePlugins) repository, one folder per plugin with its projects and tests. Ignored here |
+| `Games/` | Your games, usually their own repository. Ignored here |
+
+The runtime has no reference to the editor, any plugin or any game, and the engine builds
+without `Plugins/` and `Games/`. The editor loads a project's optional preview extension from
+its manifest. Players do not reference editor, file-dialog or Assimp import code. See
+[the runtime boundary](#shared-runtime-and-game-adapters). Build outputs and intermediate files
+go to the ignored `.build` folder.
+
+## Create a game
+
+The template creates independent Game, Player and Editor projects, a solution, a project
+manifest and a native scene with a camera, rotating cube and UI text. The example component
+has an editable speed property and uses Space to pause its rotation. A module registers
+its own component behaviours through `IGameModule`/`ComponentRegistry`. The generated Editor
+launcher uses the shared editor rather than copying its source into the game. Write gameplay
+as scene scripts; see [Scene scripts](#scene-scripts) and the
+[Script Reference](https://theoscreation.github.io/BrutalForge/).
+
+`Templates/EmptyGame` is also a standard `dotnet new` template. Outside this repository,
+pass its `EngineRuntimeProject`/`EngineEditorProject`/`EngineAssetCookingTargets` parameters,
+or use `New-Game.ps1`, which writes the correct relative engine references.
+
+## Create a plugin
+
+Plugins extend the engine and editor without changing them: new components, scene geometry,
+editor tools and menus, audio or physics backends, platform services. They live in the
+[BrutalForgePlugins](https://github.com/TheosCreation/BrutalForgePlugins) repository (cloned into
+`Plugins/`), one folder per plugin; its README lists the existing ones. That is the place for
+new plugins: fork it and open a pull request, or keep your own plugins repository the same way.
+
+Create one with **New BrutalForge Plugin…** in Rider, or:
+
+```powershell
+dotnet run --project Engine/BrutalForge.Cli -- new-plugin BrutalForge.Water Plugins
+./tools/Build-PluginPackage.ps1 -Plugin Plugins/Water/BrutalForge.Water -InstallProject Games/MyGame
+```
+
+This creates `Plugins/Water/BrutalForge.Water` (an `IEnginePlugin` entry point, an example
+component and the `plugin.json` manifest) and `Plugins/Water/BrutalForge.Water.Editor` (an
+`IEditorPlugin` with a menu item). Put its checks in `Plugins/Water/Tests` and its documentation
+in `Plugins/Water/README.md`. `Build-PluginPackage.ps1` builds it, writes the `.bfplugin` archive
+and catalog entry, and can install it straight into a game; editor builds package every plugin
+automatically. Enable it in the editor under **Project > Package Manager**.
+
+A plugin can be pure C#, or wrap existing libraries:
+
+- **NuGet packages:** add a `PackageReference` to the plugin project and list the package's
+  assemblies in `plugin.json` so they ship in the package:
+  `"packageFiles": ["Some.Library.dll"]`.
+- **C/C++ libraries:** build the native library (or take a prebuilt one), put it in the plugin
+  folder, for example `ThirdParty/win-x64/water.dll` and `ThirdParty/linux-x64/libwater.so`, list
+  it in `packageFiles`, and call it from C# with `[LibraryImport]`/`[DllImport]`. The CSG
+  (Manifold) and Box3D plugins work this way. A library users must supply themselves, such as an
+  SDK runtime with its own licence, goes in `runtimeFile`/`runtimeFiles` instead, as FMOD and
+  Steamworks do.
+
+See [Plugins and audio backends](#plugins-and-audio-backends) for the manifest, package format
+and registries.
+
+## Contribute to the engine
+
+Engine work (runtime, editor, importer, CLI, templates, tools) happens in this repository:
+fork it, make the change on a branch and open a pull request. Keep the
+[architecture boundaries](#shared-runtime-and-game-adapters): the runtime must not depend on
+the editor, plugins or games, and anything specific to one plugin belongs in that plugin.
+Follow the [contribution rules](#contributing) for formatting and documentation comments; they
+also feed the [Script Reference](https://theoscreation.github.io/BrutalForge/), which is rebuilt
+and published from `master` by `.github/workflows/script-reference.yml`.
+
+## Editor
 
 Editor tabs can be dragged outside the main window and docked back in, including Game.
 In the Hierarchy, use Delete, F2 to rename, Ctrl+D to duplicate, or right-click for these
@@ -71,14 +184,12 @@ The editor opens the configured scene without instantiating a game player. **Pla
 and launches the configured player in a separate process and embeds its window in the
 Game tab on Windows. Pause, single step, resume and stop use the player connection.
 During Play, Hierarchy and Inspector follow the running scene. Search/select objects
-to inspect current transforms, player state, spawned enemies/projectiles and component
-data. Snapshots refresh five times a second, including while paused. Inspector edits
-apply to the running player, with typed fields and Undo/Redo. Menu page activation
-tracks the page controller. Stop discards Play-mode edits and restores the authored scene.
-Runtime changes happen in an isolated scene copy. Stop closes that player. A native scene
-only creates behaviours registered for its explicitly authored components; an empty scene
-has no automatic FPS player. Converted game scenes without an enabled PlayerController
-also run without the game-player bootstrap.
+to inspect current transforms, component data and spawned objects. Snapshots refresh
+five times a second, including while paused. Inspector edits apply to the running player,
+with typed fields and Undo/Redo. Stop discards Play-mode edits and restores the authored
+scene. Runtime changes happen in an isolated scene copy. Stop closes that player. A native
+scene only creates behaviours registered for its explicitly authored components; an empty
+scene has no automatic player.
 
 In the Scene tab, RMB + WASD/QE moves the scene camera; Shift increases speed.
 For 3D objects, choose **Rect (T)** and drag a bounds edge or corner to resize.
@@ -99,125 +210,2114 @@ The mouse wheel zooms an orthographic view while preserving its direction.
 In 2D UI mode, wheel zooms around the pointer and middle mouse pans. Drag rectangles,
 eight resize handles, or anchor grips. Rectangles align against anchors, other
 objects, canvas edges, and quarter/center canvas guides while moving or resizing.
-Hold Ctrl for free dragging; Alt+drag the center circle
-to adjust the pivot. A normal drag at the center moves the rectangle. Legacy menu bindings can be
-deactivated and reactivated; native scene objects can be deleted. The inspector uses bottom-left coordinates,
+Hold Ctrl for free dragging; Alt+drag the center circle to adjust the pivot. A normal
+drag at the center moves the rectangle. The inspector uses bottom-left coordinates,
 positive Y upward, smart anchor/pivot adjustment, a 4x4 preset grid and stretch offsets.
 **Shift** with a preset sets pivot; **Alt** also sets position. Raw Edit disables compensation.
 Ctrl+S saves; Ctrl+Z/Y undo/redo. Unsaved scenes prompt before switching or closing.
 Window docking and the last scene are stored per project in Local AppData/BrutalForge.
 
-## Create another game
+Post processing is edited through **Project → Post Processing**. The scene view previews
+chromatic aberration, soft blur, distance blur, exposure and tone mapping (Original, Linear,
+Reinhard or ACES). Save writes the project's `Rendering/post-processing.json`; start Play
+again to load saved defaults. Motion blur uses camera reprojection and is visible in Play or
+the standalone game.
 
-In Rider, install the workspace integration once with
-`./Tools/Build-RiderPlugin.ps1 -Install`, then restart Rider. Right-click the **Games**
-solution folder, choose **New BrutalForge Game…**, and enter a name. It creates
-`Games/<Name>` and groups Game, Player and Editor under that game's solution folder.
-See [the Rider integration](Tools/BrutalForge.Rider/README.md).
-
-The same template can also be used through the command line:
-
-```powershell
-./tools/New-Game.ps1 -Name MyGame
-./tools/Run-Editor.ps1 -Project Games/MyGame/game.project.json
-# Or run the generated Player and Editor projects directly in Rider.
-```
-
-The template creates independent Game, Player and Editor projects, a solution, a project
-manifest and a native scene with a camera, rotating cube and UI text. The example component has an editable speed
-property and uses Space to pause its rotation. It contains no
-You're Here Again movement, HUD, weapons or automatic player spawning. A module registers
-its own component behaviours through IGameModule/ComponentRegistry. The generated Editor
-launcher uses the shared editor, rather than copying its source into the game.
-
-A standard dotnet-new template is also supplied in Templates/EmptyGame. When creating a
-project outside this repository, pass its EngineRuntimeProject/EngineEditorProject/EngineAssetCookingTargets template
-parameters, or use New-Game.ps1, which writes the correct relative engine references.
-
-## Asset storage and import boundary
+## Asset storage
 
 `game.project.json` declares content, the player project and ordered scenes. Scenes and prefabs
 use flat, sorted JSON with stable entity/component IDs, explicit parent links and preserved
 sibling ordering. Unknown properties survive editing and saving. The editor and player use
 generated FlatBuffers caches; publishing ships compiled copies of these assets. JSON sources
 and schemas belong in Git; `.cache/`, `.build/` and `.bfbin` outputs do not. See
-[asset storage](Engine/ASSET-STORAGE.md) and [scene semantics](Engine/SCENES.md).
+[asset storage](#editable-assets-and-compiled-caches) and [scene semantics](#project-and-scene-data).
 
-Native source and converted data use **Engine.** identifiers rather than upstream API type
-names. The offline import normalizer runs after every source export. The supplied
-UnityReferenceCode checkout and Games/YoureHereAgain/Tools/UnityPort remain upstream reference/import code and
-are not compiled or shipped by engine, editor or game projects. They necessarily retain the
-upstream API names. Inactive editor source is archived in Porting/legacy-editor-source.zip.
-
-## Build and verify
+## Build players
 
 ```powershell
-./Build-Game.ps1 -SmokeTest
-./Build-Game.ps1 -LevelCount 3 -SmokeTest -Zip
-./Build-Game.ps1 -RuntimeIdentifier linux-x64 -SmokeTest
-./Build-Editor.ps1 -SmokeTest
 ./Build-Game.ps1 -Project Games/MyGame/game.project.json -SmokeTest
+./Build-Game.ps1 -Project Games/MyGame/game.project.json -RuntimeIdentifier linux-x64 -Zip
+./Build-Editor.ps1 -Project Games/MyGame/game.project.json -SmokeTest
 ```
 
-The game player supports standalone Windows x64 and Linux x64 builds; the editor remains
-Windows-only. `-SmokeTest` runs the built player and therefore must run on the matching OS
-and architecture. Linux builds include the bundled native runtime libraries, but require a
-working desktop/OpenGL environment and system graphics drivers. The optional Steamworks
-plugin currently supports Windows x64 only, so Steam integration is unavailable in Linux
-builds.
+Players build for Windows x64 and Linux x64; the editor is Windows-only. `-SmokeTest` runs
+the built player, so it must run on the matching OS and architecture. Linux builds include
+the bundled native runtime libraries but need a working desktop/OpenGL environment.
+The optional Steamworks plugin currently supports Windows x64 only.
 
-These produce fresh standalone folders in artifacts. The player build includes
-.NET and its content, and excludes editor assemblies. Managed dependencies are bundled into
-the player executable to reduce loose DLLs; native libraries and optional plugins are
-distributed alongside it. Trimming is disabled so reflected game components and assets remain
-available.
-The editor needs a .NET 10 SDK to
-compile a project's player on Play. Run tools/Test-Workspace.ps1 for the regression suite.
+Builds go to fresh standalone folders in `artifacts`. A player build includes .NET and its
+content and excludes editor assemblies. Managed dependencies are bundled into the player
+executable; native libraries and enabled plugins are distributed alongside it. Trimming is
+disabled so reflected game components and assets remain available. The editor needs a
+.NET 10 SDK to compile a project's player on Play. The editor also offers
+**File > Build Player...**.
 
-The editor provides **File > Build Player... > Normal Build...** and **First 3 Levels...**.
-Choose an output folder; the three-level option writes a fresh subfolder there.
-
-`-LevelCount 3` creates a separate three-level campaign build, keeping the menu/startup
-scenes and shared assets. Later levels are removed from its campaign, scene catalog and
-published files; the source project remains unchanged. `-Zip` also creates a shareable ZIP.
-
-Both build types follow the project's referenced-content rules, retaining scene dependencies
-and explicit roots for assets loaded by name. Unused exports and editor/source-only data
-are omitted from published content. See [the size and asset audit](Porting/ASSET-USAGE.md).
-Each build gets a `<build folder>_DoNotIncludeWhenShipping` folder *beside* it with
-`asset-usage-report.json` (retained and omitted files; authored assets are preserved), the
-texture and audio cook reports and the PDB debugging symbols. Archive it internally; it is
-outside the build folder, so uploads never include it.
-To audit the full project:
+Builds keep scene dependencies and explicit roots for assets loaded by name; unused exports
+and editor/source-only data are omitted. Each build gets a
+`<build folder>_DoNotIncludeWhenShipping` folder *beside* it with `asset-usage-report.json`,
+the texture and audio cook reports and PDB debugging symbols, so uploads never include it.
+To audit a whole project:
 
 ```powershell
-dotnet run --project Engine/BrutalForge.Cli -c Release -- audit-assets Games/YoureHereAgain/game.project.json .build/asset-usage-report.json
+dotnet run --project Engine/BrutalForge.Cli -c Release -- audit-assets Games/MyGame/game.project.json .build/asset-usage-report.json
 ```
 
-This is an engine/editor foundation, not complete Unity feature parity. Native scene
-presentation currently covers basic meshes/cameras/text and registered game behaviours.
-General-purpose asset authoring, live runtime-inspector editing, full UI styling/world-space
-canvas support, animation tooling and every source-game behaviour remain further work.
-The existing game's migration status is tracked separately in [Porting/STATUS.md](Porting/STATUS.md).
-Potential, legally gated package interoperability work is tracked in [TODO.md](TODO.md); it
-does not imply general Unity package compatibility.
-# Audio and plugins
+## Status
 
-OpenAL Soft is the packaged default audio backend. Open **Project > Package
-Manager** for the plugin catalog, optional FMOD adapter and custom registries.
-Select a backend in game Audio settings or editor Preferences > Audio.
-See [plugins and audio backends](Engine/PLUGINS.md) for packaging and SDK setup.
+BrutalForge is an actively developed engine and editor foundation, not complete Unity
+feature parity. Native scene presentation covers meshes, cameras, text and registered game
+behaviours; general-purpose authoring, full UI styling/world-space canvases and animation
+tooling are still growing.
 
-### Engine packages
+## Why build with BrutalForge?
 
-State machines are part of `BrutalForge.Runtime`, in the
-`BrutalForge.Runtime.StateMachines` namespace. The graph editor is part of
-`BrutalForge.Editor`. See [state machines](Engine/STATE_MACHINES.md).
+BrutalForge is a C# game engine and editor built around a practical idea: the tools
+should help you spend more time making your game and less time fighting your workflow.
+It is not a claim of complete Unity feature parity. It is an alternative for developers
+who value a focused, inspectable engine and control over their project.
 
-Steamworks is optional: install it in Package Manager, add `steam_api64.dll` from
-your SDK, and configure your App ID in `ProjectSettings/steamworks.json`.
-See [Steamworks setup and supported services](Plugins/BrutalForge.Steamworks/README.md).
+### Spend less time sorting through noise
 
-Post processing can be edited through **Project → Post Processing**. The scene view previews chromatic aberration, soft blur, distance blur, exposure and tone mapping (Original, Linear, Reinhard or ACES). Save writes `Assets/Game/Rendering/post-processing.json`, which is included in both build profiles; start Play again to load saved defaults. Motion blur uses camera reprojection and is visible in Play or the standalone game. World effects render before weapons, the grapple, damage feedback and HUD, so those stay sharp.
+**Ever run the game and find the console buried under messages from systems you are not
+working on?** BrutalForge's debug filters let you switch registered debug-log categories
+on or off, so you can focus on the output that matters to the issue you are investigating.
+The editor console also supports collapsing duplicate messages and clearing on Play.
 
-The in-game **Options → Graphics** page includes Motion Blur and Chromatic Aberration sliders (0 disables each), saved with the other player options. Editor scales multiply these player intensities. Distance blur starts at 500 and reaches a one-pixel radius at 1,000 units, using the original profile's Gaussian distance and radius defaults; Soft Blur adds an optional whole-screen softness.
+### Work with more than one prefab
+
+**Ever wanted to inspect or edit two prefabs side by side?** Open a prefab in its own
+window and keep it available while you work in another. This makes comparing setups and
+moving between related assets less disruptive than repeatedly closing and reopening the
+same document.
+
+### Choose when code recompiles
+
+**Ever had a code change interrupt a play session at the wrong time?** Compilation
+behavior is configurable. By default, BrutalForge watches C# files in the player project
+and its project references, then compiles after you return focus to the editor. You can
+instead compile when a watched file changes, even while the editor stays focused, or
+turn automatic compilation off and compile manually.
+
+When you compile during Play, the current game process is stopped, rebuilt, and restarted.
+That gives you a fresh run with your code changes, but resets gameplay state; it does not
+preserve the current playthrough. Manual compilation is also available from the editor.
+
+### Build the game before the visuals
+
+**Want to prove the gameplay before you have finished the art?** Start with the generated
+game template and build your rules and behavior in C#. The engine and editor are separate
+from the game project, and the player does not need to reference the editor. You can
+develop the game foundation first and connect authored scenes, prefabs, models, UI, and
+other content as it becomes available.
+
+### Keep the engine, editor, and game decoupled
+
+The shared runtime does not depend on the editor or on any game. The editor
+works with game projects through shared runtime contracts and an optional project preview
+extension. This separation helps keep game-specific rules in the game and reusable systems
+in the engine.
+
+### Make and inspect changes in context
+
+BrutalForge's editor includes a hierarchy, inspector, content browser, scene and UI editing,
+and Play controls. During Play, you can inspect the running scene and apply supported
+inspector edits; stopping Play discards those runtime edits and restores the authored scene.
+Prefab and hierarchy workflows include creating prefabs from scene objects, editing
+hierarchy relationships, and Undo/Redo for supported operations.
+
+The editor also includes animation timeline tools for previewing and editing supported
+transform tracks, along with scene and UI canvas manipulation tools. These workflows are
+part of the project rather than a requirement to launch the game player.
+
+### Start a separate game project
+
+Create a game from the supplied template through the Rider integration or command line.
+It creates separate Game, Player, and Editor projects, with a working native scene to build
+on. The generated editor uses the shared editor rather than copying its implementation
+into each game.
+
+### Know what you are adopting
+
+BrutalForge is an actively developed engine, not a drop-in replacement with every Unity
+feature or package. Some general-purpose authoring and runtime features are still in
+development, and project-specific behavior may need to be implemented in your game. The
+benefit is a focused foundation whose runtime/editor boundary and project code are yours
+to understand and extend.
+
+See the [project overview](README.md) for setup, project structure, workflows, and current
+limitations.
+
+# Engine guide
+
+Subsystem documentation. The [Script Reference](https://theoscreation.github.io/BrutalForge/) documents every public type and member.
+
+- [Shared runtime and game adapters](#shared-runtime-and-game-adapters)
+- [Project and scene data](#project-and-scene-data)
+- [Dependency injection](#dependency-injection)
+- [Runtime input and frame phases](#runtime-input-and-frame-phases)
+- [Events and button connections](#events-and-button-connections)
+- [Environment rendering and document loading](#environment-rendering-and-document-loading)
+- [Editable assets and compiled caches](#editable-assets-and-compiled-caches)
+- [Asset serialization unification ([JsonSerialization] for AssetNode)](#asset-serialization-unification-jsonserialization-for-assetnode)
+- [Navigation: ground navmesh, air octree, and debugging](#navigation-ground-navmesh-air-octree-and-debugging)
+- [State machines](#state-machines)
+- [Scene scripts](#scene-scripts)
+- [Plugins and audio backends](#plugins-and-audio-backends)
+- [Coding-agent MCP server](#coding-agent-mcp-server)
+- [Player settings, startup screens, and credits](#player-settings-startup-screens-and-credits)
+- [Discord Rich Presence](#discord-rich-presence)
+- [Animation and Animator previews](#animation-and-animator-previews)
+- [Shared authoring host](#shared-authoring-host)
+- [BrutalForge for Rider](#brutalforge-for-rider)
+- [Free bug-report email endpoint](#free-bug-report-email-endpoint)
+
+## Shared runtime and game adapters
+
+See [runtime input and frame phases](#runtime-input-and-frame-phases) for shared action snapshots, component callbacks, pointer capture and host lifetime.
+
+New games reference `BrutalForge.Runtime.csproj`. The runtime has no dependency on
+any game, its editor extension, or the import tools. Shared APIs are public,
+so a different game assembly can use them without `InternalsVisibleTo`.
+
+See [dependency injection](#dependency-injection) for service registration and lifetimes.
+
+Scene behaviours may implement `ISceneRenderBehaviour.Draw(origin, size)` to draw
+custom 2D content in the ScenePlayer's active ImGui window. `SceneWorld.Draw` invokes
+active, enabled behaviours after scene geometry, including paused frames. Bounds
+use ImGui logical screen pixels. Keep simulation in `Update`; render callbacks only
+present state. A cellular sand prototype is one example of this hook.
+
+The Content Browser's **New Asset** menu creates Events, Scenes, Materials, Animation Clips, Animator Controllers/Overrides, State Controllers and discovered C# `CodeAsset` implementations. Source-based assets such as images, audio, fonts and meshes are imported from files. Event signals require subscribers; see [events and button connections](#events-and-button-connections) for creation, button assignment and listener examples.
+
+See [rendering and loading](#environment-rendering-and-document-loading) for static batching, shader uniform caching, binary scene loading and performance checks.
+
+See [navigation](#navigation-ground-navmesh-air-octree-and-debugging) for the engine-loaded ground navmesh, air octree and hybrid path queries, concurrent search ownership, volume data and the editor's bounds/cell/connection visualization.
+
+### Native numerics
+
+Engine, game, editor, plugins, templates and regression code use `Brutal.Numerics`: `float2`, `float3`, `float4`, `floatQuat`, `float3x2` and `float4x4`. Assimp's external API still returns framework numeric structs; `BrutalForge.Import.AssimpNumerics` converts them immediately at that boundary. Engine/runtime data does not carry framework vectors or matrices.
+
+Use `AssetReferenceSerialization.Options` / `ValueOptions` or `CodeAsset.JsonOptions` for JSON numeric values. `NativeNumericsSerialization` preserves the existing X/Y/Z/W and M11…M44 coordinate schema and excludes computed swizzle properties. Scene payloads, assets and states share these converters; legacy saved numeric type names resolve to the native types. Imported field metadata uses `float2`, `float3`, `float4`, `floatQuat` and integer `int2`/`int3`/`int4` kinds; readers still accept the old `Vector`, `Vector2/3/4`, `Vector2/3/4Int` and `Quaternion` names.
+
+The ImGuizmo bridge uses explicit row-major stack spans through `NumericsInterop`. Native matrix M11…M44 are properties, so do not take their addresses or assume field storage layout. Rendering and physics consume native matrices directly without framework/native bit casts. These changes do not establish a measured speedup; verify allocation and rendered-output behavior with the regression checks.
+
+### Built-in component classes
+
+`Scenes.BuiltinComponents.All` maps built-in serialized IDs to C# classes and authoring factories. Field-backed components generate defaults from their C# initializers through `ComponentDocument.CreateTemplate<T>()`; they do not need class-owned `Type` constants or `Template()` methods. The catalog keeps existing engine IDs compatible and resolves full C# names and short names. The editor uses this same catalog.
+
+The classes are `Scenes.Transform`, `Camera`, `Light` and `RendererComponent`; `UI.RectTransform`, `Canvas`, `CanvasGroup`, `Text`, `Button`, `Image`, `AnimatedImage`, `Panel`, `Outline`, `Toggle`, `Dropdown`, `Slider`, `ProgressBar`, `Binding`, `Repeater` and `ScrollView`; `Audio.AudioSource` and `AudioListener`; and `Navigation.NavigationVolume`.
+
+All 23 registered built-in component definitions now hold their authored settings in annotated C# fields. None declares a `Type` constant, `Template()` method, document constructor, or manual property read/write wrapper. Load with `ComponentDocument.Load<T>(component)` after initializers run, edit the fields, then call `SyncToDocument()` before saving the owning scene/prefab. Accessing `Document` also flushes current fields. Assigning a field does not update document strings immediately; calling `SyncFromDocument()` explicitly reloads external document edits. Parameterless construction creates independent defaults. `Text` is an example with no authored constructor, type constant or template factory.
+
+`[JsonSerialization]` opts fields/properties into `ComponentDocument` persistence. For generated access, authored members must be public or internal; private authored members are not currently supported. Missing values preserve C# initializers. Nested settings and arrays/lists serialize inline; `[Serializable]` nested classes and value types also support public mutable fields. Asset-typed members automatically store stable catalog IDs. Use `[JsonSerialization(false)]` to embed an independent asset snapshot in its owner, or `[JsonSerialization(true)]` on a `ComponentDocument` member such as `Text` to make it assignable by stable scene-component ID. An ordinary `Text` field remains inline, which is why `Button.Label` needs no override. The same rules apply to arrays and scene-behaviour authoring. Native vector, quaternion and matrix fields are supported. `OnAfterDeserialize()` runs after each explicit load. Avoid requesting `Document` in per-frame logic: use the C# fields, then serialize at an authoring/save boundary.
+
+The runtime, game, and validation projects use the `BrutalForge.Generators` incremental source generator to emit typed member accessors, factories, and metadata for components, CodeAssets, scene behaviours, and nested settings types. Scene authoring, CodeAsset settings, generated JSON metadata, and the serialized-collection inspector use those schemas without reflecting over authored members; the game and audio runtime also use generated member-injection plans for `[Inject]` members without requiring partial classes. Component classes remain declarative and keep the same document format. Projects that define CodeAssets or authored components must reference the generator. Reflection remains in compatibility paths for ungenerated types and in other systems not yet migrated, including event payloads, native numeric coordinate serialization, and some editor catalogs; unregistered `[Inject]` types still use the legacy plan builder.
+
+`Button.Label` is an inline `Text`, independent of scene attachment, shown under the inspector's Text foldout and consumed by the UI host. Set its content and style directly through `Label.Content`, `Label.FontSize`, etc. Typed `HoverSound` and `ClickSound` references can override the UI model's default clips; hover audio fires once on pointer entry, while clicks fire on activation. Click settings live in the reusable `ClickBindingSettings` object; `[JsonSerialization(Flatten=true)]` preserves the existing flat click records through the generic serializer. Legacy flat button settings still load; nested label settings are written on save. The editor creates the nested record only when a field is edited. Existing content is not bulk rewritten.
+
+Vertical and horizontal layout-group spacing is authored in the canvas reference-resolution space. `UiLayoutSystem` scales vertical spacing by the resolved canvas Y ratio and horizontal spacing by its X ratio, so anchored boxes remain proportional on expanded screens. The game UI host already routes every prefab through this shared layout calculation; game code supplies values and actions without duplicating screen-scale math.
+
+`ComponentStorage` handles the existing native geometry/import layouts at the shared load/save boundary: `ComponentDocument.Load<Transform>(entity)` binds its native transform node, `RectTransform.From`/`Write` delegate persistence to the same serializer, imported light modes remain numeric, navigation bounds remain six numbers, and renderer arrays retain their `.Array.size`/`.Array.data[i]` fields. `RendererComponent` settings are fields too; editor/import operations live in its separate authoring partial and generate missing values from those fields. These adapters contain storage-shape rules, not a second set of defaults. These data classes do not acquire scene update callbacks. Script behaviours use `SceneBehaviour` and `ComponentRegistry`; public editable fields and explicit private `[JsonSerialization]` members support inline settings in the scene authoring pipeline too.
+
+`SceneBehaviour.Construct()` / `ISceneBehaviour.Construct()` runs once per attachment after authored values, injected services, scene queries and collider binding are available, before the first `Start()`. Initially inactive components also construct; disabling/re-enabling repeats `Start`/`Stop`, not `Construct`. Data-only nested settings use normal field initializers and `OnAfterDeserialize`, since they have no scene attachment. Component registry loading accepts full or unambiguous short CLR names alongside custom registered IDs.
+
+`Engine.Rigidbody` is a registered engine `SceneBehaviour`, not untyped importer data. `ComponentRegistry` includes it automatically. The scene applies its authored mass, damping, gravity, kinematic and constraint fields before asking the registered `IRigidbodySource` for a backend body. `Construct`, `Start` and `Stop` then own its normal component lifecycle; disabling the component disables its body. The scene prepares this body before collider binding so the collider adapter binds the dynamic body instead of creating a duplicate static body.
+
+Image, animation, background/cross and audio references are typed `Sprite?`, `Sprite[]`, `MeshAsset?` and `AudioClip?` fields resolved by the catalog passed to `Load<T>`. Use `image.Sprite`, `animation.Frames` and `audioSource.Clip` directly; documents retain asset IDs. Legacy space-separated frames, pipe-separated dropdown options and audio clip aliases load/save through shared compatibility adapters. The owning host controls playback, rendering and navigation baking. Run `--component-serialization-test`, `--builtin-components-test`, `--ui-components-test` and relevant UI/scene checks after serialization changes.
+
+Asset settings can use C# objects directly, on public fields or properties:
+
+```csharp
+using BrutalForge.Runtime.Assets;
+using BrutalForge.Runtime.Scenes;
+
+[AssetReference] public GameObject? particlePrefab;
+[AssetReference] public AudioClip? sound;
+```
+
+`GameObject` represents a prefab asset; `particlePrefab.Instantiate()` returns an independent,
+detached `SceneDocument` for that prefab. It does not attach an object to a running world.
+`AudioClip` supplies its playback path and duration, `Sprite` supplies its authored sprite data,
+`Material` supplies resolved `GameMaterial` settings through its `Settings` property,
+and `StateController.ApplyTo(controller)` creates fresh controller states for each actor.
+Custom asset classes inherit `CodeAsset`
+and provide public parameterless constructors. References may use an abstract asset family
+or a concrete implementation, including arrays/lists and members in nested settings.
+For example, `[AssetReference] public AttackEmitter[] Emitters {get;set;}=[];` uses the
+game's `AttackEmitter` family and loads the concrete authored emitter instances.
+
+The editor infers catalog filters from these types and uses the same filters for pickers
+and drag/drop. `CodeAsset.AssetType` supplies a custom family's catalog name, so existing
+names such as `Weapon` remain valid for the `WeaponAsset` class. Each named content asset
+is an instance of its C# class; it does not need a separate class per asset.
+Serialization stores stable IDs, including nested references, rather than copying referenced
+asset settings. Runtime observations marked `[JsonIgnore]` are omitted.
+
+`GameAssetCatalog.Load<T>(id)` loads a typed asset and caches its identity within that catalog. Catalog assets can carry comma-separated `tags`. Edit them in the Content Inspector or with `SetTags(id, tags)`. `FindByTag(tag)` queries records and `LoadByTag<T>(tag)` resolves typed assets through the same cache; matching is case insensitive. Tagged assets and their transitive dependencies survive referenced packaging unless explicitly excluded. Tags are preserved in compiled catalogs; editing tags requires source JSON. `ReloadImports()` refreshes catalog records and tags.
+Use `CodeAsset.ReadResolved<T>(document,catalog)` when reading an unsaved data document
+that contains references. Register the catalog with `services.AddSingleton(catalog)` for
+scene behaviours; `SceneWorld` resolves their references before `Start`. The game registers
+its map's catalog when initializing scripts. `[AssetReference]` requires an asset class;
+explicit string type names and string members are no longer supported in C# authoring.
+Existing saved reference IDs remain compatible. Controller state documents use
+`CodeStateAuthoring.ApplyResolved(controller,document,catalog.ResolveAsset)` to load typed
+state settings, including attack assignments and audio arrays.
+
+| Namespace | Shared systems |
+| --- | --- |
+| `BrutalForge.Runtime.Assets` | Asset catalogs and mounts, materials, mesh decoding, baked first-person model formats |
+| `BrutalForge.Runtime.Animation` | Curve sampling, object animation tracks, skeletal rigs, pose blending and baked animation clips |
+| `BrutalForge.Runtime.Rendering` | Hierarchical/skinned models, billboards, scene surfaces, GPU mesh buffers and render targets, static lighting bakes |
+| `BrutalForge.Runtime.Physics` | Jolt simulation ownership, character query resources, collision triangles, bounds and BVH queries |
+| `BrutalForge.Runtime.Diagnostics` | Short-lived world-space ray, wire-sphere and sphere-cast debug gizmos |
+| `BrutalForge.Runtime.Logging` | Runtime log categories and typed diagnostic filters |
+| `BrutalForge.Runtime.Scenes` | Scene documents, component lifecycle, geometry/material/collision data and coordinate conversion |
+| `BrutalForge.Runtime.DependencyInjection` | Project containers, scene scopes, constructor and optional member injection |
+| `BrutalForge.Runtime.Navigation` | Navigation volumes, graphs and geometry baking |
+| `BrutalForge.Runtime.Audio`, `.Input`, `.UI` | Audio playback/events, input devices and shared UI infrastructure |
+
+For example, a game can create `JoltWorld` with its own gravity and call
+`StepSimulation(deltaTime)`, and build collision from triangles with `CreateStaticGeometry`.
+It owns the bodies and behaviours it adds and disposes
+them before disposing the world. `SceneGeometry` contains shared render and collision
+data; a game may derive its own scene class with game-specific spawn and interaction data.
+`SceneMeshBuffer` and `RenderTarget` require a current OpenGL context.
+
+`SceneGeometryLoader` is the shared scene/level import boundary. It loads either version-1 `scene` or `level` documents, refreshes linked prefabs, resolves meshes and materials, builds render surfaces and collider geometry, partitions dynamic Rigidbody geometry, calculates bounds and loads baked lighting. Games subclass it only for game policy such as player spawn selection, actor-owned rendering, source activation and extra authored objects. Do not duplicate mesh, material, collider or Rigidbody import logic in a game level importer.
+
+`JoltWorld.CreateQueryBox` creates a sensor on `QueryLayer`, isolated from static and moving simulation bodies. `QueryLayers` filters native raycasts and broad-phase overlaps to these bodies; `QueryRaySettings` is world-owned. `TriggerLayer` can detect static, moving and query bodies, with `TriggerLayers`/`TriggerBroadPhase` available for continuous queries; trigger bodies do not collide with one another. Games create sensor bodies, bind them to scene components for trigger callbacks, maintain their transforms and remove/destroy them when actors stop. The world reserves capacity for 16,384 bodies, including simulation geometry and query bodies.
+
+Use `DebugGizmos.Ray`, `WireSphere`, and `SphereCast` for temporary world-space query visualization. Gizmos are queued only while `DebugGizmos.Enabled` is true; the game renderer draws them with depth testing. For optional diagnostic logs, register a typed `DebugLogFilter` once and pass it to the existing `LogCategory` methods. Filters start disabled; interpolation is skipped internally while a filter is disabled. The editor discovers their IDs and controls emission and Console visibility in **Window > Debug Filters**. Editor Play forwards the gizmo and category settings to the player process.
+
+```csharp
+private static readonly DebugLogFilter PhysicsQueries=DebugLogFilters.Register("Physics/Queries");
+DebugConsole.Runtime.Info(PhysicsQueries,$"Ray hit {bodyId}.");
+```
+
+A game's own world rules (enemies, pickups, doors, checkpoints, imported-level
+interpretation), presentation (composing the shared rendering APIs with its actors,
+weapons and particles) and audio cue mapping stay in the game: their policies are
+specific to it, so the engine does not hold game namespaces or game source folders.
+
+### Positional audio routing
+
+`AudioEvents.SpatialPositionResolver` optionally maps a listener/source pair to an apparent source position before distance culling and playback. It is scene-owned configuration and survives `AudioEvents.Clear`; clearing still invalidates queued sounds, voices, and loops through the event revision. Games can implement portal or other spatial routing through this hook without adding game dependencies to the engine. `SetPositionalLoop` adds a world position and maximum range while retaining `SetLoop`'s keyed ownership and stop semantics.
+
+`AudioEngine` retains the original positions of active positional sounds and re-evaluates the resolver each update. Backends may implement `IAudioSpatialVoice.SetPosition` to move playing voices without restarting them. OpenAL implements it, updates positional loops, and silences sources beyond their authored maximum range. Music, previews, and non-positional UI sounds retain their original routing. Validate generic playback with `--audio-test` and `--audio-backend-test`; the game's `--portal-interactions-test` checks scene routing, moving voices, closure/reopening, and cleanup.
+
+`SceneGeometryLoader.LoadDocument(path, document)` builds geometry from an in-memory authoring document. It does not save the document or start a scene runtime. `PrefabPreviewAssets` stores build-generated prefab thumbnails as ordinary catalog textures; `Find` exposes their asset references and `Load` decodes their pixels for reusable UI. A game-specific render hook bakes them after asset cooking; the generated texture catalog remains independent of editor assemblies.
+
+`Runtime.Authoring.EmbeddedAuthoring` is an optional factory boundary for in-game creator tools. The player launcher registers a trusted implementation; Runtime does not reference authoring libraries. The editor implementation lives in `BrutalForge.Authoring`; each game can supply its own host profile (for example `MyGame.Authoring`). Both standalone and embedded hosts use the same tools. See [Shared authoring host](#shared-authoring-host).
+
+Automatic component discovery through `ComponentRegistry.RegisterAssembly` and `RegisterModule` requires a generated authoring schema. Module initializers run before discovery so those schemas are available even for dynamically loaded assemblies. Private runtime adapters may implement `ISceneBehaviour` for contact dispatch without becoming addable components or editor templates. Explicit factory registrations remain supported. `--component-discovery-test` checks both discovery paths and builds an isolated editor component catalog while loading Rift Hopper.
+
+### Scene simulation and physics settings
+
+Project settings > **Physics** holds 3D gravity, 2D gravity and the fixed timestep above the layer matrix; `PhysicsSettings.Current` reads them. A world takes its gravity when it is created (`PhysicsWorld.Gravity`), so restart Play after changing it. Projects without saved values use -9.81 and 1/60 s.
+
+`SceneSimulation` (Physics) owns a running level: static collision, `EntityBodies` (rigidbodies, hinges, moving colliders), `SceneColliders` and the scripts. Each fixed step runs scripts, `BeforePhysics`, physics, portal transfers and transform sync, the scripts' `ISceneAfterPhysics` phase, then `AfterPhysics`. A player that registers a `SceneSimulation` gets `PlayerWorldService` (stepping; simulation runs only when every `IPlayerSimulationGate` agrees). With a `SceneRenderer` it also gets `PlayerRenderService`, which draws through `IPlayerView` (by default the scene's first enabled Camera) and captures the editor's Scene view.
+
+A game draws its own content (actors, weather, first-person weapon) with `SceneRenderFeature` classes passed to `new SceneRenderer([...])`; each game lists its own features where it creates its renderer. Game content and its components stay in the game: the engine holds only generic passes and submission (particles, trails, projectile instancing, ribbons, shadows).
+
+## Project and scene data
+
+A game project is an XML file, independent of the editor executable:
+
+```xml
+<game-project version="1" id="my-game" name="My Game">
+  <assets root="Assets" />
+  <player project="Player/MyGame.Player.csproj" sceneArgument="--scene" />
+  <scenes>
+    <scene id="main" name="Main" path="Assets/Scenes/Main.scene.json" format="scene" enabled="true" />
+  </scenes>
+</game-project>
+```
+
+Paths are relative to the project file. The first enabled scene is the startup scene.
+The optional editor element can declare previewProject, previewAssembly, previewType and
+previewFont; these are used only by the editor. New scenes created in the editor are added
+to this manifest. Existing scenes can also be opened directly without changing their IDs.
+
+Scenes and prefabs are saved as flat JSON, with separate ID-keyed entity/component
+maps and explicit parent links. See [asset storage](#editable-assets-and-compiled-caches) for the source
+layout, generated FlatBuffers caches, Git policy and publish workflow. The XML below
+illustrates the existing in-memory/import representation used by scene behaviours;
+it is not the current native save format.
+
+```xml
+<scene version="1" id="main" name="Main">
+  <entity id="title" name="Title" active="true">
+    <transform position="0 0 0" rotation="0 0 0 1" scale="1 1 1" />
+    <rect-transform anchorMin="0.5 1" anchorMax="0.5 1" pivot="0.5 1"
+                    position="0 -30" sizeDelta="800 80" />
+    <component type="Engine.UI.Text" enabled="true">
+      <property name="text" type="string">Hello &amp; welcome</property>
+      <property name="fontSize" type="float">48</property>
+    </component>
+  </entity>
+</scene>
+```
+
+In this in-memory representation, entity nesting defines parents. JSON uses `parentId`.
+IDs are stable across renames. Native 3D scenes use
+right-handed, Y-up coordinates; quaternion rotation is x/y/z/w. UI uses a 1920x1080 reference
+canvas with bottom-left origin. Imported version-1 level/UILayout files retain their cache
+coordinate convention; the editor adapts existing top-left layouts without moving them.
+
+For each UI axis:
+
+```
+size = parentSize * (anchorMax - anchorMin) + sizeDelta
+min = parentMin + parentSize * lerp(anchorMin, anchorMax, pivot) + position - size * pivot
+```
+
+For stretch axes, the inspector exposes Left/Right/Top/Bottom rather than Width/Height.
+Right and Top are inward-positive. Ordinary anchor/pivot changes preserve the resolved
+rectangle. Raw Edit changes the values directly. Presets preserve the rectangle unless Alt
+requests repositioning; Shift also updates the pivot. Both modifiers on full stretch fill
+the parent. The legacy UI adapter round-trips the same geometry through positive-up fields.
+
+Anchors to Rect, beside Anchor Presets, places the anchors on the current rect borders
+and clears position/size offsets without moving or resizing it. Pivot, rotation and scale
+are preserved. Rects outside the parent keep anchors outside 0..1 rather than being clamped.
+A parent with zero width or height cannot provide normalized anchors.
+
+The root Canvas Inspector exposes Reference Resolution and Screen Fit. Fit Reference
+keeps a fixed logical canvas centered in the viewport; Expand to Screen keeps a uniform
+scale while increasing the logical canvas on wider or taller screens, so stretched rects
+reach the viewport edges. Nested canvases inherit the root canvas setting.
+
+The Hierarchy supports Ctrl-click to add/remove objects, Shift-click for a visible range,
+Ctrl+Shift-click to add a range, and Ctrl+A for all visible rows. A plain left click on a
+selected member selects only that object; right-clicking or dragging keeps the group.
+The multi-selection Inspector shows components present on every selected object. Editing
+a shared field, transform, collection, or event connection applies the value to each
+matching component in one undo step; differing values are marked mixed. Delete, Ctrl+D, Ctrl+Shift+P (unparent), active-state
+changes and drag/drop parenting operate on the selection in one undo step. Selected
+descendants travel with their selected parent rather than being processed twice. Duplicate
+groups receive new IDs with internal references remapped across all copied subtrees.
+Prefab roots remain protected, and invalid parenting rejects the entire batch.
+
+Right-click a component header to Copy Component. Paste Component Values replaces the
+variables on a component of the same type while retaining its ID and prefab ownership.
+Right-click empty Inspector space and choose Paste Component as New to add the copied
+component to the selected object(s). References, nested data and enabled state are copied;
+self references follow the destination and new component IDs are unique. Paste is one
+undo step and the system clipboard works between editor/prefab windows. Singleton
+components already present on an object use Paste Component Values instead.
+
+Enum fields use dropdowns in scene, asset and live inspectors. Native Text Alignment
+offers Left, Center and Right while keeping existing string values. Custom enum fields
+can declare `options="draft|published"`, or `enumNames="Off|Low|High"` together with
+`enumValues="-1|4|128"` for numeric storage. `enumLabels` optionally provides display names.
+Stored values are separate from dropdown indexes; unknown values remain unchanged until
+the user chooses a declared option. Imported enum fields without option metadata show
+their current value and require enum metadata to offer additional named choices.
+
+IGameModule.Register supplies factories under stable component identifiers. SceneWorld
+clones the authored scene, starts active behaviours, updates enabled components, and stops
+behaviours when their object or component is disabled or removed. No game-specific player
+or camera is injected into an empty scene. Registering a component is an explicit code
+operation; XML component strings are not reflected into arbitrary CLR constructors.
+
+The inspector edits properties as data and preserves unknown fields. The current native
+rendering subset supports Engine.Camera, basic Engine.Mesh cube presentation and
+Engine.UI.Text. A project's registered behaviours supply its own gameplay. A game may
+draw imported scenes with its own compatibility renderer instead of the basic native
+mesh presentation. This does not imply that every imported component has native behaviour.
+
+## Dependency injection
+
+The runtime uses `Microsoft.Extensions.DependencyInjection` 10.0.12. Games own their
+registrations; the engine owns container and scene lifetimes.
+
+```csharp
+using BrutalForge.Runtime.Scenes;
+using Microsoft.Extensions.DependencyInjection;
+
+public sealed class GameModule : IGameModule
+{
+    public void ConfigureServices(IServiceCollection services)
+    {
+        services.AddSingleton<SaveService>();
+        services.AddScoped<LevelState>();
+        services.AddTransient<PathRequest>();
+    }
+    public void Register(ComponentRegistry components)
+        => components.Register<Door>("MyGame.Door");
+}
+
+public sealed class Door(SceneBehaviourContext context, LevelState level) : ISceneBehaviour
+{
+    public void Start() { /* Dependencies are ready. */ }
+    public void Update(float dt) { /* Use context.Entity and level. */ }
+}
+```
+
+`ScenePlayer` calls `ConfigureServices` once per launch. Singletons live until the
+game exits. Every `SceneWorld` creates a separate scope: scoped services are shared
+within a scene and disposed on unload. Transients are created on each resolution.
+Injecting `SceneDocument` provides the isolated runtime document.
+
+The `SceneBehaviourContext` parameter is optional. Existing factory registrations
+also work. Only explicitly registered components instantiate behaviours; service
+registration does not spawn objects.
+
+Prefer constructor injection for new code. Existing objects can use the engine's
+`BrutalForge.Runtime.DependencyInjection.InjectAttribute`:
+
+```csharp
+[Inject] private LevelState level = null!;
+[Inject] public SaveService Saves { get; private set; } = null!;
+[Inject] private void Initialize(LevelState state) { }
+[Inject("project")] private IEventBus events = null!;
+```
+
+Keyed members use `AddKeyedSingleton`, `AddKeyedScoped` or `AddKeyedTransient`.
+Members are injected base class first, before `Start()`. Static, readonly, indexed,
+generic-method and by-reference targets are rejected. Missing dependencies fail
+explicitly. Scoped resolution from the project root is rejected.
+
+Custom loops can use `new GameServices(ConfigureServices)`, `CreateScope()`,
+`scope.Resolve<T>()` and `scope.Create<T>(runtimeArguments)`. Create constructs an
+unregistered object, injects members and owns its disposal. `Inject(existing)`
+does not take ownership. Do not separately dispose container-owned objects.
+Behaviour `Stop()` runs before service disposal; failed startup also cleans up.
+
+A game registers its services from its module (for example a
+`GameServiceRegistration.cs`). A campaign loop can use a session scope for persistent rendering,
+physics, player, audio, UI and input. Existing level/combat ownership stays in the
+game's physics world. Native scenes use SceneWorld scopes. The empty-game template
+demonstrates constructor injection.
+
+## Runtime input and frame phases
+
+`InputManager` caches keyboard, mouse and gamepad state once per rendered frame. Register
+the same instance in `GameServices` and inject it into consuming components with `[Inject]`.
+The host polls devices; components read actions and decide what they mean for their own
+behavior. Action names and game bindings belong to the game.
+
+Editor-hosted Play keeps the player window hidden and separate from the editor window.
+`PlayerConnection` transports the composed player frame and a `PlayerInputSnapshot` through
+shared memory; the editor does not parent the player HWND or attach the two input queues.
+Game frames are sampled at up to 60 FPS and Scene-camera previews at 30 FPS; oversized
+framebuffers are uniformly downsampled to the transport limit. Play starts from a snapshot of
+the editor's currently open scene, including unsaved edits. The editor keeps the Scene preview
+refreshed while its tab is hidden. At a breakpoint it re-renders the active runtime scene and
+latest transform snapshot through the editor viewport; recent selected-object inspection
+snapshots are also cached while the player is not responding.
+`GameSessionInput` captures forwarded controls through `InputManager.CaptureFrame`, while
+`GameUiHost` forwards mouse, keyboard and focus events to its ImGui context. The editor forwards its controller snapshot (buttons, sticks, triggers and device name)
+alongside keyboard and mouse input. Standalone players poll controllers locally. The game polls its selected controller once per frame and feeds
+that same snapshot to menu UI after editor focus forwarding, so menus support every controller
+slot and release controller input when the Game view loses focus. Relative pointer capture is requested by the game and applied
+to the editor cursor only while the Game view is active; a paused or unresponsive player
+releases that cursor capture without blocking editor input.
+While captured, editor ImGui mouse interactions are disabled so clicks remain exclusive to
+the game. Relative mouse deltas are independent of the Game-view downsampling scale, and
+GLFW raw motion is enabled when the platform supports it.
+
+```csharp
+input.Bind("Jump", i => InputActionValue.Button(i.KeyDown(GlfwKey.Space)));
+input.Bind("Move", i => InputActionValue.Axis(i.Gamepad.Move));
+```
+
+Use `BindPressed` for one-shot, non-remappable controls and `BindSequence` for ordered
+control sequences. Both dispatch from the cached frame snapshot, so consumers never poll
+GLFW or maintain their own previous-key state. An optional enabled predicate gates a
+binding and resets an inactive partial sequence:
+
+```csharp
+input.BindPressed((int)GlfwKey.F2, ToggleDebug, () => debugInputEnabled);
+input.BindSequence([(int)GlfwKey.Up, (int)GlfwKey.Down], ToggleDebug, () => debugInputEnabled,
+    TimeSpan.FromSeconds(2));
+```
+
+`GetAction(name)` returns the frame's `Value`, `Down`, `Pressed` and `Released`. Reads
+do not consume edges, so multiple components see the same snapshot. `GetRawAction`
+retains focused input while gameplay actions are gated with `SetGameplayEnabled(false)`;
+bindings registered with `gameplay: false` remain available for menus. Losing focus
+clears action state and pending simulation edges. Re-enabling gameplay does not turn
+a held button into a fresh press.
+
+Every `Bind` call is added to `InputManager.Actions`, so UI does not need a separate
+per-action list. The original overload places actions in `Gameplay`; use the metadata
+overload to add a category, display label and default keyboard/mouse control sets.
+Actions that should be remappable must evaluate those controls with `ActionDown` or
+`ActionControlDown` instead of reading `KeyDown` directly:
+
+```csharp
+input.Bind("Jump",
+    manager => InputActionValue.Button(manager.ActionDown("Jump")),
+    gameplay: true,
+    category: "Movement",
+    defaultBindings: [[(int)GlfwKey.Space]]);
+```
+
+`GetActionBindings` returns the current alternative control sets.
+`BeginRebinding(action, index)` captures a replacement (or appends when `index` equals
+the current binding count); Escape cancels. Composite sets, such as the four controls
+for `Move`, are captured in order. Mouse-wheel up and down are rebindable controls;
+`ActionControlAxis` returns signed wheel values for directional actions. `BindingsChanged` lets the host persist the profile;
+`ApplyActionBindings` and `ResetActionBindings` restore saved/default profiles. The
+engine does not choose a game-specific settings file.
+
+`InputActionMap.Load(input, path)` registers bindings from an Input Actions asset using the editor's `m_ActionMaps` field format. Button paths, `2DVector` composites, stick/D-pad vectors and a separate mouse-delta Vector2 action are supported. The map name becomes the action category; `Interface` actions bypass gameplay gating. Consumers read the resulting named actions through the usual frame/simulation APIs. `ActionControlAxis` preserves analog stick magnitude after the device dead zone. A game's `Assets/Input/<Game>.inputactions.json` is the asset-backed form, named by `input` in `ProjectSettings/Player.json`.
+
+A project names its asset in `ProjectSettings/Player.json` (`<input actions="ID" rebindableGroups="Keyboard&Mouse">`, also in the editor's Player Settings); `EngineServices` binds it into every `InputManager` it creates. With `InputActionMapOptions`, bindings outside the rebindable groups are fixed: they always work alongside the player's own and saved profiles never replace them. Fixed bindings may use the `Press` interaction (act on the frame the button goes down). `Axis` actions read 1DAxis composites (`positive`/`negative`) or simple bindings such as the wheel into `Value.X`, the player's bindings winning while they move. `2DVector(mode=1)` keeps digital diagonals at full length. Maps named `Interface` or `Debug` bypass gameplay gating.
+
+The built-in `InputRebindingActionUi` renders a registered action and starts capture
+when clicked. Set `UiModel.InputManager`, then feed `InputManager.Actions` into the
+list used by a `Repeater`; each row supplies its action name and each binding item
+supplies `bindingIndex` and `label`. New actions appear automatically as soon as they
+are registered, and the category metadata can be used to group or sort them.
+
+```csharp
+model.InputManager=input;
+model.Lists["bindings"]=input.Actions.Select(action=>{
+    var row=new UiModel();
+    row.Values["action"]=action.Name;
+    row.Lists["keys"]=input.GetActionBindings(action.Name).Select((controls,index)=>new UiModel {
+        Values={["bindingIndex"]=index,["label"]=string.Join("/",controls.Select(InputManager.ControlName))}
+    }).ToList();
+    return row;
+}).ToList();
+```
+
+`GetSimulationAction(name)` retains press and release edges across frames that execute
+no simulation step. The host calls `EndSimulationStep()` after each completed step so
+catch-up steps cannot replay the same press. Frame snapshots remain unchanged.
+
+The scene lifecycle has three phases:
+
+1. After UI frame setup, call `input.Poll(window, scroll, focused)` once. Hosts may use
+   `CaptureFrame` with a supplied control snapshot for forwarded input or deterministic
+   checks without GLFW.
+2. Call `SceneWorld.UpdateFrame(dt)` once per rendered frame. It invokes
+   `ISceneFrameBehaviour.FrameUpdate` on components implementing that interface.
+   Use this phase for mouse look and other frame-rate updates, including paused frames.
+3. For each simulation step, call `SceneWorld.Step(dt)`. Its input phase invokes
+   `ISceneInputBehaviour.UpdateInput` on components implementing that interface before ordinary
+   behavior updates, independent of component ordering. Then call `EndSimulationStep()`.
+
+Disabled or inactive components do not receive these callbacks. Components added during
+a simulation step join the following step. `FixedStepClock` bounds catch-up work and
+provides interpolation; `FrameStatistics` measures frame and CPU timing independently
+of scene logic. `PlayerHost` owns platform/window lifetime and presentation.
+
+`CapturePointer(window, true)` owns relative mouse capture; consume cached `MouseDelta`
+in the component handling look. Capture transitions reset mouse history and pending
+simulation edges. Release capture before switching windows. Dispose the manager before
+its window: registering an existing instance with `AddSingleton(input)` does not transfer
+disposal ownership to the service provider.
+
+Player Settings provides a cursor-shape table for the arrow, clickable hand, text-entry
+I-beam, resize/move pointers, wait, progress, and unavailable-action cursors. Each shape
+can use its own project image, scale, and normalized X/Y hotspot; an unassigned shape uses
+the operating-system cursor where GLFW provides a matching shape, and otherwise uses its
+default arrow. Images are copied under `ProjectSettings/Cursors`, and large images are
+scaled down to GLFW's 256-pixel cursor limit. The player follows ImGui's
+hovered-widget cursor shape, so buttons, text fields, and scrollbars select their matching
+cursor automatically. Pointer capture continues to hide the cursor and restores the
+appropriate shape when released.
+
+Focused checks: `--input-manager-test`, `--builtin-components-test`, `--runtime-frame-test`,
+`--scene-input-lifecycle-test`, and `--player-input-test` on the executable regression runner.
+
+Persistent session services live in `PlayerSession`, outside `SceneWorld`. Register them once;
+the engine dispatches frame, fixed-step, post-simulation and rendering phases until shutdown.
+Scene replacement leaves the same services and their state alive. Disposal runs in reverse
+registration order before the window closes. The game composes `CampaignSession`,
+`GameSessionInput`, and presentation services in `GameSession`; `Game.cs` only launches it.
+Campaign state refreshes through `GameUiHost.SceneLoaded`. Music and presence change only
+when their selection changes. Input, simulation and rendering still update at their required
+cadence. Use `--session-lifecycle-test` for persistence, ordering and cleanup checks.
+
+## Events and button connections
+
+Choose a connection on a Button in **On Click > Connection**:
+
+| Connection | What happens | Receiver setup |
+| --- | --- | --- |
+| Event Asset | Raises a reusable named signal with `EventContext` arguments. | Code subscribes to the asset ID on the same dispatcher. |
+| Function | Calls the selected public `void` method on a runtime component or registered service. | Choose its target and compatible method in the inspector. |
+| Event Bus | Publishes a compiled `IEvent` struct and its authored fields. | Code subscribes to the same struct type on the same named bus. |
+| String Action | Passes an action string to the UI's game handler. | Game code must handle that action. |
+
+### Create and use an Event asset
+
+1. In the Content Browser, choose **New Asset > Event**. Rename it for the signal's purpose, such as `OpenGate`.
+2. Select it to read the setup instructions and copy its **Signal ID**. The ID remains stable when the asset is renamed or moved through the Content Browser.
+3. Select a Button, choose **On Click > Connection > Event Asset**, and assign the asset. The picker also offers **New Event Asset**.
+4. Add a subscriber to the dispatcher used by that button. The asset itself stores its identity and name; it does not store receiver methods.
+
+A scene script can listen to a signal like this:
+
+```csharp
+using System;
+using BrutalForge.Runtime.Events;
+using BrutalForge.Runtime.Scenes;
+
+public sealed class SignalReceiver : SceneBehaviour
+{
+    // Paste the Signal ID shown by the asset inspector.
+    public string EventId = "paste-signal-id-here";
+    private IDisposable? listener;
+
+    public override void Start()
+        => listener = World.Events.Subscribe(EventId, OnSignal);
+
+    public override void Stop()
+    {
+        listener?.Dispose();
+        listener = null;
+    }
+
+    private void OnSignal(EventContext context)
+    {
+        // Perform the response here.
+        // context.String, Float, Int, Bool and Reference hold authored arguments.
+    }
+}
+```
+
+Register the component with `ComponentRegistry.Register<SignalReceiver>` in your game's component registration (usually `SceneModule.Register`), then add it to an entity. Its public `EventId` string appears in the component inspector. It is currently a plain string setting, so paste the stable ID rather than an asset path.
+
+Code can raise the same signal through `World.Events.Raise(EventId, new EventContext("MyScript"))`. Publishing and subscribing must use the same `EventDispatcher` instance. Scene scripts use `World.Events`; a separately hosted UI can have its own dispatcher. The campaign menu, for example, creates its dispatcher and subscribes its menu functions in its own UI code. A scene listener does not automatically receive signals from that separate menu dispatcher.
+
+`EventAsset.Load(catalog, id)` validates an asset's catalog type, document version and ID. The dispatcher uses its asset resolver when raising a signal. A missing asset or a signal with no listeners produces a runtime diagnostic. The asset cannot perform an action until something subscribes.
+
+`SceneWorld` configures this resolver automatically when `GameAssetCatalog` is registered with its `GameServices`. A custom UI host still configures its own dispatcher, for example `dispatcher.ResolveAsset = id => EventAsset.Load(catalog, id)`.
+
+### Typed event buses
+
+```csharp
+public readonly record struct InventoryItemSelected(string ItemId) : IEvent;
+
+using var buses = new EventBusRegistry();
+IEventBus applicationBus = buses.Get(IEventBus.ApplicationBus);
+IEventBus inventoryBus = buses.Create("InventoryBus"); // Any custom bus name.
+
+void OnItemSelected(InventoryItemSelected evt) => inventory.ShowDetails(evt.ItemId);
+applicationBus.Subscribe<InventoryItemSelected>(OnItemSelected);
+applicationBus.Publish(new InventoryItemSelected("health-potion"));
+applicationBus.Unsubscribe<InventoryItemSelected>(OnItemSelected);
+```
+
+`new EventBus()` also works independently. A registry owns its buses, including custom `IEventBus` implementations added with `Register(name, implementation)`. The only built-in names are `ApplicationBus` and `SceneBus`. The application bus is shared for the application lifetime. Each scene receives its own scene bus, which closes and releases its listeners when that scene scope ends. No messages cross buses or applications automatically. Missing names fail rather than silently creating disconnected buses.
+
+Delivery is synchronous, in subscription order, on the publisher's thread and by exact generic type. Subscribe on the bus you publish to. Publishing with no subscribers is a normal no-op. Duplicate delegate subscriptions are ignored. Subscriber exceptions are logged and isolated. Subscription lists are synchronized and snapshotted; subscription changes during a publish apply to the next publish. Thread safety of the receiver's own code remains its responsibility.
+
+`UnsubscribeAll(owner)` removes delegates whose target is that owner. Captured lambdas often have a closure as their target; use `EventBus.Listen(handler, owner)` to supply an explicit owner and receive an `IDisposable` subscription. Dispose it when the receiver stops. `Clear()` removes all listeners, and `Dispose()` closes a concrete bus. These APIs do not depend on Unity object lifetime checks.
+
+#### Dependency injection
+
+GameServices registers an application-scoped registry with a singleton keyed `ApplicationBus` and a scoped keyed `SceneBus`. Separate GameServices instances have independent buses. To register another bus, use the game module's existing service configuration:
+
+```csharp
+public void ConfigureServices(IServiceCollection services)
+{
+    services.AddEventBus("InventoryBus");
+}
+
+public sealed class InventoryPresenter(
+    [FromKeyedServices("InventoryBus")] IEventBus inventoryBus)
+{
+    public void SelectItem(string itemId) =>
+        inventoryBus.Publish(new InventoryItemSelected(itemId));
+}
+```
+
+For hosts outside GameServices, call `services.AddEventBuses()` first. `AddEventBus(name)` includes that setup automatically. Custom buses registered with `AddEventBus(name)` are application-scoped. Resolve `[FromKeyedServices(IEventBus.SceneBus)] IEventBus sceneBus` inside a scene scope for scene-local delivery. Scene teardown closes only that scene bus; application listeners must unsubscribe when their own receiver stops.
+
+#### Buttons publishing structs
+
+Set **On Click â†’ Connection â†’ Event Bus**, choose a registered bus from the single **Bus** dropdown and select the event struct. Expand **Event Fields: [struct name]** to edit its payload; the section starts collapsed so its fields remain distinct from the button settings. Events with no members do not show this section. There is no custom-name text field or registry/scope selector. Mark button-selectable events by implementing `IEvent`; unrelated structs never appear. For `InventoryItemSelected`:
+
+```json
+{ "ItemId": "{itemId}" }
+```
+
+String member values expand UI model bindings; JSON escaping is preserved. Strings, checkboxes, numbers, and enum dropdowns match their member types. Empty events hide the payload section. Nested structs expand into their own fields. Lists/arrays have editable elements and Add/Remove controls; dictionaries have editable keys and values, including nested collections. Dictionary keys support strings, numbers, enums, booleans, and GUIDs. Public readonly struct fields work without a constructor, including the `StringTestEvent` and `StringAndBoolTestEvent` examples; constructor-backed readonly properties are also supported. Changes use normal Inspector undo/save behavior.
+
+Object/class members use the object reference picker. They save a stable ID, not a serialized copy of the object. References also work inside lists, arrays, and dictionary values. For example:
+
+```csharp
+public readonly record struct SelectionEvent(
+    object Target,
+    List<string> Labels,
+    Dictionary<string, int> Amounts) : IEvent;
+```
+
+Use a concrete component or asset type instead of `object` when the receiver requires one. The dispatcher validates that the resolved live object matches that type. SceneWorld resolves registered component instances by component ID and scene entity/component data by ID. The game menu resolves UI objects and catalog assets. Other hosts can set `dispatcher.ResolveObject` to return their existing runtime objects; missing or incompatible references report the originating button. Class members are references rather than inline class data. Pointer values are unsupported. Programmatic `Publish<T>` can carry ordinary object references and collections directly without any serialization.
+
+`List<string>` shows editable text elements. `List<MyScript>` shows an object picker for each element and passes the resolved live script instances. `Type` and `List<Type>` show a searchable script/type picker; type references save the assembly and full type name and resolve against loaded assemblies when clicked. Rebuild and refresh the event catalog after adding new scripts. A `Type` value describes a script class, while a script object reference points to one specific live component.
+
+On disk, references use `{ "$ref": "stable-id" }` within the payload. This is an implementation detail; the Inspector shows an object picker. Nested data, readonly fields, and reference identity are reconstructed before publishing the typed event.
+
+The event picker reflects marked structs in the compiled runtime assembly and its non-framework dependencies. Bus choices come from the game module's service registrations, including `services.AddEventBus(name)`, rather than scanning source strings. Build and **Refresh Event Types and Buses** after adding event types or registrations. The editor calls `ConfigureServices` to collect descriptors without constructing registered services. Picker choices do not create a separate registry or register live buses.
+
+#### Events and collections on other components
+
+The event and collection controls are shared with ordinary component members. A scene behaviour registered with `components.Register<T>("Game.RewardTrigger")` can expose public editable members:
+
+```csharp
+public sealed class RewardTrigger(EventDispatcher dispatcher) : ISceneBehaviour
+{
+    public Dictionary<string, List<int>> Rewards = [];
+    public EventBusBinding OnReward;
+
+    public void Update(float deltaTime) { }
+    public void Award() => OnReward.Publish(dispatcher, "reward-trigger");
+}
+```
+
+After rebuilding and refreshing the component picker, **Add Component** creates Inspector fields for these members. `Rewards` gets editable dictionary/list rows; `OnReward` gets the same bus, event struct, and payload controls as a button. Authored values are assigned after scene behaviours are created and before `Start()`. Existing components show **Add New Script Fields** when new public members are added later. Public settable properties work too; private and readonly members are not authored.
+
+Component templates can also declare an event field with `<property name="OnReward" type="event" bus="ApplicationBus" eventType="Assembly:Namespace.RewardEvent">{}</property>` or collections with `type="list" elementType="string"` and `type="dictionary" keyType="string" valueType="List<int>"`. Their collection values are JSON; `ComponentValue.Read<T>(field)` reads them in runtime code. `EventBusBinding.Read(field)` reads a template event and `Publish(dispatcher, source)` sends it. This lets custom component factories use the same controls without registering a reflected C# behaviour.
+
+The UI host must supply its registry through `dispatcher.Buses = buses`. SceneWorld's injected dispatcher automatically receives a scene registry view: its own `SceneBus`, plus the shared `ApplicationBus` and custom application buses. The application registry itself has no scene bus; use keyed scene injection or the scene dispatcher's registry. For manual lifetimes, `applicationRegistry.CreateSceneRegistry()` creates an independently disposable view that owns its scene bus and borrows the application buses. A standalone UI host configures its own dispatcher/registry. Serialized buttons store the bus name, assembly/type identity without a version, and JSON payload; cooked assets retain these values. Normal code calls to `Publish<T>` do not use JSON or reflection.
+
+### Direct functions
+
+```csharp
+[EventTarget("inventory")] // Declares this service target for editor discovery.
+public sealed class InventoryActions
+{
+    public void Open() { /* ... */ }
+}
+
+dispatcher.RegisterTarget("inventory", actions);
+```
+
+The attribute does not construct or register an object. Service owners register their live instances. SceneWorld automatically registers instantiated behaviours by their component IDs in its scene-scoped dispatcher, available through dependency injection or `world.Events`. Disabled or removed scene components reject direct calls. Configure its asset resolver when using asset channels.
+
+The editor reflects compiled public methods, with source discovery for unbuilt compatible methods; **Refresh Functions** updates the picker after code changes. Runtime dispatch validates the actual loaded object, method ID/signature, and ambiguity. Private methods, property accessors, static methods, generic methods, and incompatible signatures are excluded. `[AnimationEvent]` remains supported for existing public compatible functions. Unattributed connections need updating if their method name or parameter type changes; use an optional stable-ID attribute when preserving bindings across those changes matters.
+
+### Animation events
+
+Animation markers now offer **Event Asset** and **Function**, using the same dispatcher, assets, and payload as buttons. Legacy markers without a mode remain function calls. An empty function target means the playback owner's registered target ID.
+
+`GameAnimationClip.Load` loads markers. A playback owner advances events explicitly:
+
+```csharp
+clip.DispatchEvents(previousElapsed, elapsed, dispatcher, animatorTargetId);
+```
+
+Use unwrapped elapsed time for looping clips. The interval is `(previousElapsed, elapsed]`; start with a negative previous time to include a marker at zero. Advancing across multiple loops dispatches each crossed marker; backwards seeks do not dispatch. Rendering samples and editor scrubbing remain free of gameplay side effects. Existing custom render-only animation players must call this API from their playback update to execute authored markers.
+
+### Game menu
+
+#### Console test event
+
+A payload-free `IEvent` such as a `ConsoleTestEvent` in the game is useful for checking button connections. Build the game, refresh the event picker, then select **Event Bus â†’ ApplicationBus â†’ ConsoleTestEvent** on a button. No payload controls are needed; click the button during Play. The editor's player output should contain exactly:
+
+```text
+ConsoleTestEvent was called.
+```
+
+The test listener subscribes to `ApplicationBus` and unsubscribes when the game session ends. Menu buttons use the session registry; no existing button is reassigned automatically.
+
+The shipped UI manager uses event assets under `Assets/Game/UI/Events` for fixed buttons, including Resume, Restart, Back, page navigation, and confirmations. `CampaignButtonEvents.cs` subscribes those assets directly to game methods. The same methods are offered under the `campaign-menu` target for Function connections. Toggle, dropdown and slider resets call typed functions on this target; repeated list buttons retain string actions. Invalid string routes report the originating button and action.
+
+#### Typed toggle, dropdown and slider values
+
+`BrutalForge.Runtime.UI.Text`, `Button`, `Toggle`, and `Dropdown` are typed views over their UI component documents. Construct one with the component node to read or edit the same data that the UI host renders and the scene/prefab saves; they are document components rather than independently updated scene behaviours.
+
+For toggles, dropdowns and sliders, the Inspector's **Value Binding** selects a runtime target and compatible property. Toggle properties must be public readable/writable `bool`; dropdown properties must be public readable/writable `int`, and slider properties must be public readable/writable `float`. Slider writes reject nonfinite values and clamp to their authored minimum/maximum. The serialized connection stores `valueTarget` and `valueProperty`. The UI host uses `ValueBinding` and its `EventDispatcher` to read current values and apply changes directly. Invalid types, missing targets, and inactive registered components report diagnostics without changing another setting. Existing imported controls can still read their legacy model binding.
+
+Dropdowns can obtain live labels from a public read-only `string[]` property named `<Property>Options` on the same target, or use their authored `options`. For example, the options page connects to `campaign-menu.Resolution` with labels from `ResolutionOptions`; fullscreen uses `FullScreenMode` and `FullScreenModeOptions`. `CampaignButtonEvents.cs` registers this service and forwards properties to `GameOptions`, the renderer, or audio system. `OptionsPage.prefab.json` owns the authored controls shared by both menu managers. After changing service properties, rebuild the game and choose **Refresh Properties** in the Inspector. Editor previews use authored defaults without applying game settings.
+
+The game has not been migrated to typed buses. The bus implementation and button publishing mode are available for developers to opt into.
+
+Event diagnostics go to standard error (captured by the editor's player output); hosts can replace `EventDispatcher.Diagnostic` to route them elsewhere. Repeated identical diagnostics are deduplicated within a dispatcher. Menu dispatchers are scoped to their drawn page model.
+
+UI controller selection: `Engine.EventSystems.EventSystem` exposes `m_FirstSelected` as a scene object reference. Add `Engine.UI.PageSelection` to a page and assign `firstSelected` to override the initial selectable when it opens. Without a visible, enabled target, Canvas selects the first eligible control. `UiPageTree.Show` requests fresh focus on every page opening. ImGui supplies automatic directional navigation; inactive, hidden, disabled and fully clipped controls cannot receive navigation. Transformed buttons preserve native keyboard/gamepad activation.
+
+## Environment rendering and document loading
+
+### GLSL source files
+
+The renderer accepts separate stage files (`.vert`, `.frag`, `.comp`) so a material can replace only the fragment stage without copying its vertex stage. Each file may use quoted `#include "lighting.glsl"` directives; paths resolve relative to the file containing the directive, including nested includes. The OpenGL runtime expands includes with the source loader, and ShaderC file compilation uses that same resolver. Includes first resolve relative to the including file, then against the engine shader root. Reusable engine includes use the `BrutalForge/...` namespace, such as `#include "BrutalForge/3d/lighting.glsl"`.
+
+One file can instead declare sections with `#stage vertex`, `#stage fragment`, or another `ShaderStage` name. Only the requested section is compiled, and includes within it are expanded normally. The game stores each pipeline (including compute) in one `.glsl` file; reusable functions shared between stages live in include files rather than being duplicated.
+
+GLSL source can often share ordinary math and lighting functions across APIs, but OpenGL and Vulkan are not interchangeable shader targets: versions, resource bindings, coordinate conventions, and interface declarations can differ. Keep renderer-specific entry points or variants where needed; compiling with ShaderC for Vulkan does not make the current OpenGL renderer a Vulkan backend. Generic 3D helpers live under `Engine/BrutalForge.Runtime/Shaders/BrutalForge/3d`: `lighting.glsl` provides Lambert diffuse, spot-cone and quadratic-distance attenuation; `transforms.glsl` provides inverse-transpose normal transformation. Pass normalized normals and directions to the lighting helpers. The game's `world.glsl` includes those helpers along with `lighting.glsl` for its game-specific world/viewmodel lighting and retro dithering, and `world-noise.glsl` for its Forgotten surface noise.
+
+Material shader names select native renderer modes. `MaterialShaderNames.Supported` is the authoritative list of 15 selectable modes: lit, unlit, retro, face, unlit/additive particles, sprites, parallax, rift edge/opening, static/cracked static and three Forgotten surfaces. The editor uses this fixed list; it does not discover executable shaders from imported shader assets, material labels or Unity shader source files. `MaterialShaderNames.Normalize` maps older labels to supported modes for loading and future imports. Unsupported imported effects use the ordinary lit surface fallback; properties still control texture, emission, transparency and other supported settings. Particle and sprite modes also select transparency, culling and blending defaults in `GameMaterial.Load`.
+
+Imported text and skybox materials retain their atlas/cubemap references and material properties under `Native/Lit`. Their shader labels do not select the UI or sky rendering pipelines: UI text renders through native glyph coverage shaders, and sky rendering uses separate environment settings and cubemap data. There are no selectable TextMeshPro, imported postprocessing or Unity skybox implementations.
+
+The object Inspector exposes **Static Batching** beside **Active**. Compatible environment geometry batches automatically; clear the checkbox to keep an object and its descendants separate. This writes the entity's `static` property and participates in ordinary scene save/undo. It does not change collision, object IDs, picking or gameplay components.
+
+The game renderer combines opaque surfaces with the same material and winding in 64-unit spatial cells. An entity stays in one cell so a mesh split across multiple source surfaces cannot be duplicated by a later edit. World-space vertices, normals, UVs and lightmap UVs are retained. Animated/skinned objects, billboards, moving doors/elevators, portal surfaces, object-space cubemap materials, transparent surfaces and objects under gameplay behaviours keep individual meshes. Passive geometry and collider metadata do not prevent batching.
+
+Batches retain member IDs. Hiding, transforming, changing a member's material or updating editor geometry causes the affected batch to fall back to individual meshes. Those GPU buffers are created on demand, and released with the map. This preserves live interactions without keeping a second copy of every mesh on the GPU. Each camera and portal view culls its own spatial batches. A large object can still produce a large bound; this does not add occlusion culling.
+
+All world-shader uniform writes go through the renderer's typed value cache. Repeated material values skip driver calls; changed values still upload. The cache is cleared at frame start and on shader reload. Texture bindings and GL blend/cull state retain their existing ownership. New world-shader writes must use `WorldUniform`, including effects and overlays, to keep this cache coherent.
+
+Lighting is chosen by a render pipeline asset (`RenderPipelineAsset`, `Engine/BrutalForge.Runtime/Rendering/RenderPipelineAsset.cs`), not an engine or editor setting. The project's Player Settings select one (Rendering > Render Pipeline, saved in `ProjectSettings/Player.json`; currently `Rendering/Pipelines/Default.renderpipeline.json`), and the game and the editor's Scene view both use it (`SceneRenderer.ProjectRenderPipeline`, set by each host); without one they render forward with the built-in Lambert model. A pipeline sets the rendering path (Forward or Deferred), the shading model, the real-time light limit (`MaxLights`, up to 32) and the sun shadows: on/off, distance, cascade count (up to 4) and split, per-cascade resolution, bias, softness and strength (`SceneRenderer.Shadows.cs`). A shading model (`ShadingModelAsset`) names a GLSL file that replaces `shading-model.glsl` when the world shader is built: it defines `shadingNormal(normal, position)` and `shadingDirect(normal, toEye, toLight)` (diffuse and specular), and may `#define SHADING_PER_VERTEX` to be evaluated per vertex. Built-ins live in `Assets/Game/Rendering/Shading` (Lambert, Flat, Gouraud, Phong, Blinn-Phong); a project adds its own by writing a GLSL file and a shading model asset. A model that fails to compile falls back to Lambert with a warning. Enabled, visible point and spot `Engine.Light`s (nearest to the camera first) light both paths through `lights.glsl`; baked surfaces keep their baked sun and add real-time lights. Deferred shading (a game-side `SceneRenderer` feature) writes opaque level geometry to a G-buffer (base colour, shading normal, emission + flags, world position, baked light) through extra `world.glsl` outputs; one full-screen pass of the same program lights it with `shadeWorld` (`lighting.glsl`), the function forward shading also calls, and the depth is blitted back so vertex-opacity overlays, actors, transparency, particles, weather and the viewmodel stay forward. Materials whose colour is not plain lighting (portals, static, cubemap rooms, unlit, Forgotten, faces, fabrication) and per-vertex models are finished in the G-buffer pass and copied through. Portal and probe views stay forward. `--deferred-shading-gpu-test` checks every built-in model compiles, deferred matches forward for each, and point lights light both paths; `--create-render-pipeline-assets` recreates the built-in assets.
+
+Fullscreen shaders that generate geometry from `gl_VertexID` use their own empty vertex array. Sky and post-processing must not borrow the HUD vertex array: its enabled attributes can reference an uninitialized streaming buffer on the first gameplay frame and crash the graphics driver. `--first-frame-post-processing-test` checks the first composite, visible geometry and disposal without any preceding HUD upload.
+
+Editor Play framebuffer capture uses `GpuFrameReadback`: a bounded ring of pixel-pack buffers with GPU fences. Queue copies from the intended read framebuffer, poll an older completed copy with a zero timeout, and keep the last editor image when none is ready. Do not immediately read the buffer just queued, which would restore the current-frame GPU stall. The helper preserves pixel-pack bindings/layout and exact RGBA8 pixels, returns each frame's own dimensions, and drops stale completed copies in favor of the newest. Dispose it on the owning graphics context before destroying the window. Synchronous `DrawView` readback remains available for screenshots and deterministic checks. Run `--gpu-frame-readback-test` for pixel, resize, ordering and state checks.
+
+### Pixel outlines
+
+A `PixelOutline` component (`Engine/BrutalForge.Runtime/Scenes/PixelOutline.cs`) on any object in a level outlines its opaque level geometry, following Doug Valenta's "Pixel-Perfect Outline Shaders for Unity" (Video Poetics, 2018). After the opaque pass (and the deferred resolve), `SceneRenderer.Outline.cs` draws each opaque map mesh again with `outline.glsl`: faces turned towards the camera are discarded ("Cull Front", decided per fragment from the triangle's plane oriented by its normal, because level surfaces are double-sided and their winding is unreliable), and every vertex moves along its clip-space normal by `Width` pixels of the rendered image (`normalize(clipNormal.xy) / screen * width * w * 2`). Meshes are not modified. **Smooth Normals** (default on) extrudes along normals averaged over coincident vertices, built once per mesh from its GPU buffer (`SceneMeshBuffer.BindOutlineNormals`, attribute 14), so hard-edged brushes stay closed; chunked terrain and posed meshes use their own normals. The hull uses the material's vertex snap, the view's fog and clip plane, and a slope-scaled polygon offset so it never covers the visible back faces of double-sided rooms and enclosures. **Viewmodel** (default on) also outlines the first-person weapon and hands (and the third-person body's arms): `SceneRenderer.DrawWeapon` records the opaque parts `DrawSourceVisual` draws and draws their hulls in the weapon's own projection. Their averaged normals follow the pose: GPU-skinned parts run the skinning kernel again on rest vertices with pre-averaged normals (`ComputeSkinning.DispatchOutlineNormals`), CPU-posed parts average the posed normals over coincident vertices each frame. Enemies, health and other pickups and solid scene props are outlined too (`BeginWorldOutlineScope` around their draws, once fabricated). Their parts share meshes re-posed per actor, so each hull is drawn right after its part (`DrawOutlineHull`), and rigid-part instancing falls back to per-part draws while outlined. Inside-out meshes (over 60% of their area facing their centre, `SceneMeshBuffer.IsOutlineShell`: rooms, mirrored imports such as the grapple point orb) are outlined with reversed normals. Billboards, sprites, holograms, cut-out, transparent and rift surfaces are not outlined. Disable the component or its object to turn it off; the renderer reads it every frame. The sandbox (`Levels/SecretLevel`) has one on its `Pixel Outline` object. Checks: `--pixel-outline-gpu-test` (previews in `.build/roof-sky/outline-*.ppm`), `--pixel-outline-viewmodel-gpu-test` (weapon and grapple hand, GPU and CPU skinning), `--pixel-outline-actors-gpu-test` (enemies, health pickup, grapple point; `--pixel-outline-preview <level.json> <entity name|pickup|enemy:Prefab> [width]` saves previews) and `--pixel-outline-editor-test` (the editor Scene view, not playing).
+
+### Terrain chunks and level of detail
+
+Terrain emits one `MapSurface` per component, split into `SurfaceChunk`s of up to 32×32 cells. Each chunk owns a contiguous vertex and index range; border samples repeat in each chunk. Chunked surfaces skip static batching and welding. `SceneMeshBuffer` uploads them as authored, so editor previews can replace vertex ranges in place. Mirrored placements keep counter-clockwise local indices and set `MapSurface.Clockwise`.
+
+`ChunkedSurface` culls each chunk against every camera and portal view. Smooth-shaded chunks are grids that use geomipmapping: level L draws every 2^L-th sample, up to 32 cells per step. For each chunk and level, the selector measures the largest world-space distance between a full-detail vertex and the coarse triangle drawn over it. It chooses the coarsest level whose error projects below `SceneRenderer.TerrainLodPixelError` pixels (default 1.5; 0 draws full detail). Flat ground therefore collapses to one or two triangles per chunk at any distance.
+
+Neighbouring chunks differ by at most one level. The finer chunk folds its odd border samples onto the coarser grid, so seams have no cracks or T-junctions. A cell stitched on two sides keeps a sliver triangle that is flat from above and closes its inner corner. Each grid size has precomputed index patterns for every level and all 16 neighbour combinations. A terrain shares one index buffer and draws each chunk with a base vertex. Flat-shaded terrain is chunked and culled, but always drawn at full detail, because faceted normals need their own vertices per level. Sculpt refreshes recompute the bounds and level errors of the touched chunks only. Hardware tessellation is not used: it would move the camera-relative PS1 vertex snap and per-vertex lighting as detail changed.
+
+Terrain **Layers** are extra materials painted per cell (Paint tab, Materials). Unpainted cells use the component's Material. A terrain with layers emits one chunked surface per slot. Every slot keeps the full mesh's chunk ranges, with that slot's cells packed at the start of each range, so a paint stroke rewrites and uploads only the touched chunks (`PreviewSurfaces`). Layered terrain is culled per chunk but drawn at full detail, because the geomipmap patterns assume every cell of a chunk is drawn. Adding or removing a layer reloads the viewport once.
+
+`--terrain-lod-test` renders 240 random level mixes on grids of several sizes, including non-power-of-two grids. It requires every interior edge to be shared exactly twice, no folded triangles, and exact area coverage. It also checks flat-ground collapse, detail recovery after a sculpt, per-chunk culling and mirrored winding. `--terrain-lod-gpu-test` renders a 256² hilly terrain at full and reduced detail from three cameras. In it, under 1% of pixels may differ by more than 40 per channel; 0.02% did on 2026-11-16. In the CPU sample, a corner camera at 1080p drew 26,520 of 131,072 triangles. Keep `--terrain-test`, `--terrain-level-test` and `--terrain-sculpt-preview-test` passing.
+
+### Portal views
+
+`Presentation/Views.cs` renders `PortalRift` openings as a tree of views. The camera is depth 0. Each open rift it sees gets a view through its pair (or a reflection when `mirror` is set), and those views can see further rifts up to each rift's `maxRecursions` (default 2). Views are collected breadth first with at most 4 children per view and 10 views per frame. They are drawn children first, so every opening samples a finished image. All views share the camera's screen space, so an opening samples its child at `gl_FragCoord`. Openings past the limit show a recent top-level image of the same rift, re-projected with the camera that stored it. If none was stored in the last 30 frames, they show the plain opening material.
+
+Each view is limited to the opening's projected screen rectangle. That rectangle sets the scissor, the cleared area and a narrowed culling frustum. Openings under 4 pixels are skipped. An oblique near plane on the exit makes the GPU clip geometry behind it. Planes within 5 cm of the eye or at grazing angles keep the normal projection, and the shader clip plane applies in every case. Mirror views flip material face culling. Top-level views keep one target per rift; nested views borrow pooled targets that return to the pool once their parent is drawn.
+
+After the camera pass, every opening is redrawn depth-only inside an any-samples query against the finished depth buffer. The next frame reads only finished results. Rifts that drew no pixels skip their view, and the opening shows the re-projected stored image. Unfinished results, and camera moves over 1 m or about 20 degrees, count as visible, so teleports never hide a rift. `SceneRenderer.PortalOcclusionCulling` turns this off. `skyboxOverride` replaces the sky material for everything seen through a rift and its nested views. `appearsInRecursions` off limits a rift to the real camera. Validate with `--portal-math-test`, `--portal-recursion-render-test`, `--plane-rift-render-test` and `--port-render-parity-test`.
+
+### Void parallax
+
+`Void_Parallax` loads its authored `_RoomInterior` cubemap and `_Tiling` through `GameMaterial.Load`; `ApplyGameMaterial` selects the interior-mapping branch of `world.glsl`. This follows the original `Assets/Materials/Parallax/Parallax.shadergraph`: rounded UV tiling, a unit-room ray intersection, and a final `(-1,-1,1)` cubemap-axis flip. The tangent frame is reconstructed from untiled source UVs and must preserve mirrored UV handedness. The original graph's disconnected Fresnel/reflection nodes do not contribute to its output.
+
+Run `--void-shader-gpu-test` for rotated/mirrored faces against a diagnostic cubemap, and `--port-render-parity-test` for existing enclosure, portal, and scene rendering checks. The optional `LevelBoundaryStyle.DarkVoid` abyss is a separate effect.
+
+The level-9 `TheVoid` contributes a camera-distance blackout to post-processing, reaching black at its damage radius and briefly retaining the contact fade across the recovery warp. A final full-screen black overlay follows the weapon and player layers so they cannot cover the consumed view. Its `M_fuzzball` `Native/StaticShader` material alpha-fades noisily toward the sphere silhouette from its authored rim settings; an empty `_NoiseTex` uses procedural normal-space noise. The textureless material still renders through the transparent pass when texture sampling is disabled. Keyhole `FaceMat` and `EmptyFace` use the native face surface mode; their wiggle, darkness, front/side strength and center properties are loaded from the material and applied in the game world shader.
+
+### Binary loading
+
+JSON remains the editable source. `AssetDocument.Save` builds its `.bfbin` cache; a read uses that cache when the source hash and compiler identity match. A missing, stale or corrupt cache is rebuilt from JSON. `AssetPipeline.CookProject` generates compiled documents, and packaging writes binary-only scene/asset files. `ResolvePath` finds a `.bfbin` peer when JSON is absent. No separate user conversion step is needed after saving a scene.
+
+Referenced-content packaging follows IDs and paths inside serialized JSON settings as well as ordinary document properties. Native controller states store their settings in a JSON-valued `state` node; nested `CodeAsset` arrays use JSON-valued `field` nodes. `ReferencedContent` traverses object values and array elements before applying its scalar-reference/path checks, retaining transitive attacks, projectiles, emitters and audio. Property names and text merely mentioning an ID do not root an asset, and exclusions/ignored fields still apply. `--embedded-asset-references-test` verifies this through cooking, filtered catalogs and typed runtime loading; `--packaged-content-test <build>` also resolves the real packaged enemy states and controller attacks.
+
+Failed gameplay initialization stops attached scripts and releases committed map bodies even when `CombatSystem` construction fails before assignment. `--map-load-failure-test` checks cleanup and a subsequent healthy load. `tools/Test-GameBuild.ps1` rejects logged load failures, verifies a menu-to-first-level transition, and renders each included campaign level for 120 frames from outside the build directory.
+
+The cooker shares repeated FlatBuffer strings. The validated binary reader decodes each shared string offset once, then assembles private mutable records without emitting edit notifications during construction. Older binaries with the same schema/compiler identity still load. Document records use compact ordered property arrays and allocate child lists only when needed. Copies preserve independent nodes/properties and live edit notifications while sharing immutable strings. Cold reads hash the bytes already read; cached reads continue hashing the file so edits preserving file length and timestamps are detected. The bounded document cache still returns an independent tree to each caller.
+
+### Albedo textures: draw order, mipmaps and build cooking
+
+- Opaque map meshes draw from `OpaqueDrawOrder()`, a material-sorted copy of `mapMeshes`, so consecutive draws reuse cached uniforms. `mapMeshes` keeps load order because transparent tie-breaks and vertex-opacity blending depend on it. Set `opaqueDrawOrderDirty` whenever `mapMeshes` changes.
+- `SceneRenderer.Upload` gives albedo textures a full mip chain with `GL_NEAREST_MIPMAP_NEAREST`. Plain images are mipped by the driver; cooked textures carry their own levels. Lightmaps opt out. Retro materials `texelFetch` level 0, so they are unaffected. `sampleAlbedo` selects the mip from the unsnapped UV (`textureGrad`), so `uTextureResolution` snapping does not pick tiny mips at texel edges. It also shortens the longer UV derivative to at most 4x the shorter (`maxMipAnisotropy`), so surfaces seen at a grazing angle (roads, floors) keep sharp mips further away.
+- Referenced-content packaging (`AssetPipeline.PackageReferencedContent`) cooks images that are referenced *only* through a material's `_MainTex`/`_BaseMap`. They become BC1 (opaque) or BC3 (alpha) DDS with mips, deflated into a `BFTZ` container (`TextureImage.CookedMagic`).
+  - The cooked file keeps the source path and extension, so catalogs, references and every `TextureImage.Decode` caller work unchanged.
+  - Images with any other reference (UI, sprites, `data` documents, cubemaps, include/tag roots) ship unchanged, because their consumers may read RGBA pixels.
+  - Images whose level-0 PSNR is below `TextureCooker.MinimumPsnr` (35 dB) also ship unchanged.
+  - Results go to `texture-cook-report.json` in the build's diagnostics folder (`<build>_DoNotIncludeWhenShipping`, beside the build).
+  - Opt out with `textureCompression="none"` on the project's `build/content` node.
+  - Check: `--texture-cook-test`.
+- Referenced-content packaging also cooks WAV clips to Ogg Vorbis (`AudioCooker`, quality 0.5, about 160 kbit/s stereo) under the source path and extension; `AudioDecoder.Decode` sniffs the Ogg magic.
+  - A cooked clip must decode to exactly the source's frames (loops stay seamless) and within `AudioCooker.MinimumSnr`; clips that fail, or shrink by under 10%, ship unchanged.
+  - Output is deterministic, so unchanged clips upload no Steam delta. Results go to `audio-cook-report.json` in the build's diagnostics folder.
+  - Opt out with `audioCompression="none"` on the project's `build/content` node.
+  - Check: `--audio-cook-test`.
+
+### Enemy spawn preparation
+
+`EnemySpawners` prepares the distinct prefabs referenced by the level's spawn points and preplaced enemies, including inactive waves. Its scene-owned private prefab snapshots are reused when spawning. Controller/animation metadata and native attack definitions are warmed during setup. `EnemyControllerFactory` uses the supplied enemy data to resolve its controller; it reads the prefab only when that data has no controller reference. `CodeStateAuthoring` reuses JSON metadata for the same resolver target/method using weak ownership, while deserialization still creates fresh states for every actor.
+
+`SceneRenderer.SetMap` prepares the same level-specific enemy models, GPU buffers and textures before play. The first enemy draw uses those resources. No actor is created by this rendering preparation, and authored wave delays, intervals, sounds, fabrication timing and checkpoint behavior remain unchanged. This moves deferred asset work to scene loading; a previously unknown prefab introduced dynamically can still need first-use preparation. It does not pool live enemies or share mutable actor/controller state.
+
+Use `--enemy-spawn-performance-test` to measure two 32-enemy groups, enforce a repeated-spawn allocation budget and verify independent entities/controllers/states. `--enemy-spawn-gpu-test` compares lazy/prepared first-draw pixels and verifies that prepared rendering introduces no new enemy visual loads. The first-draw timings include shader/driver/JIT startup and GPU readback; zero new visual loads is the stable regression check. Scratch output is `.build/Performance/enemy-spawning.txt`.
+
+In a 2026-10-28 sample, repeated spawning of 32 Headbut enemies changed from 111 ms / 21.4 MB allocated to 4.7 ms / 1.0 MB allocated. The first group changed from 80.5 ms to 11.8 ms. These measurements isolate spawning from the subsequent simulation update and rendering.
+
+### Checks and measurements
+
+#### Particle simulation and instancing
+
+`GraphicsWindow.Create` requests OpenGL 4.3 and falls back to 4.1. The game
+renderer uses `GpuParticleSimulation` and `particle-simulation.glsl` for simple
+decorative particles and eligible authored additive sprites. Persistent GPU
+birth/state buffers are shared directly with the instanced vertex inputs.
+Only births and deaths upload; ordinary drawing does not read particle state
+back to the CPU. The compute kernel handles position, velocity, rotation,
+lifetime and shrinkage. Accumulated simulation time and squared step lengths
+preserve semi-implicit integration across variable steps and skipped renders.
+
+The existing particle assets and editor modules remain the authoring source.
+Authored compute eligibility requires independent world-space additive sprites
+with constant gravity/rotation and no collision, trails, force fields, velocity
+module, size/color module or subemitters. Mixed alpha/additive playbacks keep
+CPU simulation to preserve depth order. Collision blood, surface decals,
+orbiting effects and richer curves retain their CPU behavior and use instanced
+rendering. Unsupported hardware or compute compilation failure uses the same
+CPU fallback. Switching paths restores the current position/velocity without
+GPU readback; scene changes, preview changes, renderer disposal and shader
+reload release GPU ownership and buffers.
+
+`SceneRenderer.ParticleBatches` preserves the sorted sprite/trail primitive
+sequence. Compatible main/trail material pairs use separate texture slots and
+per-instance flags in a single draw. Unmatched materials flush the current run.
+Trail segments are instances of a shared quad, with their four corners and UVs
+stored in the instance record. Batches flush at 4,096 instances. The same world
+shader preserves texture sampling, gradients, clipping and retro vertex snap.
+
+Run `--particle-pipeline-test` on compute-capable graphics hardware. It compares
+GPU integration with CPU steps, checks births/deaths and fallback/reload/reset,
+and compares legacy and instanced pixel output. In the focused fixtures, 1,000
+alpha sprites changed from 1,001 to 2 total draw calls, and 400 collision blood
+sprites with trails changed from 801 to 2, with identical pixels. These are draw
+call measurements, not a claim about whole-game FPS. Use
+`--port-particle-render-test` for authored effects and `--static-batching-test`
+for shared world-shader regressions.
+
+Build the executable checks without overwriting the running editor's Debug assemblies:
+
+```powershell
+dotnet build Games/Tests/BrutalForge.Tests/BrutalForge.Tests.csproj -c RenderLoadingValidation -p:Optimize=true -v quiet
+dotnet .build/bin/BrutalForge.Tests/RenderLoadingValidation/net10.0/BrutalForge.Tests.dll --static-batching-test
+dotnet .build/bin/BrutalForge.Tests/RenderLoadingValidation/net10.0/BrutalForge.Tests.dll --scene-loading-test
+dotnet .build/bin/BrutalForge.Tests/RenderLoadingValidation/net10.0/BrutalForge.Tests.dll --scene-performance-test
+```
+
+`--static-batching-test` compares reference/optimized pixels in a hidden graphics window: synthetic scenery, static opt-outs, animation exclusions, visibility/transform/material changes, editor geometry updates, separate cameras and shader reload. It also compares a Beady Eyes scene render. `--scene-loading-test` checks source-to-binary selection, binary-only packages, corrupt-cache recovery, complete round trips, independent edits, notifications and record growth/removal. Existing `--scene-performance-test` covers content-hash invalidation and measures actual scene import/setup; `--typed-asset-references-test` covers reference and lifecycle compatibility.
+
+Observed on 2026-10-28 with optimized code (single-machine samples, not FPS guarantees):
+
+| Sample | Reference | Optimized |
+| --- | ---: | ---: |
+| 256 scenery objects, draw calls | 257 | 7 |
+| Beady Eyes sampled view, draw calls | 434 | 407 |
+| Beady Eyes sampled view, world uniform uploads | 10,789 | 508 |
+| 2,000-object document, JSON parsing vs binary decoding | 74.2 ms / 27.0 MB allocated | 6.8 ms / 2.4 MB allocated |
+| Beady Eyes document copy, before vs after record changes | 29.5 ms / 19.9 MB allocated | 8.7 ms / 9.3 MB allocated |
+
+Rendered pixel comparisons pass. Render timings printed by this test include GPU readback; they are unsuitable for predicting normal gameplay FPS. Binary-vs-JSON timings compare the two current decode paths, rather than attributing the entire difference to this change. Scratch results stay under `.build`.
+
+### Enemy animation and frame allocation budgets
+
+Enemy visuals use hybrid animation: rigid parts retain rest vertices on the GPU, while sprite swaps and weighted parts can coexist in the same model. Repeated opaque rigid geometry with matching materials and winding uses instanced draws within each visual; Smiley's twenty nails share one draw. Material overrides and transparent parts retain individual submissions.
+
+Consecutive compatible opaque `Native/StaticShader` parts can instead share a rigid-part batch. Each vertex retains its original UVs and geometry and selects its own GPU transform from a palette of up to 32 matrices. This combines Forgotten's eleven distinct static meshes into one draw, while its transparent eye stays separate. Hidden parts are clipped before rasterization; winding or material changes fall back to separate draws. Consecutive single-part immutable hostile projectiles use instancing without changing transparent primitive order. Animated and multipart projectiles retain their original path.
+
+On OpenGL 4.3 or newer, `ComputeSkinning` uploads immutable rest vertices and four-influence weights once, then uploads bone position/normal palettes and writes the existing scene vertex buffer with a compute dispatch. A shader-storage/vertex-fetch barrier precedes drawing. Rendering never reads skinned vertices back. OpenGL 4.1 uses the CPU reference path. Buffers belong to the renderer visual and are disposed with it; enemy submissions are immediate, so independent actor poses cannot overwrite an outstanding CPU-side queue. Exact palette comparisons reuse GPU results across identical actors/views; a CPU pose-buffer revision invalidates reuse after reference rendering or editor updates.
+
+Small non-boss visuals with at most four parts also retain a bounded set of computed GPU poses. Exact palette comparisons verify hashed lookups; pose outputs are independent of actor world transforms. Entries allocate on demand, recycle the least recently used output, and share a maximum 16 MiB output-geometry budget per visual, capped at 128 poses. Parts exceeding 2 MiB individually keep the ordinary compute path. Palette metadata and buffer objects add overhead beyond the geometry budget. This avoids repeated Hoola dispatches for previously computed poses while preserving independent animation times. Destination identity participates in compute reuse, so matching revision numbers on different vertex buffers cannot skip a required dispatch.
+
+Equipped weapons, controller blends, grapple attachments and runtime preview snapshots use the same compute path. Edited scene/prefab skins submit palettes through `MapScene.PreviewSkinParts`; GPU-capable editor playback defers CPU skin geometry and picking BVH rebuilds until a pick/placement query needs them. CPU-only graphics retain immediate reference geometry. `--gpu-skinning-test` compares the edited preview against CPU picking geometry as well as checking unchanged-palette reuse and CPU-upload invalidation.
+
+`--gpu-skinning-test` requests a 4.3 context, compares CPU/GPU positions, inverse-transpose normals, UVs and colors, then checks rendered pixels and zero steady CPU pose uploads. `--smiley-spikes-gpu-test` compares instanced/separate nails and enforces the draw reduction. Retain `--enemy-crowd-render-test`, `--eyeball-aim-test`, `--portal-interactions-test` and `--render-optimization-test` when changing these paths.
+
+`--enemy-combat-performance-test` reports phase allocations and guards warmed physics contact collection at 64 B/step. Contact drain buffers and grouped event lists are reused. Transition selection, component lookups, numeric vector/matrix parsing and portal lookup paths avoid temporary iterators/arrays; UI layout and authored component caches invalidate on document changes. This does not imply a zero-allocation complete game frame: attacks, UI contexts, spawning and editor transport still require measurement.
+
+`--enemy-render-performance-test --enemy-render-compute` measures real GPU rendering in a 4.3 context. Add `--enemy-render-no-culling` to submit all enemies for a separate stress run. Reports include draw-call distributions, render allocations, pose uploads and compute dispatch counts. Its forced GPU completion excludes host/UI/transport and is not a normal frame-pacing or FPS benchmark.
+
+`--enemy-batch-performance-test` renders 32 and 128 copies of every authored enemy prefab, including bosses, at normalized screen coverage with culling disabled. `--enemy-batch-combat-performance-test` measures real non-boss controllers in Basic Combat, retaining native scheduling budgets and recording attacks, state counts and simulating populations. `--enemy-batch-combat-gpu-test` adds real rendering and attack effects, with five seconds of simulation warmup and three measured seconds. Boss behavior still requires its authored encounter; the rendering stress test does not execute encounter logic. Reports stay under `.build/Performance`.
+
+Set `BRUTAL_ENEMY_BATCH_FILTER=Hoola;Forgotten` to restrict batches and write separate `-focused.json` reports. Add `BRUTAL_ENEMY_BATCH_COMPARE=1` for reference/optimized rendering of the same simulation snapshot after the live measurement. Frozen comparisons exclude simulation advancement and expose compute dispatch counts; they are not live-combat FPS measurements. `--hoola-forgotten-rendering-test` compares overlapping transparent projectile pixels, independent Hoola poses and cache eviction, plus all eleven Forgotten animations against separate draws.
+
+`--player-frame-allocation-test` measures main-thread allocations across complete standalone player frame boundaries, including HUD/UI and presentation, after 60 warmup frames. It excludes editor transport and the final smoke readback. Optional `BrutalForge-FrameAllocation` EventSource markers delimit steady samples for `pwsh -NoProfile -File tools/Summarize-FrameAllocationTrace.ps1 -Trace <trace.nettrace>`. UI component/rect caches invalidate on edits; draw contexts are borrowed for one synchronous `Draw` call, and text/sprite parsing caches are bounded.
+
+#### Saved primitive vertex lighting
+
+Saving a scene or prefab in the editor completes vertex AO/direct-light baking and writes a content-addressed compressed `.bfao` artifact under `Assets/Rendering/BakedOcclusion`. The key includes static geometry, material occlusion settings, and lights. These artifacts ship with the assets. Camera and imported mesh motion do not invalidate them.
+
+The scene player loads saved vertex lighting on its first frame and never performs an AO bake. A missing/stale artifact produces an unshaded fallback and a runtime warning; save the scene in the editor before building/playing. Static and animated mesh vertex buffers stay separate, so door/handle animation uploads only moving mesh geometry.
+
+Renderer inspector header context menus provide **Create Collider**. This creates a compound of fitted box colliders from a coarse mesh silhouette; a door frame produces three boxes and preserves its opening. Generated colliders remain editable and creation supports undo.
+
+## Editable assets and compiled caches
+
+Project-owned documents use version-1 `brutalforge.asset` JSON, including project
+settings, asset catalogs, imported metadata, scenes, prefabs, and authored data.
+XML is accepted only as a legacy import/compatibility format; editor and import
+tools write JSON.
+
+### Source format and Git
+
+`entities` is a dictionary keyed by the object's permanent ID. Each record has a
+`parentId`, a sibling `order` rank, its attributes and non-component data.
+`components` is a separate dictionary keyed by component ID, with an `entityId`
+owner, order, attributes and property data. Imported components without an ID use a
+deterministic storage key. Existing IDs, references, unknown fields, coordinates and
+meaningful ordering survive migration. Non-entity extension data remains structured
+under `data`; no scene entity is nested inside another entity in the source file.
+
+Dictionary keys use ordinal sorting. Saves are UTF-8, indented, LF and atomic. A
+no-change save produces identical bytes. Save preserves existing sibling ranks;
+insertions, deletions and reparenting do not renumber unrelated records. Moving a
+sibling assigns a rank between neighbors. Source validation rejects duplicate JSON
+keys/IDs, missing parents or component owners, cycles and conflicting sibling ranks.
+Conflicting ordering in a Git merge must be resolved explicitly.
+
+Track JSON sources, project/catalog files, schemas, compiler code and original assets.
+Ignore `.cache/`, `.build/` and `.bfbin` outputs. Original textures/models/audio and
+other binary source assets still belong in Git or Git LFS. `.gitattributes` declares
+JSON/XML/FBS as LF text and BF binaries as binary. No custom merge driver is required
+or silently installed; ordinary three-way merges work for independent edits. Same-field
+edits and delete-versus-edit conflicts still require resolution and validation.
+
+### Loading and cooking
+
+`AssetDocument` is the shared source reader/writer used by both the editor and player.
+It hashes the source bytes and uses a compiled cache under the owning project's
+`.cache/assets/`. Missing, stale or corrupt caches rebuild from the source. The cache
+identity includes the source content hash, schema hash, format/compiler version and
+pinned FlatBuffers version. Referenced documents are compiled independently; referenced
+asset contents are not embedded in a parent's cache.
+
+The binary is a genuine FlatBuffers document with structured element and attribute
+tables and a `BFAS` file identifier. It is not JSON text in a binary envelope. A
+schema-specific bounds verifier checks binary tables, offsets, vectors, strings and
+the parent graph. The pinned upstream C# verifier has an absolute-position Int16
+overflow on large buffers; our validator retains 32-bit positions throughout.
+
+The current editor/game APIs use the in-memory JSON node model (AssetNode).
+Binary loading reconstructs that model; this is not an allocation-free scene system.
+The persistence boundary allows a later native runtime representation without another
+authoring-file migration. No performance claim replaces profiling.
+
+Open/edit/save and Play snapshots use the new storage layer. A packaged scene may
+resolve `Main.scene.json` to `Main.scene.json.bfbin` when only the binary exists.
+Compiled files are read-only: edit and save their JSON sources.
+
+```powershell
+# Validate and convert all project XML data, preserving IDs and references.
+dotnet run --project Engine/BrutalForge.Cli -- migrate-assets Games/MyGame/game.project.json --dry-run
+dotnet run --project Engine/BrutalForge.Cli -- migrate-assets Games/MyGame/game.project.json
+
+# Explicitly rebuild local binary caches, or generate binaries into another directory.
+dotnet run --project Engine/BrutalForge.Cli -- cook-assets Games/MyGame/game.project.json
+dotnet run --project Engine/BrutalForge.Cli -- cook-assets Games/MyGame/game.project.json --output .build/cooked
+```
+
+Migration validates every non-hidden legacy XML document in the project, rewrites
+references in XML and native JSON sources, and checks round-trip equivalence and deterministic
+serialization before replacing anything. It stages files and keeps originals plus a
+mapping in `.cache/migrations/<run>/`; installation errors restore originals. It refuses
+to overwrite a JSON source when an XML peer also exists. Resolve reimport collisions
+explicitly so native edits cannot be overwritten by a fresh export.
+
+### Published games and schema changes
+
+The supplied Player projects import `BrutalForge.AssetCooking.targets`. Publishing
+creates a loose content directory that preserves per-asset files and paths, compiles
+native JSON assets to individual `.bfbin` files, and removes only their packaged JSON
+copies. It writes `content.json` with the packaged file sizes and SHA-256 hashes.
+Project source JSON is untouched. Asset catalogs contain metadata only: image, audio,
+mesh, scene, and other payloads are read when requested rather than loaded as one
+archive. The renderer releases scene textures when the scene changes; no per-asset
+bundle assignment is required. Ordinary non-native JSON and legacy import assets remain
+in the package. Hidden editor scratch/cache folders are excluded. Build Player in the
+editor uses the same publish target. Set `SkipAssetCooking=true` only for explicit
+diagnostics; normal publishing cooks assets automatically.
+
+#### Content directories and mods
+
+Content stays as ordinary files in a directory, with `assets.json` as the small
+ID-to-path catalog. A mod is a folder under `Assets/Game/Mods/<mod-id>/` containing a
+`mod.json`, an `assets.json`, and only the files it adds or replaces. Copying a mod
+folder into `Mods` mounts it at startup; it does not execute mod code. Mod assets use
+paths relative to their mod folder. New IDs are added automatically. Replacing an
+existing ID must be explicit:
+
+```json
+{
+  "format": "brutalforge.mod",
+  "version": 1,
+  "id": "example.mod",
+  "name": "Example Mod",
+  "priority": 10,
+  "overrides": ["asset-id-to-replace"]
+}
+```
+
+Mods are applied in ascending priority, then ID order; a later mod can override a base
+asset or earlier mod only by listing that ID in `overrides`. Invalid paths, missing
+files, undeclared collisions, and unsupported manifests fail with diagnostics. Use the
+editor to create/edit JSON assets and catalogs, then distribute the mod folder or cook
+it for binary-only delivery:
+
+```powershell
+dotnet run --project Engine/BrutalForge.Cli -- package-mod path/to/example.mod path/to/Mods
+```
+
+The resulting folder includes a `content.json` hash manifest and mounts the same way.
+Because assets remain separate files, mods can replace or add individual assets
+without rebuilding or downloading a monolithic archive.
+
+The FlatBuffers schema and generated C# are checked in. The runtime package and
+compiler are pinned to 25.2.10. Run `tools/Generate-AssetSchema.ps1` after changing
+`Documents/Schemas/asset.fbs`; it downloads a checksum-verified compiler into `.build/`.
+Schema changes invalidate caches automatically. Bump the compiler identity for a
+semantic cooker change that alters the meaning of an unchanged schema.
+
+Verification: `--asset-storage-test` exercises deterministic round trips, unknown
+data, sparse ordering, malformed merges, an actual Git merge, large binary buffers,
+invalid offsets, stale/corrupt cache rebuilding, binary-only loading, editor saves,
+and project migration. Existing scene, gameplay, UI and authoring checks cover the
+converted project. The new-game template builds and loads its binary scene. The full
+game publishes 4,896 native documents as binary-only assets in a loose content
+directory; the published binary-only game passes the 120-frame render smoke.
+
+## Asset serialization unification ([JsonSerialization] for AssetNode)
+
+Status: **Phases 1–2 implemented.** `CodeAsset` data and Sprite assets use the same
+`[JsonSerialization]`-driven member encoding as scene components. Existing Sprite assets have been
+migrated while preserving their atlas rectangles and authored tight meshes.
+
+Related docs: [Shared runtime](#shared-runtime-and-game-adapters) (engine boundaries, typed references), the gameplay README
+(native data assets), [BrutalForge.Runtime/Assets/CodeAsset.cs](Engine/BrutalForge.Runtime/Assets/CodeAsset.cs).
+
+### Where serialization lives today
+
+Three tiers share one policy but not one pipeline:
+
+| Tier | Member discovery | Storage | Entry points |
+| --- | --- | --- | --- |
+| Scene components | `ComponentAuthoring.DiscoverMembers` (`[JsonSerialization]` for non-public, `MemberName` overrides) | `AssetNode` component docs: `field` (references) + `property authoring="json"` (values) | `ComponentAuthoring.Template/Apply`, `ComponentDocument` |
+| CodeAssets (`Attack`, `MusicTrack`, `Sprite`, ...) | shared `AuthoringMembers`/`ComponentAuthoring` rules | `AssetNode` `data` docs: component-style `field` references + `property authoring="json"` values | `CodeAsset.ToDocument/ReadObject` |
+| Document assets (`GameObject`, `Material`, `StateController`, `MeshAsset`, `AudioClip`) | none — hand-authored documents | `AssetNode` documents with type-specific shapes (prefab scenes, material settings, ...) | `GameAssetCatalog.ResolveAsset`, editors, `AssetInlineSerialization` |
+
+The shared policy is `SerializationRules` (`IsAsset`, `IsComponent`, `IsReference`/`ReferenceOverride`)
+plus `AssetReferenceSerialization` converters (`Reference`/`Inline`, numeric options). Both the
+component and CodeAsset tiers consume them; the document-asset tier bypasses member reflection
+entirely.
+
+Consequences of the split:
+
+- `CodeAsset.ToDocument/ReadObject` duplicates `ComponentAuthoring` logic (two `Settings`/member
+  discovery implementations, two authoring field encodings) with subtle differences (CodeAsset uses
+  `kind="Json"` payloads; components use `authoring="json"` + `memberType`).
+- Sprite atlas rectangles, texture dimensions, pivot, PPU, 9-slice borders, and tight mesh geometry
+  are typed `[JsonSerialization]` members. Tight vertex/UV/index data must be preserved: atlas and
+  custom-mesh sprites cannot be reconstructed as a full-texture quad from rect metadata alone.
+- Editors hand-build asset documents (`SpriteAuthoring.Create`, `CodeAssetCreation`, ...), so every
+  new asset type re-implements creation, saving, and catalog insertion.
+
+### Target state
+
+One member-driven pipeline for every persisted asset:
+
+1. **One authoring engine.** `CodeAsset` document IO delegates to the same member schema and field
+   encoding the component tier uses (either by absorbing `ComponentAuthoring`'s document encoding or
+   extracting a shared `AuthoringDocument` core both consume). `[JsonSerialization]` name overrides,
+   `ReferenceOverride`, flatten metadata, and `AssetReferenceSerialization` converters behave
+   identically for components and assets.
+2. **One persisted-asset base.** `CodeAsset` is the base for authored asset data and uses the same
+   member engine and document encoding as scene components (see decisions above). Assets currently
+   persisted as raw `AssetNode` shapes — starting with `Sprite` — become typed CodeAssets:
+   - Authored members: texture reference, rect, texture size, pivot, PPU, 9-slice borders, and
+     optional tight mesh positions/UVs/indices. Geometry is generated only for newly-authored
+     rectangular sprites; imported tight meshes are retained exactly.
+   - The catalog type stays `Engine.Sprite`; IDs and `.sprite.json` paths are preserved.
+3. **One catalog loader path.** `GameAssetCatalog.ResolveAsset` reads document assets through the
+   shared authoring apply (resolve = catalog), keeping the existing special cases only for truly
+   non-document assets (`MeshAsset`, `AudioClip` byte resources) and prefab scene documents
+   (`GameObject`).
+4. **Editor reuse.** Creation dialogs and inspectors build from member templates instead of
+   hand-written XML; the sprite inspector gains typed texture reference + 9-slice fields for free.
+
+### Risks
+
+- **Format churn:** hundreds of `.sprite.json` files plus `.bfbin` packaging read them; any schema
+  change needs read-time compatibility and a `--packaged-content-test` run.
+- **Catalog identity:** `GameAssetCatalog.ResolveAsset` branches on `asset.Type` strings; the
+  `Engine.Sprite` catalog type and duration/source metadata must not change.
+- **Embedded/inline snapshots:** `AssetInlineSerialization` and `StateController` embedded documents
+  must keep resolving through `CodeStateAuthoring.ApplyResolved`.
+- **Editor defaults:** `ComponentDocument.CreateTemplate<T>` invariants (defaults live in C#
+  initializers, not duplicated templates) must carry over to asset authoring.
+- **Undo/diff:** document-level undo compares `AssetNode` text; only imported/authored tight mesh
+  data belongs in the document. Rectangular sprite geometry should stay derived to avoid noise.
+
+### Decisions (2026-10-30)
+
+1. **`CodeAsset` becomes the persisted-asset base** ("the new `AssetObject`" for authored data):
+   member-driven `[JsonSerialization]` authoring, the same member engine scene components use.
+   Byte/scene-shaped assets (`MeshAsset`, `AudioClip`, `GameObject` prefab scenes) remain special
+   `AssetObject` types because they are not settings-shaped.
+2. **Namespace-qualified document type names**, matching scene-component naming; keep the
+   `.sprite.json` extension and the `Engine.Sprite` catalog type so paths, IDs, and references do
+   not churn.
+3. **Eager migration tool**, idempotent and ID-preserving, rewrites existing asset documents to the
+   unified schema. Prefer a runner flag (`--migrate-asset-documents`) implemented with the
+   authoritative C# pipeline over a Python re-implementation, so migrated bytes are exactly what
+   the loader would write.
+
+### Phased plan
+
+- **Phase 1 — one member engine.** Extract the member discovery shared by `ComponentAuthoring`,
+  `CodeAsset.Settings`, `EventStructPayload`, and editors into a single source of truth; no
+  on-disk change. Verify with `--typed-asset-references-test`, `--enemy-migration-test`,
+  `--native-game-data-test`.
+- **Phase 2 — one document encoding.** Implemented: `CodeAsset` documents use the component field
+  encoding (`field` references + `property authoring="json"` values, namespace-qualified
+  `data/@type`); the reader keeps a legacy branch and the migration flag rewrites catalog assets.
+  Sprite is a typed CodeAsset; 727 Sprite docs were migrated, and atlas rectangles/tight meshes were
+  restored from their original documents by a one-off migration script.
+- **Phase 3 — catalog + editor integration.** `GameAssetCatalog.ResolveAsset` routes CodeAssets
+  through the shared apply; `SpriteAuthoring`/inspectors build from member templates; the 9-slice
+  editor window consumes the typed fields. Verify with `--asset-creation-test`,
+  `--content-move-test`, `--content-rename-test`, `--content-delete-test`, `--ui-prefab-test`, and
+  `Build-Game.ps1 -LevelCount 3 -SmokeTest`.
+- **Phase 4 — evaluate remaining document assets.** `Material`, `StateController`, `GameObject`
+  may stay document-native; decide per type after Phase 2 experience. Do not force them into
+  settings classes.
+
+Next concrete step: Phase 1.
+
+## Navigation: ground navmesh, air octree, and debugging
+
+Three systems, composed by `NavigationWorld`:
+
+| System | Namespace / type | Role |
+| --- | --- | --- |
+| Spatial octree | `BrutalForge.Runtime.Spatial`: `SpatialOctree`, `SpatialOctreeBuilder`, `SpatialBounds`, `SpatialTriangle` | Generic octree of a region: free/colliding/outside leaves, face links, `LeafAt`/`IsFree`, `Build`/`Save`/`Load` (.ocv). Nothing navigation-specific; any system can use it. |
+| AI octree navigation | `Navigation.AiOctreeNavigation` | Flight over a `SpatialOctree`'s free leaves: clearance, hierarchical A*, portals. |
+| NavMesh navigation | `Navigation.NavMeshNavigation`, `NavMeshBuilder` | Walking on baked ground polygons: point location, funnel. |
+
+The engine owns a scene's navigation. `SceneSimulation.LoadMap` loads it into `SceneSimulation.Navigation` (a `NavigationWorld`), and components get it with `[Inject] NavigationWorld`; games do not load nav files themselves. `NavigationWorld` holds:
+
+- **Ground**: a `NavMeshNavigation` of convex polygons joined by portals (`.navmesh`, next to the octree file). Walking agents use it.
+- **Air**: the `AiOctreeNavigation` built from the scene's `.ocv` volumes. Flying agents use it.
+- **Links**: take-off/landing connections from each navmesh polygon to the first free octree leaf above it (up to `NavigationWorld.MaxLinkHeight`), built on first use.
+
+`NavigationWorld.FindPath(start, goal, NavAgentType)` runs one A* (`NavAStar`) over a combined graph of polygons and leaves. `NavAgentType` sets `CanWalk`/`CanFly`, `Radius`, `BaseOffset` (agent position down to its feet, like Unity's base offset), `AirCostMultiplier` (default 1.5, so hybrids prefer walking) and `TransitionCost`. Costs are measured from the point where the route entered each polygon (as Godot's navmesh query does), then ground runs are string-pulled with a funnel. Pure flyers still use the octree's hierarchical search below. Each `NavPathPoint` carries the `NavLayer` used to travel to it, so a hybrid route reads Ground… Air… Ground. `NavPathFollower` follows a route: it flies to air points (braking into each) and walks to ground points (horizontal velocity, braking only at the end), and its `Layer` tells the motor when to switch gravity off and back on.
+
+Polygons store their clearance (closest distance to a wall or ledge). Agents wider than the baked agent radius only enter polygons with enough clearance, so one bake also serves large agents such as the Forgotten (radius 24).
+
+#### Ground baking
+
+Bakes read `NavigationGeometry.Collect(scene)`: level collision plus colliders that scripts own (ground pieces such as `CustomGroundProperties` floors, doors, props), each tagged with its entity as `SpatialTriangle.Group`. Rigidbody-driven colliders and hidden entities are left out. Rasterizing surfaces alone would leave the floor inside a closed collider walkable (a box on the floor has its bottom face on the floor and its top face above head height), so each group that encloses a volume is filled solid between its bottom and top faces. Imported winding varies with mirrored transforms; the sign of each group's enclosed volume decides which faces point up. Open groups (single planes) keep both sides.
+
+`NavMeshBuilder` follows the Recast pipeline that Godot's `navigation_3d` uses: rasterize collision triangles into a span heightfield (`CellSize`, `CellHeight`), mark slopes up to `MaxSlope` walkable, keep `StepHeight` steps, block ceilings lower than `AgentHeight`, erode by `AgentRadius`, drop areas smaller than `MinRegionArea`, then merge cells into planar rectangles (at most `MaxPolygonCells` a side) grouped by clearance band. Closed meshes leave unreachable islands inside them, as in Recast; nothing links to them. `NativeNavigationBaker.Bake` bakes the octree and the navmesh in parallel from one collision snapshot.
+
+### Octree graph
+
+`SpatialOctree.Load` reads the existing `.ocv` data into bounds, nodes, collision flags and face links. `AiOctreeNavigation` connects walkable leaves and groups them into octree regions of at most 64 leaves. Region links come from actual leaf links, not assumed connections between region centers. `FindPath` locates endpoints through the spatial hierarchy and rejects disconnected regions before searching.
+
+For sufficiently distant routes with enough visit budget, A* first chooses a coarse region corridor, then searches the fine graph within that corridor. Region connectivity can overestimate what an agent can traverse: clearance or disconnected interiors can block a chosen corridor. In that case a full fine-graph Dijkstra search uses the reserved remainder of the leaf-visit budget. Small-budget and local requests use the original flat A* directly. Returned waypoints always follow fine links, but a successful corridor route can be longer than the flat route. Radius clearance and cancellation apply to both levels. `Visited` includes refinement and fallback leaf visits; macro queue and edge work is separately bounded.
+
+Search queues, costs and predecessor arrays are reused from a small graph-owned pool. A request exclusively owns its workspace; returned waypoint arrays belong to the caller. Concurrent requests do not share mutable search state. `AddPortal` publishes a new immutable leaf and region topology snapshot so an in-flight query keeps a consistent topology. `SearchCount` counts route requests for diagnostics.
+
+### Editor workflow
+
+Select the level's `AiNavigationVolume` / `NavigationVolume` object in the Hierarchy, then expand **Navigation Volume** in the Inspector. New volume components are available through **Add Component > Navigation / Navigation Volume** (`Engine.NavigationVolume`; scenes storing the old `OctNav.OctVolume` ID still load and save under the new one).
+
+- **Baked Data** assigns an asset-relative `.ocv` path, saved in the scene's `navigation` property. This is the same explicit path consumed by the game loader. Without an explicit path, the editor and game find `Navigation/<scene name>_*.ocv`. For multiple matching files, the editor matches the selected volume's authored bounds to the baked volume.
+- **Bake Air (Octree)** / **Bake Ground (NavMesh)** choose the layers to bake; both are on by default. Ground settings: **Agent Radius**, **Agent Height**, **Max Slope**, **Step Height**, **Ground Cell Size** (cell height is half of it).
+- **Build Navigation** bakes the current scene, including unsaved edits, in the background. Both layers bake at the same time; the navmesh is written next to the `.ocv` with a `.navmesh` extension. It uses the volume bounds and **Minimum Cell Size** (default 4); smaller cells increase detail and build cost. The octree encloses the bounds in a cube without extra padding and has a 150,000-node limit. It rebuilds the assigned file or existing matching bake; a new scene gets `Navigation/<scene filename>_editor.ocv`. Completion refreshes the debug data and assigns the path. Save the scene to persist that assignment. Stop play mode before building.
+- **Bounds**: with the volume's object selected, the Rect tool (T) shows box handles that resize the volume bounds (snap applies; one undo step per drag). **Edit Bounds (T)** picks this volume when an object has several; **Auto Size** fits the bounds to the `LevelObjects` renderers.
+- **Show Bounds** draws the authored volume bounds in yellow, with the baked bounds as fallback.
+- **Show Octree** draws the subdivision at the chosen depth, including coarser leaves.
+- **Walkable Cells**, **Blocked Cells**, and **Connections** expose the baked navigation cells and face links. Green cells are walkable, red cells are blocked, blue boxes are subdivisions, and purple lines are links.
+- **NavMesh** draws the ground polygons as a translucent blue fill with light outlines. **Ground/Air Links** draws each take-off link in orange from the polygon centre to its air point.
+- **Only When Selected** controls visibility after changing the Hierarchy selection.
+- **Octree Depth**, **Cell Limit**, and **Draw Distance** bound visualization work. Defaults are the baked tree's full depth, 1,500 cells and 200 world units. Increase depth to reveal smaller cells; reduce the limit or distance for dense volumes.
+
+The Inspector also shows the actual baked node count, walkable/blocked counts, depth, center and size. Overlays are drawn over the Scene view, including geometry hidden behind level surfaces. They are editor-only and are not added to the shipping player. Toggling visualization is undoable and saved with the scene; it does not rebuild the gameplay viewport.
+
+After changing bounds or collision geometry, click **Build Navigation** to refresh the cells and links. The game preview implements the optional `INavigationBakeSource` contract to import a private scene snapshot into native static collision triangles; the shared editor never references the game. Imported Unity bounds are converted to the engine's Z convention by the inspector overlay. A running game keeps its current navigation graph; restart play to load the rebuilt data.
+
+### Enemy integration
+
+The engine loads the data with the level; `CombatSystem.Navigation` forwards `World.Navigation`. `EnemyNavigation` asks for a `NavAgentType` from its fields: `Flying` (octree only), `Hybrid` (walks, flies where the ground does not connect) or neither (walks; with no baked navmesh it walks straight at its target as before). It follows the route with `NavPathFollower`; `Enemy` moves with `EnemyMotor.StepFlying` while `EnemyNavigation.Airborne`, otherwise with gravity (also while a state waits). `EnemyMotor` supplies native Jolt collision. A scene-scoped `EnemyPathfinding` service drains a FIFO queue of at most two graph searches per simulation tick. A spawn wave therefore spreads searches across ticks while actors keep following their existing route. Removed/disabled components, dead/dormant actors and portal transfers invalidate pending requests. Requests use the actor's current position when processed.
+
+`EnemySimulationBudget` keeps the nearest eligible actors with a bounded heap instead of sorting the entire crowd. Its existing 32-actor cap (12 in the prototype arena) and portal-distance behavior are preserved. Portal distance searches reuse per-budget scratch storage but recalculate routes each update, so portal visibility, opening and movement remain current. Enemies without active dash particles do not allocate effect keys or scan the particle list each tick.
+
+Crowd rendering also reuses consecutive identical model/clip/time poses within one draw pass, including their existing GPU vertex buffers. Different animation times still sample independently. Bosses, crackable surfaces, prompt visibility, eye aiming and spike animation layers take the individual pose path. `--enemy-crowd-render-test` compares optimized output with the reference renderer pixel for pixel, including mixed animation times and independent Clippy prompt visibility.
+
+### Verification
+
+```powershell
+dotnet build Games/Tests/BrutalForge.Tests/BrutalForge.Tests.csproj -c NavigationValidation -p:Optimize=true -v quiet
+dotnet .build/bin/BrutalForge.Tests/NavigationValidation/net10.0/BrutalForge.Tests.dll --navigation-performance-test
+dotnet .build/bin/BrutalForge.Tests/NavigationValidation/net10.0/BrutalForge.Tests.dll --navigation-debug-ui-test
+dotnet .build/bin/BrutalForge.Tests/NavigationValidation/net10.0/BrutalForge.Tests.dll --octnav-test
+dotnet .build/bin/BrutalForge.Tests/NavigationValidation/net10.0/BrutalForge.Tests.dll --enemy-crowd-render-test
+dotnet .build/bin/BrutalForge.Tests/NavigationValidation/net10.0/BrutalForge.Tests.dll --navmesh-test
+dotnet .build/bin/BrutalForge.Tests/NavigationValidation/net10.0/BrutalForge.Tests.dll --forgotten-navmesh-test
+dotnet .build/bin/BrutalForge.Tests/NavigationValidation/net10.0/BrutalForge.Tests.dll --bake-navmesh 13.The_Forgotten   # rebakes a level's .navmesh beside its .ocv
+```
+
+`--navmesh-test` bakes two floors and a wall together, then checks erosion, a funnel route around the wall, that walkers cannot cross the gap, a hybrid route that walks, takes off, flies and lands (and a follower that does it), the gizmo geometry and the file round trip. `--forgotten-navmesh-test` loads level 13 through the engine and checks that the Forgotten walks toward the player on the navmesh without flying.
+
+The performance check compares indexed nearest-cell results with an exhaustive reference, tests disconnected islands and added portals, checks clearance and visit budgets, exercises concurrent/canceled queries and independent results, and verifies fair per-tick enemy scheduling and inactive particle allocations. The UI check uses a hidden graphics window and tests actual bounds controls, scene overlay geometry, creation templates, cell filtering/limits, undo/redo and JSON persistence. The existing octree check covers all original volumes and flight arrival.
+
+## State machines
+
+Open **Window → State Machine**, double-click a state asset in Content, or use **Open
+State Machine** on an enemy component with an `initialState` reference. The graph follows
+the original game's linked state assets, including transitions and context-selector
+choices. Each state and condition remains a separate, readable JSON source asset with
+a stable catalog ID; the normal asset pipeline produces the binary cache.
+
+Drag nodes to arrange them; middle-drag pans. Click an output port and then a target
+node to connect them. The right panel edits event IDs, targets, cooldowns, line-of-sight
+requirements, conditions, and state settings. **Priority Up/Down** changes which passing
+transition wins. **New State** creates an independent asset using the chosen behaviour's
+settings with no outgoing transitions or context choices. **New Condition** creates a
+condition asset that can be shared between links. New assets live under `AI/States` or
+`AI/Conditions`. Deleting an asset uses the Content Browser's reference-aware deletion.
+
+**Save All** or Ctrl+S saves the graph's changed assets. Undo/redo follows edits across
+state and condition assets. Saving checks for external file changes and rejects missing
+targets or condition references. Node positions are stored as `editorX` and `editorY`
+metadata on the corresponding state asset. Selecting an asset's file in the ordinary
+Inspector also exposes its underlying data.
+
+**Preview Transitions** runs timers and highlights the current state. Set the event ID
+and press **Send Event** to test an event. Stage, target distance/height, line of sight,
+and integer memory are editable preview inputs. Context selectors expose weighted
+choices, their conditions, and avoid-repeat behavior. This preview does not spawn actors,
+play sounds, or execute gameplay attack handlers.
+
+### Runtime integration
+
+`BrutalForge.Runtime.StateMachines.StateMachine` owns one actor's current state, timers,
+transition cooldowns and context. Asset data can be cached and shared; create a separate
+machine instance for each actor.
+
+```csharp
+var machine = new StateMachine(initialStateAssetId, ResolveStateOrCondition);
+machine.RegisterBehaviour("PatrolStateSO", new PatrolBehaviour());
+machine.Context.Position = actor.Position;
+machine.Context.Target = target.Position;
+machine.Context.HasLineOfSight = () => HasSight(actor, target);
+machine.Context.Stage = bossPhase;
+machine.Context.Integers["Health"] = actor.Health;
+machine.Step(deltaTime);
+machine.Publish((int)EnemyEvent.TargetDetected);
+```
+
+The resolver returns `GameComponentData` for a stable asset ID, or null for a missing
+asset. An `IStateBehaviour` supplies `Enter`, `Update`, and `Exit`. Developers can register
+new behaviour types and condition evaluators without changing the graph runtime:
+
+```csharp
+machine.Context.Conditions["HasAmmoConditionSO"] =
+    (settings, context) => weapon.Ammo >= settings.Integer("requiredAmmo", 1);
+```
+
+State types in the editor end in `StateSO` or `State`; condition types end in
+`ConditionSO`. Create a template asset with that type and its authored fields to make
+it available in the creation menu. Adding a node does not supply a new type's gameplay
+implementation: register its behaviour in code.
+
+The built-in conditions read stage, distance along selected axes, or named integer
+memory. Comparison values are 0 `<`, 1 `<=`, 2 `>`, 3 `>=`, 4 `==`, and 5 `!=`.
+Missing memory, unknown condition types, and missing condition assets fail the condition
+and report through the optional `Context.Diagnostic` callback. A transition requires
+all its conditions, and transition order is priority. Minimum state duration and
+per-transition cooldowns are enforced before a link can fire. A weighted selector
+ignores failing or zero-weight choices and remembers its last choice per actor.
+
+The game's `EnemyBrain` uses this runtime for its imported state transitions and context
+selectors while keeping its existing movement, animation, audio and attack handlers.
+It supplies position, target, visibility and Health/MaxHealth memory. Boss controllers
+must supply their own stage and gameplay memory (for example recallable-rock counts).
+Specialized boss attacks and effects still need their corresponding gameplay handlers;
+graph editing does not replace that code. Saved edits are loaded when a new enemy brain
+is created; an existing running brain retains its loaded asset data.
+
+## Scene scripts
+
+Derive game scripts from `GameBehaviour` (or engine scripts from `SceneBehaviour`).
+Scripts use a parameterless constructor, public editable fields/properties and optional
+`Start`, `Update`, `Stop`, trigger and collision overrides. The scene supplies their
+entity, component queries and services. Constructors and manual physics registration
+are unnecessary.
+
+Public mutable instance fields and public get/set properties automatically appear in
+the inspector. `[JsonIgnore]` excludes a member. New scalar settings use the script's
+field/property initializers as their editor defaults. The editor saves edited values
+with the component, and the runtime applies them before `Start`. Assigning a field
+during gameplay changes the live component; it does not automatically save the scene.
+
+```csharp
+public sealed class TimedSwitch : GameBehaviour
+{
+    public float ResetSeconds = 2;
+
+    public override void OnTriggerEnter(Collider other)
+    {
+        if (other.GetComponent<PlayerState>() == null) return;
+
+        Collider!.Enabled = false;
+        InvokeAfter(ResetSeconds, () => Collider.Enabled = true);
+    }
+}
+```
+
+Register the script in the game's `SceneModule.Register`:
+
+```csharp
+components.Register<TimedSwitch>("TimedSwitch");
+```
+
+Attach the component and a collider to an entity in the editor. The game physics
+adapter creates authored sphere, box and capsule bodies automatically. Trigger
+colliders deliver `OnTriggerEnter/Stay/Exit`; solid colliders deliver
+`OnCollisionEnter/Stay/Exit`. Imported solid and mesh colliders reuse the level's
+existing compound geometry rather than creating overlapping obstacles.
+Child colliders dispatch to the nearest ancestor with scene scripts. Disabling a
+collider suppresses callbacks; disabling the entity stops its scripts and bodies.
+The existing explicit `BindPhysicsBody` API remains available for other body types.
+
+`GetComponent<T>()`, `GetComponentInChildren<T>()`, `GetComponentInParent<T>()` and
+`FindFirstObjectByType<T>()` resolve within the current scene. A callback's `other`
+collider identifies the contacted actor; virtual player colliders expose its
+`PlayerState` through `other.GetComponent<PlayerState>()`. Other actors do not
+resolve to the player just because a player service exists.
+Virtual player colliders also expose `ICharacterMotion` for position and knockback.
+Character callbacks are queued until after native movement; multiple subshapes are
+combined into body-level enter/stay/exit events.
+
+`GameBehaviour.Audio` and `GameBehaviour.Player` resolve the current scene's game
+services. Engine scripts can use `Service<T>()` for registered services. These are
+scoped to the scene rather than static globals, so separate scenes remain isolated.
+
+`InvokeAfter(seconds, callback)` returns a cancellable `ScheduledCall` with a
+`Remaining` value. Calls pause while their owner is disabled, resume when enabled,
+and are cancelled on scene disposal. An owner does not need an `Update` override.
+`Start`/`Stop` currently run on each enable/disable transition, matching the engine's
+existing lifecycle; they serve the role of Unity's enable/disable callbacks.
+
+`Pickup` adds shared pickup cooldown and rendering state on top of `GameBehaviour`.
+`HealthPickup` contains only healing settings, its kind, and its trigger response.
+`VisualPrefab` and `RegenerationSeconds` are normal editable inherited settings.
+The renderer reads the component's live settings and scene identity directly;
+scripts do not assemble a `PickupSpawn` or read raw component XML. `PickupSpawn`
+remains available for legacy proximity pickups.
+The scene handles colliders, delayed regeneration and cleanup.
+
+`DamageBlock` is a parameterless `GameBehaviour` with reflected damage, cooldown
+and knockback settings. Solid contacts use `OnCollisionEnter` and `OnCollisionStay`
+from every face, including the underside. Trigger volumes use trigger enter/stay;
+the imported `CanDamagePlayer` option continues to gate trigger damage. Cooldown
+is owned by the block and uses a delayed call, without a polling `Update` method.
+Collision geometry rebuilt by the runtime inspector is rebound to scene scripts.
+
+Game components that own an appearance can implement `ISceneVisual.CollectVisuals`
+and submit prefab or ribbon descriptions through `SceneVisualFrame`. Health pickups
+own their fabrication progress and pull pose; face key holders own their key materials,
+billboarding and tethers. The renderer consumes these descriptions without looking up
+gameplay types or changing shared model materials. Scene visual providers are cached
+when scripts initialize, filtered by `IsActiveAndEnabled`, and released on scene disposal.
+GPU buffers, textures, visibility culling and drawing remain renderer responsibilities.
+
+Legacy `ISceneBehaviour` components and constructor/member injection remain supported.
+
+`Engine.Renderer` is the renderer authoring component. Its Type dropdown selects
+Mesh, Skinned Mesh, Sprite, Line, Trail or Particle. The inspector shows that mode's
+mesh/sprite references, materials and relevant settings. Skinned Mesh includes bone
+references; Line includes editable points; Trail includes lifetime and width settings.
+Particle rendering settings remain separate from the `Engine.ParticleSystem` simulation.
+Changing Type retains the other modes' settings for switching back.
+
+Scene and prefab loading combines legacy mesh filters/renderers and converts the
+other renderer components automatically. Saving persists the unified components.
+Stable renderer identities, material references, skin bindings and prefab override
+baselines are retained. Portable `render`/`spriteRender` records are generated from
+the component for runtime backends; they are not additional inspector components.
+
+`PlayerLook` is a parameterless `GameBehaviour` with reflected camera-reaction
+settings. Its scene-owned `CameraShake` service combines additive impulses and
+advances once per simulation step. Rendering only samples the interpolated offset;
+aiming and physics keep using the player's original position and direction. Player
+damage, weapon attacks and movement reactions request effects at their owners.
+### Hover documentation and the Script Reference site
+
+Scripting APIs carry `///` XML documentation comments, so Rider and other IDEs show the
+reference on hover and in quick-documentation popups, the same way Unity shows its
+ScriptReference on hover. The comments live in the source files (engine scripting classes
+such as `SceneBehaviour`, `Collider`, `SpriteController`, `AudioEvents`, plus the game's
+`GameBehaviour` and `SceneModule`).
+
+For a browsable website like Unity's ScriptReference, generate one from the same comments:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/Build-ScriptReference.ps1
+```
+
+The script builds the engine and game runtime in the dedicated `ScriptDocs` configuration
+with `GenerateDocumentationFile` enabled, then runs `tools/ScriptReference/ScriptReference.csproj`
+to emit `.build/ScriptReference/index.html` plus one page per public type. Open that file in a
+browser (or the IDE's file preview) to browse the reference. Regenerate after changing
+documentation comments; the output is generated and stays under `.build`.
+
+`.github/workflows/script-reference.yml` runs the same script on each push to `master` that
+touches `Engine/**` or the generator, and deploys the output to GitHub Pages (repository
+Settings > Pages > Source: GitHub Actions). It can also be run manually from the Actions tab.
+
+## Plugins and audio backends
+
+Open **Project > Package Manager** to search the available plugin database, filter
+installed packages, install/remove packages and enable/disable project plugins.
+OpenAL Soft is built in. The bundled catalog also offers the optional FMOD adapter.
+The manager runs downloads in the background and reports errors in its window.
+
+Under **Registries**, add an HTTPS catalog URL or a local `catalog.json`. A registry
+is a JSON document with `version: 1` and a `plugins` array. Each entry contains the
+fields from `Plugins/Audio.Fmod/BrutalForge.Audio.Fmod/plugin.json`, plus `downloadUrl` and a
+SHA-256 `sha256` for the package archive. Relative download URLs resolve against
+the catalog URL. This is a file-based registry format; no hosted public service
+or account is required. The bundled catalog is the initial database, rather than
+a claim to list plugins hosted on other services.
+
+### Writing a plugin
+
+Create one with **New BrutalForge Plugin…** in Rider (see `tools/BrutalForge.Rider`) or
+`dotnet run --project Engine/BrutalForge.Cli -- new-plugin <Name> Plugins`. It creates the folder
+`Plugins/<Area>` (the name without a `BrutalForge.` prefix) holding `<Name>`, with an
+`IEnginePlugin` entry point, an example component and `plugin.json`, and `<Name>.Editor`,
+with an `IEditorPlugin`. Put the plugin's checks in `Plugins/<Area>/Tests`. Package and
+optionally install it into a game while developing:
+
+```powershell
+./tools/Build-PluginPackage.ps1 -Plugin Plugins/<Area>/<Name> [-InstallProject Games/MyGame]
+```
+
+The script builds the editor project (which builds the runtime), packs `plugin.json`, the
+entry and editor assemblies and any `NOTICE*`/`LICENSE*` files into
+`Engine/PackageRegistry/<id>-<version>.bfplugin`, and upserts the plugin's catalog entry.
+Editor builds run `Plugins/tools/Build-PluginPackages.ps1`, which packages every plugin under
+`Plugins/` this way except those with native runtimes that keep a dedicated script.
+
+### Package format
+
+Packages are ZIP archives with the `.bfplugin` extension and a root `plugin.json`.
+They declare a stable id, version, plugin API version (currently 1), optional
+platforms, entry assembly/type and optional separately supplied native runtime.
+The installer validates checksums, identity, compatibility and archive paths,
+rejects symlinks/traversal, limits download/extracted sizes, and updates the lock
+only after extraction succeeds. Local packages can be installed through
+**Install from file...**. Only install packages from sources you trust: enabled
+plugin assemblies run inside the player on its next launch.
+
+`Packages/packages.lock.json` and `ProjectSettings/plugin-registries.json` belong
+in Git. Downloaded files live under `Packages/Installed/<id>/<version>` and are
+ignored. Plugin changes apply on the next Play session. Stop Play before changing
+packages. Remove the installed version before installing another version; this
+first package-manager version does not resolve dependency graphs automatically.
+
+Players load enabled project plugins through `IEnginePlugin.Initialize` and
+`PluginContext`. `PluginContext.RegisterAudioBackend` adds an `IAudioBackendFactory`.
+The shared engine handles audio cues, asset caches, voice limits, pitch variation,
+listener orientation, loops, music, volumes, and switching between backends.
+
+Published players contain only enabled installed plugins under `Plugins`, with
+their lock file and required native runtimes. Missing required runtimes fail the
+publish. Republishing removes stale plugin output, including disabled plugins.
+The default player has OpenAL and no FMOD managed/native dependency.
+
+### Audio settings
+
+In the game, **Options > Audio > Audio Engine** lists ready installed backends and
+switches immediately. Music resumes after a successful switch; persistent loops
+return on the next update. A failed switch keeps the working backend. OpenAL is
+the fallback when a saved optional backend is missing. Existing volume/mute
+preferences remain supported. The backend choice is saved with audio preferences.
+
+In the editor, **Project > Preferences > Audio** selects the engine for the next
+Play session. The default is **OpenAL Soft (built in)**.
+
+### Optional FMOD adapter
+
+Install **FMOD Audio**, then use **Add runtime DLL...** to select `fmod.dll` from
+your compatible Windows x64 FMOD Core SDK. This adapter uses the
+`Ahwoo.BRUTAL.Fmod` 2026.10.3 binding / FMOD 2.03 API. FMOD's SDK/runtime licensing
+terms apply. The downloadable adapter contains managed bindings and its notice;
+it deliberately contains no proprietary `fmod.dll`. That DLL is copied only into
+the installed project plugin, and only packaged if the plugin is enabled.
+The adapter stays disabled until its runtime is added, so installing it alone
+does not stop OpenAL or prevent Play. Adding the runtime enables the adapter.
+
+Source: `Plugins/Audio.Fmod/BrutalForge.Audio.Fmod`. Rebuild the optional registry archive
+with `Plugins/tools/Build-PluginPackages.ps1`. Windows editor builds do this automatically
+when the adapter changes. The archive is generated and ignored by Git; the
+catalog is copied with the editor. Publishing the core runtime/player does not
+reference the adapter project.
+
+### Packaged OpenAL
+
+The current Windows x64 engine packages OpenAL Soft 1.25.2 dynamically as
+`OpenAL32.dll`. Its license, notice and full corresponding source archive are
+included under `ThirdParty/OpenALSoft`. `tools/Fetch-OpenAL.ps1` restores the pinned
+upstream files and verifies their checksums. Other host platforms look for an
+installed OpenAL Soft library; this change does not add native packages for them.
+NVorbis and NLayer provide managed Ogg Vorbis and MP3 decoding; their MIT notices
+are included. WAV decoding supports PCM 8/16/24/32-bit and float 32/64-bit.
+
+Checks: `--audio-test`, `--audio-backend-test`, `--plugin-manager-test` and
+`--ui-prefab-test` in `BrutalForge.Tests`.
+
+## Coding-agent MCP server
+
+`BrutalForge.Mcp` is a local stdio MCP server built with the official C# SDK.
+It uses engine document and catalog APIs. It runs separately from the editor and
+reads saved project files; it cannot inspect unsaved changes or control Play mode.
+
+### Build and connect
+
+From the repository root:
+
+```powershell
+dotnet build Engine/BrutalForge.Mcp/BrutalForge.Mcp.csproj -c AttackValidation
+```
+
+Configure your MCP client with this server entry, replacing the absolute paths:
+
+```json
+{
+  "mcpServers": {
+    "brutalforge": {
+      "command": "dotnet",
+      "args": [
+        "C:/path/to/HelloBrutal/.build/bin/BrutalForge.Mcp/AttackValidation/net10.0/BrutalForge.Mcp.dll",
+        "--project",
+        "C:/path/to/BrutalForge/Games/MyGame/game.project.json"
+      ]
+    }
+  }
+}
+```
+
+The client launches the server and exchanges MCP messages over stdin/stdout.
+Diagnostics go to stderr. No HTTP port, API key, or hosted service is required.
+Client configuration formats differ; the command and arguments above are the
+actual process invocation regardless of client.
+
+### Tools
+
+| Tool | Behavior |
+| --- | --- |
+| `project_info` | Project identity, configured scenes, and capability flags |
+| `list_assets` | Paginated catalog search by name, ID, path, or type |
+| `inspect_scene` | Paginated entity/component summary and file SHA256 |
+| `inspect_entity` | Entity document including saved component values |
+| `component_template` | Built-in engine component list or typed defaults |
+| `rename_entity` | Optional saved-file rename with expected hash and backup |
+
+Document paths may be absolute or relative to the project's asset root. Only JSON
+documents inside that directory are accepted; linked paths are rejected. Tools
+do not run component constructors or gameplay during inspection.
+
+### Saved-file edits
+
+The server defaults to read-only. Add `--allow-writes` to enable `rename_entity`.
+First call `inspect_scene`, then pass its `Sha256` as `expectedSha256`. Stale hashes
+are rejected. Backups preserve the original bytes under the project's
+`.build/McpBackups` directory. The tool returns the backup path and resulting hash.
+
+Close the affected document in the editor before editing through this server.
+These edits are not editor transactions and do not enter editor undo history.
+The hash check detects changes before editing but is not an interprocess file lock.
+
+### Verification and current limits
+
+```powershell
+pwsh -NoProfile -File tools/Test-McpServer.ps1
+pwsh -NoProfile -File tools/Test-McpServer.ps1 -TestWrites -EditorSmoke
+```
+
+This exercises a real server process: protocol negotiation, tool discovery,
+project/catalog/scene reads, invalid path rejection, read-only enforcement, and
+protocol-only stdout. It does not launch a coding-agent application.
+
+`-TestWrites` creates an isolated project under `.build/McpTests`, renames an entity
+through the MCP protocol, reloads it through engine APIs, checks the backup bytes,
+and rejects an edit with the stale hash. Add `-EditorSmoke` to launch the editor
+against that edited fixture. Build `BrutalForge.Editor` in the same configuration
+first. Fixtures are retained for inspection; authored game content is not changed.
+
+Live scene edits through undo, runtime inspection, console streaming, Play control,
+viewport capture, and build/test execution are not exposed yet. Those require an
+editor bridge that dispatches operations on the editor thread; file tools must not
+pretend to operate on that live state.
+
+SDK reference: https://github.com/modelcontextprotocol/csharp-sdk
+
+## Player settings, startup screens, and credits
+
+Open **Project > Player Settings** in the editor workspace. Set the product name,
+company name, initial window size, and startup splash sequence, then click
+**Save Player Settings**. **Preview Sequence** previews the current values.
+Restart Play to use saved changes in the running player.
+
+Set **Feedback Email** in the **Feedback Reports** section to choose the
+recipient for in-game bug reports. It is saved with the other player settings.
+The `--feedback-email` launch option and `BRUTALFORGE_FEEDBACK_EMAIL`
+environment variable override this project value.
+
+The **Cursor Shapes** table configures the Arrow, clickable Hand, Text Input,
+resize/move, Wait, Progress, and Not Allowed cursors independently. Assign an
+image and adjust its scale and hotspot for each shape; a blank image uses the
+operating-system cursor where GLFW provides a matching shape, otherwise its
+default arrow. Imported cursor images are stored under `ProjectSettings/Cursors`.
+While playing, buttons, text fields, and scrollbars
+automatically select the matching cursor shape. Pointer capture hides the cursor
+until gameplay releases it.
+
+BRUTAL always appears first, before the first scene loads. Its supplied artwork
+is scaled without recoloring or animation. The background is configurable; the
+black or white wordmark is selected automatically for contrast. BRUTAL appears
+for at least three visible seconds, and at least as long as any custom splash.
+Minimizing or hiding the player pauses that timer.
+
+Use **Add Custom Splash** to import PNG, JPEG, BMP, or TGA images. Each splash has
+a background and duration; **Up**, **Down**, and **Remove** control the sequence.
+Imported images are copied into `ProjectSettings/SplashImages`, so projects and
+published players do not depend on the original image's location. Custom images
+preserve their aspect ratio and occupy no more display area than BRUTAL.
+
+Settings are stored as editable JSON in the game project's `ProjectSettings/Player.json`:
+
+```json
+{
+  "format": "brutalforge.asset",
+  "version": 1,
+  "kind": "player-settings",
+  "attributes": {
+    "version": "1",
+    "productName": "My Game",
+    "companyName": "My Studio",
+    "feedbackEmail": "support@example.com"
+  },
+  "entities": {},
+  "components": {},
+  "data": {
+    "window": {
+      "tag": "window",
+      "order": 0,
+      "attributes": { "width": "1280", "height": "720" },
+      "value": "",
+      "children": {}
+    },
+    "startup": {
+      "tag": "startup",
+      "order": 1,
+      "attributes": { "brutalBackground": "0.04 0.04 0.04", "brutalSeconds": "3" },
+      "children": {
+        "splash:My Studio": {
+          "tag": "splash",
+          "order": 0,
+          "attributes": {
+            "name": "My Studio",
+            "image": "ProjectSettings/SplashImages/studio.png",
+            "background": "0 0 0",
+            "seconds": "3"
+          },
+          "value": "",
+          "children": {}
+        }
+      }
+    }
+  }
+}
+```
+
+The EmptyGame template includes these settings and copies settings/images when
+building or publishing a player. Existing projects without this file use defaults.
+Cursor overrides are stored as `shape` children of the `cursor` record. The
+legacy image/scale/hotspot attributes on that record remain the Arrow override,
+so existing projects keep their configured cursor.
+
+The editor uses its own compact BrutalForge loading window with project/scene
+progress and a small BRUTAL logo. It has no timed player splash sequence; saved
+startup splash settings apply to players launched with Play or standalone.
+
+### Editor preferences
+
+Open **Edit > Preferences** for theme, UI scale, editor font, scene navigation
+speed, grid visibility, reopening the last scene, and console options. Font
+changes apply after reopening the editor. Appearance and scene preferences live
+under `%LOCALAPPDATA%/BrutalForge/Editor/user-preferences.json`; console and layout
+options use the existing project editor preferences.
+
+### Adding components
+
+All scenes use ordinary nested objects. A Canvas is a component in that hierarchy,
+not a special scene type. The main menu has been migrated to this model, retaining
+its IDs, text, fonts, anchors, and rendering. Legacy flat UI files are imported
+automatically; saving writes the shared scene format. The CLI also supports
+`upgrade-scene path/to/scene.json` for explicit conversion.
+
+The hierarchy's **+** menu and an object's **Create Child** menu offer Empty,
+Cube, Camera, Canvas, and Text. Empty objects use Transform; children created
+under a Canvas default to Rect Transform. Explicit Cube/Camera creation uses
+Transform even under a Canvas. Right-click the transform header to convert
+between Transform and Rect Transform, or choose that type in Add Component.
+The Inspector's Parent field can move an object anywhere in the hierarchy;
+existing objects keep the chosen transform type. Components can be removed
+from their header context menu.
+
+Use **Add Component** at the Inspector's bottom in Edit mode. Its searchable
+catalog includes built-ins, all project scenes/prefabs, explicit script templates,
+and the component types registered by the game's module. The menu uses the same
+catalog as other scenes. Indexing runs
+in the background; **Refresh** rebuilds it after adding scripts/assets. Existing
+components are disabled in the picker. Creation, conversion, reparenting, and
+component changes support Undo/Redo and scene saving. Play mode supports value
+inspection; stop Play to change a saved object's component list.
+
+The optional `runtime` entry in `game.project.json`
+identifies the compiled `IGameModule` used for code-only component discovery.
+The template supplies it. Build the game assembly after adding new registrations,
+then refresh the component catalog. Discovery reads registration identifiers
+without constructing behaviours or starting a game.
+
+The type identifier must match a component supported by the game's runtime;
+adding a custom identifier stores scene data and does not generate script code.
+Scene presets copy values with references cleared, so assign the new component's
+object and asset references afterward. Color fields use an ImGui color picker,
+including alpha for RGBA fields, in both Edit and Play inspection.
+
+### Content inspection and ping
+
+Click an asset or folder in **Content** to show it in the Inspector. JSON assets,
+including materials and prefabs, expose editable values and references; material
+colors use the color picker. Images display a preview and their dimensions.
+Assets retain their other serialized data when saved. **Save Asset**, Ctrl+S, Undo, and
+Redo target the selected asset. Completed edits also save after editing or when
+switching selection; they do not mark the open scene dirty.
+
+**Ping** reveals the referenced asset, opens its folder, and scrolls to its
+highlighted row in Content. It preserves the current Inspector target. Click
+that row separately to inspect it. Double-clicking a scene still opens the scene
+for editing. Asset references inside prefab inspectors resolve against that
+prefab as well as the project catalog.
+
+### Credits and distribution
+
+Open **Help > Credits and Licenses** in the editor for the library list and full
+notices, including BRUTAL, OpenAL Soft, NVorbis, NLayer, AssimpNetter/Assimp, ImGui, and ImGuizmo. The game
+main menu also has **Credits**, and standalone players expose credits with F12.
+Player credits show libraries used by that player; import tools and editor-only
+libraries remain in editor credits.
+
+The runtime embeds and copies the supplied BRUTAL branding and license files.
+Published output includes `NOTICE.txt` alongside the executable and the full
+`ThirdParty` license/notice directory. Keep these files with distributed builds.
+The original BRUTAL license and notice are retained verbatim under
+`Engine/BrutalForge.Runtime/ThirdParty/BRUTAL`.
+
+## Discord Rich Presence
+
+The editor and games have separate Discord applications and settings. Presence
+uses the locally running Discord desktop client through IPC. It does not need
+a bot, client secret, Discord login, or a native SDK DLL.
+
+### Editor
+
+BrutalForge bundles its editor Application ID, `1447035494872387758`.
+Enable or disable **Show editor activity in Discord** under
+**Project > Preferences > Discord Rich Presence**. Presence is enabled by default;
+existing preferences that explicitly disabled it stay disabled. No per-user
+Discord application setup is needed. The Application ID field allows a custom
+override when developing an editor fork.
+
+The editor displays the project name, scene name, Editing/Playing/Paused state,
+and elapsed session time. Disable the checkbox to stop sharing these names.
+Preferences apply without restarting. The main editor owns the presence;
+separate prefab windows and embedded Play sessions do not replace it.
+
+### Games
+
+Games start with Discord presence **disabled**. In **Project > Player Settings >
+Discord Rich Presence**, enable the game setting, enter the game's own
+Application ID, and optionally set activity details and a large image key and
+hover text. Save Player Settings. Image keys must match artwork uploaded to
+that application's Rich Presence assets.
+
+These values are stored with the project's existing `ProjectSettings/Player.json`
+and included in player builds. The standard `ScenePlayer` and game players
+start/stop presence automatically. Embedded editor Play suppresses game
+presence so the editor keeps control. Standalone games use the game's identity.
+
+Game code can update the state while keeping the configured details, artwork,
+and elapsed timer:
+
+```csharp
+using BrutalForge.Runtime.Platform;
+
+DiscordServices.SetState("Exploring the foundry");
+DiscordServices.SetState("Paused");
+```
+
+For a fully customized activity, or to clear it during a session:
+
+```csharp
+DiscordServices.Current?.SetActivity(new DiscordActivity(
+    Details: "Survival",
+    State: "Wave 12",
+    LargeImage: "foundry",
+    LargeImageText: "The Foundry",
+    StartedAt: DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+
+DiscordServices.Current?.Clear();
+```
+
+Custom player entrypoints can use the same lifecycle:
+
+```csharp
+using var discord = DiscordServices.StartSession(startup.Settings, connection.Attached);
+```
+
+`DiscordServices.Current` is null when disabled or suppressed. Missing Discord
+does not block the editor or game: the background client retries automatically,
+retains the latest activity, answers IPC pings, and restores presence after a
+reconnect. Identical updates are suppressed; changed activities are coalesced
+and sent at most once every 15 seconds. Disposing a connected client sends a
+bounded best-effort clear before closing its connection.
+
+Protocol references: Discord's [RPC over IPC documentation](https://discord.com/developers/docs/topics/rpc)
+and [Rich Presence IPC guide](https://github.com/discord/discord-rpc/blob/master/documentation/hard-mode.md).
+
+Run `dotnet run --project Games/Tests/BrutalForge.Tests -- --discord-presence-test`
+for the local IPC protocol and project-settings checks. A live Discord presence
+still requires an actual registered Application ID and the desktop client.
+
+## Animation and Animator previews
+
+Select an object with an `Engine.Animator` component, or one of its children, in the scene or prefab Hierarchy. The component Inspector offers **Open Animator** and **Edit Animation**. The Animation and Animation Controller windows also follow the selected Animator root by default. Disable **Follow Selection** to keep working on a particular object. **Use Selected** / **Use Selected Object** binds the current selection again.
+
+The Animation clip picker shows the selected object's controller clips and overrides. Enable **All Clips** to choose another clip. Use Preview, Play, Pause, frame stepping, or the ruler to sample the pose. Edit keys in the dopesheet or curves view; use **Record** to capture transform edits from the Inspector or scene gizmo, including child transforms. **Save** saves the clip. Recording keys does not save the sampled pose into the scene or prefab.
+
+In Animation Controller, choose **Preview Controller** to start from the default state. Change the temporary float, integer, boolean, and trigger parameters to exercise transitions. **Test State** and the live graph nodes jump directly to a state. The graph highlights the active state and its progress; a transition shows its source, destination, and blend progress. Use Pause, Step, Resume, Stop, and playback speed to inspect timing. **Edit Active Clip** opens the actual clip after override resolution.
+
+**Restart Preview** applies unsaved controller, state, transition, and clip documents. Preview parameters are independent of authored defaults and are reset on restart. Graph and clip changes still need **Save** to persist.
+
+Both previews sample a copy of the hierarchy. The viewport, transform Inspector, and scene gizmo display that copy; stopping preview or closing its window restores the authored pose. Starting a controller preview ends clip preview and recording. Sampling a clip ends controller preview. Editor previews are disabled during game playback and do not dispatch animation events or run gameplay components.
+
+Current preview scope is position, quaternion/Euler rotation, and scale curves, including skinned mesh deformation, and the runtime controller evaluator's supported states, transitions, conditions, and overrides. Euler-animated bones retain Euler keys when recording rotation edits. Stopping preview restores the authored skin as well as its transforms. Imported controllers require one base layer. Blend trees, additional layers, material/object-reference tracks, and gameplay effects are not simulated by this preview.
+
+The interaction reference is Unity's [Animator window](https://docs.unity.com/en-us/engine/6000.6/manual/animation-section/animation-mecanim/animation-animator-controller/animator-window) and [Animation window](https://docs.unity.com/en-us/engine/7000.0/manual/animation-section/animation-mecanim/animation-clips/animation-editor-guide).
+
+Validation uses `--animation-preview-test`, `--animation-skin-preview-test`, `--animation-timeline-test`, `--prefab-skin-editing-test`, `--animator-controller-test`, `--animator-controller-ui-test`, and `--weapon-controllers-test` in the executable regression runner. Preview and UI checks require graphics support. The skin preview check compares actual revolver bone transforms and skinned vertices with runtime playback in scene and prefab hierarchies.
+
+## Shared authoring host
+
+`BrutalForge.Authoring` compiles the original editor implementation from `../BrutalForge.Editor/*.cs`. `BrutalForge.Editor` is a launcher referencing this library. There is one implementation of the hierarchy, inspectors, content browser, asset imports, document history, scene controls, ImGuizmo, animation tools, prefab editing and navigation baking.
+
+`BrutalForge.Importing` similarly compiles the reusable importer code; `tools/BrutalForge.Import` remains its command-line launcher. A player can reference authoring and importing libraries without referencing either executable.
+
+### Embedding
+
+The runtime's `EmbeddedAuthoring` factory and `IEmbeddedAuthoring` contract have no editor dependency. A player launcher opts in by registering its authoring bridge. Open an `EditorApp(projectPath, scenePath, EditorHostOptions)` and call `Draw(existingWindow, deltaTime)` between the host's `UiContext.Begin()` and `Render()` calls. The editor reuses that window, graphics context, input backend and ImGui context. It does not start another application or a gameplay scene runtime.
+
+`Draw` returns `Play`, `Close`, `CancelClose` or `None`. The host controls gameplay transitions; `PlayPath` identifies the snapshot created by its `PreparePlay` callback. `RequestClose()` offers Save and exit / Discard / Cancel for dirty documents. The host must clear pending exit actions on `CancelClose`. Dispose the session while its graphics context is still available.
+
+`EditorHostOptions` defines the product profile:
+
+- `WritableRoot` permits content edits only inside the creation's content folder. Built-in assets remain readable and can be copied into local content.
+- `HierarchyRoot` exposes descendants of the named level root. Prefab mode exposes that prefab's hierarchy.
+- `PreviewFactory` supplies the game's existing scene viewport. `Module` supplies the trusted game component registry, including generated authoring schemas.
+- `PreparePlay`, `ValidatePlay` and `ValidateAddition` implement game validation and snapshot preparation.
+- `PlacePrefab`, `Inspector`, `Gizmos`, `Settings`, `CreateObjects` and `ContentPath` add game-specific authoring behavior through the shared editor.
+
+`EditorAuthoringContext.Change` and `RecordChange` use the original document history. Specialized inspectors must record actual edits rather than opening a history transaction every frame. `PreviewTransform` updates the existing viewport during gestures. Neither transform gestures nor selection write the scene to disk. Imported assets and derived bake outputs still write their own files explicitly.
+
+### Assets and packaging
+
+A workspace catalog composes over a trusted game catalog using `GameAssetCatalog.ForProject`. Inherited paths appear under read-only `BuiltIn/`; local asset IDs cannot replace built-in IDs. `AssetMounts.Mount(catalog)` mounts both catalogs for previews and gameplay. Playtest snapshots load with the same catalog composition.
+
+Embedded profiles inject the viewport and component factories directly. They do not require `Assembly.Location`, loading arbitrary DLLs, a C# compiler or a source project. The shared tools can run in a single-file player. Shipped scripts are available as authored components; community packages contain data, not new executable scripts.
+
+A game's `<Game>.Authoring` project is its bridge and can reuse the game's own `Editor` viewport and preview renderer. Each game provides its own profile and viewport without copying the editor implementation. Standalone editor launchers retain project/plugin management and code workflows; embedded profiles hide those operations.
+
+Regression checks: `--embedded-creator-test`, `--creator-preview-bake-test`, `--workshop-browser-test`, `--workshop-content-test`, `--thumbnail-gpu-test`, and `--component-discovery-test`. The embedded check also runs from a published single-file test executable.
+
+### Scene templates
+
+The shared editor supports scene templates for every game. Right-click a Content Browser folder or its empty space and choose **New Scene**. **Blank Scene** appears first, followed by the available templates. The new scene is saved in that folder, registered in the project/catalog, and selected in the browser without replacing the open scene. Repeated creation uses unique names. **File > Scene Templates** saves the current scene under a template name and chooses the default used by **File > New Scene**; the embedded toolbar exposes the same template-management menu.
+
+Templates are editable scene/level documents in `Assets/SceneTemplates/*.template.json` (relative to the project's configured asset root). `SceneTemplates/default.txt` stores the default filename. Embedded projects list both their local templates and inherited game templates. An explicit local default setting takes precedence over inherited defaults. New scenes clone all object/component IDs and remap internal references; asset references remain shared. Each new level bakes its own navigation data. Saving a new scene never changes its template.
+
+In an embedded workshop draft, creating from a template replaces the in-memory scene after the existing unsaved-change prompt. Save keeps the draft's existing level path. Standalone creation writes and registers a separate scene in the project. Template checks: `--scene-template-test` and `--scene-template-editor-test`.
+
+## BrutalForge for Rider
+
+Adds **New BrutalForge Game…** directly to the solution explorer context menu and
+its **Add** submenu. Open `BrutalForge.slnx` (`tools/Update-Workspace.ps1`), right-click,
+choose the action, and enter a game name. The action generates
+`Games/<Name>` using `BrutalForge.Cli` and the shared `Templates/EmptyGame` template.
+It then adds the Game, Editor and Player projects under `/Games/<Name>/` in the
+open solution. Rider reloads the saved solution change.
+
+**New BrutalForge Plugin…** sits next to it. Enter a plugin name such as
+`BrutalForge.Water`; the action runs `BrutalForge.Cli new-plugin` with the shared
+`Templates/Plugin` template, creating `Plugins/<Area>/<Name>` (runtime) and
+`Plugins/<Area>/<Name>.Editor`, where `<Area>` is the name without a `BrutalForge.` prefix.
+Both projects are added to the `/Plugins/<Area>/` solution folder of the open solution.
+Package it with `tools/Build-PluginPackage.ps1 -Plugin Plugins/<Area>/<Name>`.
+
+These actions replace the standard **Add → New Project** workflow for games and plugins.
+Rider's standard template action still ignores generated solution folder layouts
+when adding multiple projects to an existing solution.
+
+Build and install against Rider 2026.3 or later on Windows:
+
+`Setup.bat` does this for you. To rebuild and reinstall it by hand:
+
+```powershell
+./tools/Build-RiderPlugin.ps1 -Install
+# Optional: -RiderHome C:/path/to/Rider
+```
+
+Close Rider before installing (it locks the installed jar), then start it again. The installer uses the installed Rider's SDK
+and bundled Java compiler, runs the solution layout checks, writes
+`.build/BrutalForge.Rider.zip`, and installs the plugin into that Rider version's
+user plugins directory. No engine workspace path is baked into the plugin.
+The zip can also be installed through Rider's **Plugins → Install Plugin from Disk**.
+
+Creation runs in the background. Solution edits use the latest IDE document so
+edits made while generation runs are preserved. An existing destination or
+solution folder is rejected. If adding projects fails after generation, the
+generated game is retained and the error includes its location. Only the open
+solution is changed; other solution files in the workspace remain independent.
+
+## Free bug-report email endpoint
+
+This Google Apps Script web app sends bug reports through the Google account that deploys it. It has no Resend API key or other secret in the game. The endpoint sends only to the `FEEDBACK_EMAIL` script property, checks that the game's configured recipient matches, and caps delivery at 100 reports per rolling 24 hours to match the consumer MailApp quota. Each reported player ID can submit up to five reports per rolling 24 hours; its count is retained until 30 days after its last report. Other email sent from the same Google account also uses that quota.
+
+### Setup
+
+1. Revoke any Resend API key that was pasted into chat. This endpoint does not use Resend.
+2. Create a Google Apps Script project at [script.google.com](https://script.google.com/).
+3. Replace the starter code with `Code.gs` from this folder.
+4. In **Project Settings > Script Properties**, add `FEEDBACK_EMAIL` with the exact address set in the game's **Project > Player Settings > Feedback Email**.
+5. Deploy as a **Web app**, choose **Execute as me**, and allow access to **Anyone**. Google will prompt you to authorize email sending from your account.
+6. Copy the deployed `/exec` URL into **Project > Player Settings > Feedback Endpoint**, then save the project.
+
+The bug-report page accepts an optional contact email. When provided, the report email includes it and sets it as the reply-to address. Without an email, the report omits both. Reports still include the player ID. Steam players use their Steam ID; non-Steam players get a stable anonymous ID stored in local application data. Players can drag up to two `.txt`, `.log`, `.png`, `.jpg`, or `.jpeg` files onto the game window, with a limit of 12.5 MB per file and 25 MB combined. This matches Apps Script's documented 25 MB total attachment limit per message. If the game has no endpoint configured, it opens a draft instead; selected files must then be attached manually.
+
+The endpoint is public and cannot verify that a submitted Steam ID belongs to the sender. Per-player rate limits and `BLOCKED_REPORTER_IDS` are therefore best-effort controls, not account security; a modified client can spoof IDs. To block IDs manually, add their exact `steam:<id>` or `install:<guid>` values to the optional `BLOCKED_REPORTER_IDS` script property, separated by commas or spaces. Do not add a client-side secret. If the Feedback Email changes, update the `FEEDBACK_EMAIL` script property too.
+
+The game sends a report only when the player presses Submit. The global 100-report rolling cap remains in place regardless of player ID, and the per-player state is pruned after 30 days.
+
+## Contributing
+
+### Code format
+
+The repository `.editorconfig` defines C# formatting. Use four spaces, opening braces
+on separate lines, and separate lines for separate statements. Preserve comments
+when formatting. Run `dotnet format whitespace BrutalForge.Engine.slnx --no-restore` from
+the repository root; add `--verify-no-changes` for a read-only formatting check.
+
+### Documentation requirements
+
+Document public types and members with XML comments describing their behavior.
+Describe parameter units, coordinate spaces, return semantics, exceptional conditions,
+thread restrictions, and disposal ownership where relevant. Use remarks for lifecycle
+ordering and side effects. Avoid summaries that merely repeat the member name.
+
+Document internal algorithms when their invariants, ordering, or failure handling
+cannot be understood from names alone. Explain why a constraint exists; keep ordinary
+control flow readable without narration. Update the linked subsystem guide when a
+change alters architecture, ownership, persistence, or host integration.
+
+The generated scripting reference is built by `tools/Build-ScriptReference.ps1`.
+Generated reference pages complement these architecture guides; they do not replace
+behavioral explanations or examples.

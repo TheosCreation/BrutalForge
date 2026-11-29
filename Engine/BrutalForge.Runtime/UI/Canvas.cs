@@ -15,14 +15,14 @@ using static Brutal.OpenGlApi.OpenGl;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>Determines whether a canvas keeps its reference dimensions or expands to the viewport.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.UI.CanvasScreenFit.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.UI.CanvasScreenFit.html">Open in Script Reference</seealso>.</remarks>
 public enum CanvasScreenFit
 {
     Fit, Expand
 }
 
 /// <summary>The authored scene canvas, its drawing backend, and generic UI component tree renderer.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.UI.Canvas.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.UI.Canvas.html">Open in Script Reference</seealso>.</remarks>
 public sealed class Canvas : UiComponent, IDisposable
 {
     [JsonSerialization]

@@ -30,7 +30,7 @@ public enum SpriteDrawMode
 }
 
 /// <summary>Editable renderer settings. Portable render records are derived from these values.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.RendererComponent.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.RendererComponent.html">Open in Script Reference</seealso>.</remarks>
 public sealed partial class RendererComponent : ComponentDocument
 {
     [JsonSerialization(Name = "RendererType")]

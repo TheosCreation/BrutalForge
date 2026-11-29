@@ -34,9 +34,11 @@ public final class NewGameAction extends DumbAwareAction {
         return null;
     }
 
-    private static Path solution(Project project, Path workspace) {
+    static Path solution(Project project, Path workspace) {
         String mapped = SolutionManager.INSTANCE.getSolutionPathByProjectDir(Path.of(project.getBasePath()));
         if (mapped != null) {
+            if (SolutionLayout.isEngineOnly(Path.of(mapped)))
+                throw new IllegalArgumentException("BrutalForge.Engine.slnx is the engine-only solution kept in Git.\nOpen BrutalForge.slnx (run tools/Update-Workspace.ps1 if it is missing) to add games and plugins.");
             if (mapped.endsWith(".slnx") && Files.isRegularFile(Path.of(mapped))) return Path.of(mapped);
             throw new IllegalArgumentException("Open the workspace's .slnx solution before creating a game.");
         }

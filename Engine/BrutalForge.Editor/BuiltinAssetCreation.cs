@@ -90,6 +90,9 @@ public sealed partial class EditorApp
         if (!string.IsNullOrEmpty(textureId) && xml.Children("property").FirstOrDefault(p => (string?)p.Property("name") == "_MainTex") is { } texture)
             texture.SetProperty("ref", textureId);
         SaveNewContentAsset(root, path, xml, id, fileName, "Engine.Material");
+        // Brushes reference the material straight away: the scene and the in-game editor's game catalog must resolve it.
+        document.Scene.Materials = new PrimitiveMaterialLibrary(GameAssetCatalog.ForProject(project));
+        embeddedAssets?.ReloadImports();
         return id;
     }
 

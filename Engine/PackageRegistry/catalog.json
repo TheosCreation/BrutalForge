@@ -31,7 +31,7 @@
                                           "win-x64"
                                       ],
                         "downloadUrl":  "brutalforge.audio.fmod-1.1.0.bfplugin",
-                        "sha256":  "6e90ce2b1facc122b66b844ec9f715b0d0620191d740459c3802d085c6b1683e"
+                        "sha256":  "801f250c9fab017655c576baba8fc4a82dc5b12715a705f60014dc69e3de4268"
                     },
                     {
                         "id":  "brutalforge.physics.box3d",
@@ -56,7 +56,7 @@
                                              "linux-x64":  "libbox3d.so"
                                          },
                         "downloadUrl":  "brutalforge.physics.box3d-1.0.0.bfplugin",
-                        "sha256":  "3991e2d0dba9b5e763e894cdd690eeb730771dfa90650f51903f269cef4acba6"
+                        "sha256":  "12abd3f2a228de466cfeb693f8b05c31423f15ea4d7c05d7624049acc0c2f6ea"
                     },
                     {
                         "id":  "brutalforge.steamworks",
@@ -81,7 +81,7 @@
                                              "linux-x64":  "libsteam_api.so"
                                          },
                         "downloadUrl":  "brutalforge.steamworks-1.3.0.bfplugin",
-                        "sha256":  "ce53f755236c753705e1d928e067b90e6874888931fc2ee963f26a3bb6c92223"
+                        "sha256":  "986e97bef338bee594ef167865c1e7dc0e5aa289e255ceae5b7e2a4094c68f08"
                     },
                     {
                         "id":  "brutalforge.audio.steamaudio",
@@ -100,7 +100,7 @@
                                           "win-x64"
                                       ],
                         "downloadUrl":  "brutalforge.audio.steamaudio-1.1.0.bfplugin",
-                        "sha256":  "24ba9311739b8f2508f2ded66b9cf9702fb651ef8f5f8024f0034c8a5306d5dd"
+                        "sha256":  "c98fe7da29d05d51d08b6c01e19801357caf751eb6e66f472138c955be8d421f"
                     },
                     {
                         "id":  "brutalforge.networking.raknet",
@@ -116,7 +116,7 @@
                                           "win-x64"
                                       ],
                         "downloadUrl":  "brutalforge.networking.raknet-1.0.0.bfplugin",
-                        "sha256":  "43ced16bf621e8c56ed9b92aedaa6053e227fdb07dbc489cb436944f572f21f0"
+                        "sha256":  "a1477f513115ac4abf3b4fa82271d95ff0db72aafdfc5854028b471330f745e7"
                     },
 {
     "id":  "brutalforge.networking.relay",
@@ -132,7 +132,7 @@
                       "win-x64"
                   ],
     "downloadUrl":  "brutalforge.networking.relay-1.0.0.bfplugin",
-    "sha256":  "a4b8d86f3ab7ce83027f0ccbcfd7ef3385d40edeae6171a4d8b71b8169f36b2d"
+    "sha256":  "cb0ffcd39fe1f39a79624439845fafad3455ff4df9c7238946d77f684abc59dc"
 },
 {
     "id":  "brutalforge.voice.opus",
@@ -148,7 +148,7 @@
                       "win-x64"
                   ],
     "downloadUrl":  "brutalforge.voice.opus-1.0.0.bfplugin",
-    "sha256":  "31b25849ae01f2dbb0aae6db5dad293f89702424038292d21532d477a165ecef"
+    "sha256":  "eef0cca3e136e53abb47ed7aff3780d21bdd18e97ee63d3e733e7821fc862c37"
 }
 ,
 {
@@ -168,7 +168,7 @@
                       "linux-x64"
                   ],
     "downloadUrl":  "brutalforge.csg-1.0.0.bfplugin",
-    "sha256":  "37c0ce19a99e8fc238aa1e4fe8a1d4e25a87dac3efdebd4e11268811974544af"
+    "sha256":  "351138ef64b7a880f1acd2853f0b6ccc888758512981769904eedd5ab3b6e00d"
 }
 ,
 {
@@ -188,7 +188,7 @@
                       "linux-x64"
                   ],
     "downloadUrl":  "brutalforge.terrain-1.0.0.bfplugin",
-    "sha256":  "7a0b6b74a10e1d37db926b8bb37b4a6b4805bc5194e1479e04e86723a6eaec07"
+    "sha256":  "2d344b8c5b60cbfac6faaec88f0f272441a69c43c0c651b75c349ab897c044c7"
 }
 ]
 }

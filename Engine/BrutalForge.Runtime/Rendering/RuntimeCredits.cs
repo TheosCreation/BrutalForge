@@ -4,7 +4,7 @@ using Brutal.Numerics;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Runtime Credits.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.RuntimeCredits.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.RuntimeCredits.html">Open in Script Reference</seealso>.</remarks>
 public static class RuntimeCredits
 {
     private static bool open;

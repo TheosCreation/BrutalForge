@@ -7,7 +7,7 @@ namespace BrutalForge.Runtime.Player;
 // Compact hierarchy plus full component data for one selected object. Geometry and
 // unrelated component fields stay in the player rather than being copied every tick.
 /// <summary>Scene Inspection Snapshot.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Player.SceneInspectionSnapshot.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Player.SceneInspectionSnapshot.html">Open in Script Reference</seealso>.</remarks>
 public sealed record SceneInspectionSnapshot(AssetNode Hierarchy, AssetNode? Selection)
 {
     public string? EditError

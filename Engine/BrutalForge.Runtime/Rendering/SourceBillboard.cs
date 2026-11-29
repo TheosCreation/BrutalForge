@@ -6,7 +6,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Source Billboard.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.SourceBillboard.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.SourceBillboard.html">Open in Script Reference</seealso>.</remarks>
 public sealed record SourceBillboard(float4x4 Frame, GameComponentData Data)
 {
     public static SourceBillboard? From(AssetNode entity)

@@ -4,10 +4,10 @@ using BrutalForge.Runtime.Documents;
 namespace BrutalForge.Runtime.Projects;
 
 /// <summary>Project Scene.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Projects.ProjectScene.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Projects.ProjectScene.html">Open in Script Reference</seealso>.</remarks>
 public sealed record ProjectScene(string Id, string Name, string Path, string Format, bool Enabled);
 /// <summary>Game Project.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Projects.GameProject.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Projects.GameProject.html">Open in Script Reference</seealso>.</remarks>
 public sealed class GameProject
 {
     public string FilePath

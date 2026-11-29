@@ -4,13 +4,13 @@ using Brutal.ShaderCApi;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Shader Stage.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.ShaderStage.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.ShaderStage.html">Open in Script Reference</seealso>.</remarks>
 public enum ShaderStage
 {
     Vertex, Fragment, Compute, Geometry, TessellationControl, TessellationEvaluation
 }
 /// <summary>Shader Target.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.ShaderTarget.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.ShaderTarget.html">Open in Script Reference</seealso>.</remarks>
 public enum ShaderTarget
 {
     Vulkan, OpenGl

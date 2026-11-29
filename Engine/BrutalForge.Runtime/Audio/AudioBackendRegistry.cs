@@ -1,7 +1,7 @@
 namespace BrutalForge.Runtime.Audio;
 
 /// <summary>Audio Backend Registry.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Audio.AudioBackendRegistry.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Audio.AudioBackendRegistry.html">Open in Script Reference</seealso>.</remarks>
 public static class AudioBackendRegistry
 {
     private static readonly Dictionary<string, IAudioBackendFactory> factories = new(StringComparer.OrdinalIgnoreCase) { ["openal"] = new OpenAlBackendFactory() };

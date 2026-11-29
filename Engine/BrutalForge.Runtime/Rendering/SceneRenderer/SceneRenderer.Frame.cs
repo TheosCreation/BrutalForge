@@ -119,7 +119,7 @@ public sealed partial class SceneRenderer
             if (!game && prefabPlacementPreview is { } placement)
                 DrawPrefabPlacementPreview(placement.PrefabId, placement.Position);
             if (!game)
-                DrawFaceGrid(camera, projection);
+                DrawFaceGrid(camera, projection, target, size);
             DrawGameViewShadow(world, alpha);
             if (selectedEntity != null)
             {

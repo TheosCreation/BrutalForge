@@ -5,7 +5,7 @@ using BrutalForge.Runtime.Logging;
 namespace BrutalForge.Runtime.Plugins;
 
 /// <summary>Plugin Runtime.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Plugins.PluginRuntime.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Plugins.PluginRuntime.html">Open in Script Reference</seealso>.</remarks>
 public static class PluginRuntime
 {
     private static readonly HashSet<string> loaded = new(StringComparer.OrdinalIgnoreCase);

@@ -10,7 +10,7 @@ using global::System.Collections.Generic;
 using global::Google.FlatBuffers;
 
 /// <summary>Attribute.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.Binary.Attribute.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.Binary.Attribute.html">Open in Script Reference</seealso>.</remarks>
 public struct Attribute : IFlatbufferObject
 {
   private Table __p;
@@ -68,7 +68,7 @@ static public class AttributeVerify
   }
 }
 /// <summary>Element.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.Binary.Element.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.Binary.Element.html">Open in Script Reference</seealso>.</remarks>
 public struct Element : IFlatbufferObject
 {
   private Table __p;
@@ -141,7 +141,7 @@ static public class ElementVerify
   }
 }
 /// <summary>Asset.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.Binary.Asset.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.Binary.Asset.html">Open in Script Reference</seealso>.</remarks>
 public struct Asset : IFlatbufferObject
 {
   private Table __p;

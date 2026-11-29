@@ -9,7 +9,7 @@ using Bin = BrutalForge.Runtime.Documents.Binary;
 namespace BrutalForge.Runtime.Documents;
 
 /// <summary>Asset Document.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.AssetDocument.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.AssetDocument.html">Open in Script Reference</seealso>.</remarks>
 public static class AssetDocument
 {
     // Keep private snapshots for source and compiled reads. Content hashes also detect

@@ -16,7 +16,7 @@ using static Brutal.OpenGlApi.OpenGl;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Scene Player.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Player.ScenePlayer.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Player.ScenePlayer.html">Open in Script Reference</seealso>.</remarks>
 public static class ScenePlayer
 {
     public static void Run(string[] args, IGameModule game, string projectFile)

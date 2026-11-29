@@ -6,7 +6,7 @@ namespace BrutalForge.Runtime.DependencyInjection;
 
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Method, Inherited = false)]
 /// <summary>Inject Attribute.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.DependencyInjection.InjectAttribute.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.DependencyInjection.InjectAttribute.html">Open in Script Reference</seealso>.</remarks>
 public sealed class InjectAttribute : Attribute
 {
     public string? Key
@@ -20,7 +20,7 @@ public sealed class InjectAttribute : Attribute
 }
 
 /// <summary>I Injection Aware.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.DependencyInjection.IInjectionAware.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.DependencyInjection.IInjectionAware.html">Open in Script Reference</seealso>.</remarks>
 public interface IInjectionAware
 {
     void OnInjected();

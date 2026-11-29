@@ -7,7 +7,7 @@ namespace BrutalForge.Runtime.Assets;
 
 // Scene components use the component registry; CodeAssets resolve only to loaded CodeAsset implementations.
 /// <summary>Game Asset Catalog.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.GameAssetCatalog.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.GameAssetCatalog.html">Open in Script Reference</seealso>.</remarks>
 public sealed partial class GameAssetCatalog
 {
     public string Root
@@ -456,7 +456,7 @@ public sealed partial class GameAssetCatalog
     }
 }
 /// <summary>Game Asset.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.GameAsset.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.GameAsset.html">Open in Script Reference</seealso>.</remarks>
 public sealed record GameAsset(string Id, string Name, string Type, string Path, string Source)
 {
     public IReadOnlyList<string> Tags { get; init; } = [];
@@ -469,7 +469,7 @@ public sealed record GameAsset(string Id, string Name, string Type, string Path,
 }
 
 /// <summary>Game Material.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.GameMaterial.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.GameMaterial.html">Open in Script Reference</seealso>.</remarks>
 public sealed record GameMaterial
 {
     public string? Diffuse

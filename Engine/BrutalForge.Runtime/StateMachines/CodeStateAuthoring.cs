@@ -7,7 +7,7 @@ using BrutalForge.Runtime.Documents;
 namespace BrutalForge.Runtime.StateMachines;
 
 /// <summary>A controller owns ordinary C# state instances. No state asset is required.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.ICodeStateController.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.ICodeStateController.html">Open in Script Reference</seealso>.</remarks>
 public interface ICodeStateController
 {
     Type StateBaseType
@@ -44,11 +44,11 @@ public interface ICodeStateController
 }
 
 /// <summary>Code Transition Info.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.CodeTransitionInfo.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.CodeTransitionInfo.html">Open in Script Reference</seealso>.</remarks>
 public sealed record CodeTransitionInfo(string From, string To, string Trigger, string Condition);
 
 /// <summary>Code State Authoring.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.CodeStateAuthoring.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.CodeStateAuthoring.html">Open in Script Reference</seealso>.</remarks>
 public static class CodeStateAuthoring
 {
     private static readonly Dictionary<Type, (int AssemblyCount, Type[] Types)> stateTypes = [];

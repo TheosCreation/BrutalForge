@@ -4,7 +4,7 @@ using BrutalForge.Runtime.Assets;
 namespace BrutalForge.Runtime.StateMachines;
 
 /// <summary>State Machine Context.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.StateMachineContext.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.StateMachineContext.html">Open in Script Reference</seealso>.</remarks>
 public sealed class StateMachineContext
 {
     public float3 Position
@@ -72,7 +72,7 @@ public sealed class StateMachineContext
 }
 
 /// <summary>I State Behaviour.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.IStateBehaviour.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.IStateBehaviour.html">Open in Script Reference</seealso>.</remarks>
 public interface IStateBehaviour
 {
     void Enter(StateMachine machine, StateMachineContext context)
@@ -88,7 +88,7 @@ public interface IStateBehaviour
 
 // Graph data can be shared. Timers, memory, cooldowns and behaviours belong to each actor.
 /// <summary>State Machine.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.StateMachine.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.StateMachine.html">Open in Script Reference</seealso>.</remarks>
 public sealed class StateMachine
 {
     private readonly Func<string, GameComponentData?> resolve;

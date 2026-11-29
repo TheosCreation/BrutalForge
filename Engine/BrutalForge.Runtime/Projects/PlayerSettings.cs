@@ -8,7 +8,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.Projects;
 
 /// <summary>Custom Splash.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Projects.CustomSplash.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Projects.CustomSplash.html">Open in Script Reference</seealso>.</remarks>
 public sealed class CustomSplash
 {
     public string Name = "Custom splash", Image = "";
@@ -17,7 +17,7 @@ public sealed class CustomSplash
 }
 
 /// <summary>Interaction states that can use a project-specific player cursor image.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Projects.PlayerCursorKind.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Projects.PlayerCursorKind.html">Open in Script Reference</seealso>.</remarks>
 public enum PlayerCursorKind
 {
     /// <summary>The default pointer arrow.</summary>
@@ -45,7 +45,7 @@ public enum PlayerCursorKind
 }
 
 /// <summary>Image and hotspot settings for one player cursor shape.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Projects.PlayerCursorSettings.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Projects.PlayerCursorSettings.html">Open in Script Reference</seealso>.</remarks>
 public sealed class PlayerCursorSettings
 {
     /// <summary>The cursor interaction state this entry customizes.</summary>
@@ -61,7 +61,7 @@ public sealed class PlayerCursorSettings
 }
 
 /// <summary>Player Settings.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Projects.PlayerSettings.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Projects.PlayerSettings.html">Open in Script Reference</seealso>.</remarks>
 public sealed class PlayerSettings
 {
     public const float MinimumBrutalSeconds = 3;

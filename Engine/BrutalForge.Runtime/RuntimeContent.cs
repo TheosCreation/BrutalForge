@@ -1,7 +1,7 @@
 namespace BrutalForge.Runtime;
 
 /// <summary>Runtime Content.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.RuntimeContent.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.RuntimeContent.html">Open in Script Reference</seealso>.</remarks>
 public static class RuntimeContent
 {
     public static byte[] Read(string relative)

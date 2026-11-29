@@ -4,16 +4,16 @@ using BrutalForge.Runtime.Assets;
 namespace BrutalForge.Runtime.Animation;
 
 /// <summary>Animator Condition.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.AnimatorCondition.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.AnimatorCondition.html">Open in Script Reference</seealso>.</remarks>
 public sealed record AnimatorCondition(string Parameter, int Mode, float Threshold);
 /// <summary>Animator Transition.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.AnimatorTransition.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.AnimatorTransition.html">Open in Script Reference</seealso>.</remarks>
 public sealed record AnimatorTransition(string Destination, bool Exit, bool HasExitTime, float ExitTime, float Duration, bool FixedDuration, float Offset, bool Self, bool Muted, bool Solo, AnimatorCondition[] Conditions);
 /// <summary>Animator State.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.AnimatorState.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.AnimatorState.html">Open in Script Reference</seealso>.</remarks>
 public sealed record AnimatorState(string Id, string Name, string OriginalClip, GameAnimationClip? Clip, float Speed, string SpeedParameter, AnimatorTransition[] Transitions);
 /// <summary>Animator Controller.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.AnimatorController.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.AnimatorController.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AnimatorController
 {
     public string BaseId { get; private init; } = "";
@@ -187,7 +187,7 @@ public sealed class AnimatorController
 }
 
 /// <summary>Animator Playback.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.AnimatorPlayback.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.AnimatorPlayback.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AnimatorPlayback
 {
     public AnimatorController Controller

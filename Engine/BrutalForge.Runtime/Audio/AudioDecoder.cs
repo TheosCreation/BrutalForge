@@ -3,10 +3,10 @@ using System.Buffers.Binary;
 namespace BrutalForge.Runtime.Audio;
 
 /// <summary>Audio Pcm.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Audio.AudioPcm.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Audio.AudioPcm.html">Open in Script Reference</seealso>.</remarks>
 public sealed record AudioPcm(short[] Samples, int Channels, int SampleRate);
 /// <summary>Audio Decoder.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Audio.AudioDecoder.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Audio.AudioDecoder.html">Open in Script Reference</seealso>.</remarks>
 public static class AudioDecoder
 {
     public static AudioPcm Decode(byte[] bytes)

@@ -7,26 +7,26 @@ using System.Text.Json.Serialization;
 namespace BrutalForge.Runtime.StateMachines;
 
 /// <summary>Code Transition Kind.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.CodeTransitionKind.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.CodeTransitionKind.html">Open in Script Reference</seealso>.</remarks>
 public enum CodeTransitionKind
 {
     Automatic, WeightedChoice
 }
 /// <summary>Code Condition Source.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.CodeConditionSource.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.CodeConditionSource.html">Open in Script Reference</seealso>.</remarks>
 public enum CodeConditionSource
 {
     State, Context, Constant
 }
 /// <summary>Code Comparison.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.CodeComparison.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.CodeComparison.html">Open in Script Reference</seealso>.</remarks>
 public enum CodeComparison
 {
     Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual
 }
 
 /// <summary>One editable connection between two code-state instances.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.CodeTransition.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.CodeTransition.html">Open in Script Reference</seealso>.</remarks>
 public sealed class CodeTransition
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -50,7 +50,7 @@ public sealed class CodeTransition
 }
 
 /// <summary>Compares a numeric or boolean observation exposed by a state or its context.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.CodeStateCondition.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.CodeStateCondition.html">Open in Script Reference</seealso>.</remarks>
 public sealed class CodeStateCondition
 {
     private static readonly ConcurrentDictionary<(Type Type, string Name), Func<object, double>> getters = new();

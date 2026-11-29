@@ -7,7 +7,7 @@ using static Brutal.OpenGlApi.OpenGl;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Splash Renderer.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Player.SplashRenderer.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Player.SplashRenderer.html">Open in Script Reference</seealso>.</remarks>
 public sealed class SplashRenderer : IDisposable
 {
     private readonly Dictionary<string, (uint Texture, int Width, int Height)> images = [];

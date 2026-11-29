@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace BrutalForge.Runtime.Documents;
 
 /// <summary>A mutable value in an asset document. Edits notify the owning document hierarchy.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.AssetValue.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.AssetValue.html">Open in Script Reference</seealso>.</remarks>
 public abstract class AssetValue
 {
     public AssetNode? Parent
@@ -38,7 +38,7 @@ public abstract class AssetValue
 }
 
 /// <summary>A named scalar property in an observable asset record.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.AssetProperty.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.AssetProperty.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AssetProperty : AssetValue
 {
     private string value;
@@ -70,7 +70,7 @@ public sealed class AssetProperty : AssetValue
 }
 
 /// <summary>A JSON asset record with ordered child records and observable edits. JSON is produced when serialized.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.AssetNode.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.AssetNode.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AssetNode : AssetValue
 {
     private string name;
@@ -478,7 +478,7 @@ public sealed class AssetNode : AssetValue
 }
 
 /// <summary>Asset Node Collections.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Documents.AssetNodeCollections.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.AssetNodeCollections.html">Open in Script Reference</seealso>.</remarks>
 public static class AssetNodeCollections
 {
     public static IEnumerable<AssetNode> Children(this IEnumerable<AssetNode> nodes) => nodes.SelectMany(n => n.Children());

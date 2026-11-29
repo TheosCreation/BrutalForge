@@ -440,10 +440,10 @@ public sealed partial class EditorApp
             viewportDirty = viewportDirtyBeforeChange;
             return;
         }
-        // CSG brushes need full reload to recalculate boolean solid
-        if (CsgSceneSolid.AffectsCsg(node) || node.DescendantsAndSelf("entity").Any(e => e.Children("component").Any(SceneGeometryExtensions.Supports)))
+        // Plugin geometry (CSG booleans, terrain) depends on placement: rebuild it from scratch.
+        if (node.DescendantsAndSelf("entity").Any(e => e.Children("component").Any(SceneGeometryExtensions.Supports)))
         {
-            CsgSceneSolid.ClearCache(document.Scene.Root);
+            SceneGeometryExtensions.ClearCache(document.Scene.Root);
             viewportDirty = true;
         }
         viewport?.PreviewTransform(id.Value, SceneDocument.World(node));

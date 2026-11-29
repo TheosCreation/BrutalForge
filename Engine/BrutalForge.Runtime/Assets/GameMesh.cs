@@ -6,7 +6,7 @@ using BrutalForge.Runtime.Rendering;
 namespace BrutalForge.Runtime.Assets;
 
 /// <summary>Game Mesh.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.GameMesh.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.GameMesh.html">Open in Script Reference</seealso>.</remarks>
 public sealed record GameMesh(SceneVertex[] Vertices, uint[][] Parts)
 {
     public float4x4[] BindPoses { get; init; } = [];

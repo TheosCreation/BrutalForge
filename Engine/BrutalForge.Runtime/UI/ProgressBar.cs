@@ -4,7 +4,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>A normalized UI model value displayed as a filled, optionally segmented bar.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.UI.ProgressBar.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.UI.ProgressBar.html">Open in Script Reference</seealso>.</remarks>
 public sealed class ProgressBar : UiComponent
 {
     [JsonSerialization]

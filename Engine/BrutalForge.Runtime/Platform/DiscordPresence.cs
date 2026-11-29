@@ -9,7 +9,7 @@ using BrutalForge.Runtime.Projects;
 namespace BrutalForge.Runtime.Platform;
 
 /// <summary>Discord Presence Settings.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Platform.DiscordPresenceSettings.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Platform.DiscordPresenceSettings.html">Open in Script Reference</seealso>.</remarks>
 public sealed class DiscordPresenceSettings
 {
     public bool Enabled;
@@ -19,12 +19,12 @@ public sealed class DiscordPresenceSettings
 }
 
 /// <summary>Discord Activity.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Platform.DiscordActivity.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Platform.DiscordActivity.html">Open in Script Reference</seealso>.</remarks>
 public sealed record DiscordActivity(string Details, string? State = null, string? LargeImage = null, string? LargeImageText = null, long? StartedAt = null);
 
 // Local desktop IPC only. All connection, retry and throttling work stays off the frame thread.
 /// <summary>Discord Presence.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Platform.DiscordPresence.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Platform.DiscordPresence.html">Open in Script Reference</seealso>.</remarks>
 public sealed class DiscordPresence : IDisposable
 {
     private readonly string applicationId;
@@ -279,7 +279,7 @@ public sealed class DiscordPresence : IDisposable
 }
 
 /// <summary>Discord Services.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Platform.DiscordServices.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Platform.DiscordServices.html">Open in Script Reference</seealso>.</remarks>
 public static class DiscordServices
 {
     private static DiscordActivity? defaultActivity;

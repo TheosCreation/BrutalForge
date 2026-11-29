@@ -5,7 +5,7 @@ using BrutalForge.Runtime.Events;
 namespace BrutalForge.Runtime.Animation;
 
 /// <summary>Game Animation Event.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.GameAnimationEvent.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.GameAnimationEvent.html">Open in Script Reference</seealso>.</remarks>
 public sealed record GameAnimationEvent(float Time, AssetNode Data)
 {
     public ClickBinding Binding(string source, string defaultTarget = "")

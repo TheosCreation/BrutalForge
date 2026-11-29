@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace BrutalForge.Runtime.Events;
 
 /// <summary>Event Bus Services.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Events.EventBusServices.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Events.EventBusServices.html">Open in Script Reference</seealso>.</remarks>
 public static class EventBusServices
 {
     internal sealed class SceneBuses(EventBusRegistry application) : IDisposable

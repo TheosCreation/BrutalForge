@@ -4,7 +4,7 @@ using BrutalForge.Runtime.Assets;
 namespace BrutalForge.Runtime.Scenes;
 
 /// <summary>Fades, blinks, rotates and shrinks a sprite without changing its authored data.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.SpriteController.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.SpriteController.html">Open in Script Reference</seealso>.</remarks>
 public sealed class SpriteController : SceneBehaviour
 {
     /// <summary>Per-axis rotation factors applied against a randomized angle picked at <see cref="Initialize(float, float3)"/>.</summary>

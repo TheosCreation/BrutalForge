@@ -6,14 +6,14 @@ namespace BrutalForge.Runtime.StateMachines;
 
 // A graph consists of ordinary, separately versioned state assets. Links use stable asset IDs.
 /// <summary>State Machine Asset.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.StateMachineAsset.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.StateMachineAsset.html">Open in Script Reference</seealso>.</remarks>
 public static class StateMachineAsset
 {
     /// <summary>Transition.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.Transition.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.Transition.html">Open in Script Reference</seealso>.</remarks>
     public sealed record Transition(int Index, int Event, string Target, float Cooldown, bool RequireLineOfSight, string[] Conditions);
     /// <summary>Candidate.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.StateMachines.Candidate.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.StateMachines.Candidate.html">Open in Script Reference</seealso>.</remarks>
     public sealed record Candidate(int Index, string Target, float Weight, string[] Conditions);
     public static bool IsStateType(string type) => type.EndsWith("StateSO", StringComparison.Ordinal) || type.EndsWith("State", StringComparison.Ordinal);
     public static bool IsState(AssetNode xml) => IsStateType((string?)xml.Property("type") ?? "") && xml.Children("field").Any(f => (string?)f.Property("name") == "transitions.Array.size");

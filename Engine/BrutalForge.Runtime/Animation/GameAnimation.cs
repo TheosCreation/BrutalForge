@@ -6,7 +6,7 @@ using BrutalForge.Runtime.Events;
 namespace BrutalForge.Runtime.Animation
 {
     /// <summary>Game Animation Curve.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.GameAnimationCurve.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.GameAnimationCurve.html">Open in Script Reference</seealso>.</remarks>
     public sealed record GameAnimationCurve(string Path, string Property, GameCurveKey[] Keys)
     {
         public float Sample(float time)
@@ -63,15 +63,15 @@ namespace BrutalForge.Runtime.Animation
     }
 
     /// <summary>struct.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.struct.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.struct.html">Open in Script Reference</seealso>.</remarks>
     public readonly record struct GameCurveKey(float Time, float Value, float In, float Out, float InWeight, float OutWeight, int Weighted);
 
     /// <summary>Game Object Curve.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.GameObjectCurve.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.GameObjectCurve.html">Open in Script Reference</seealso>.</remarks>
     public sealed record GameObjectCurve(string Path, string Property, (float Time, string Reference)[] Keys);
 
     /// <summary>Game Animation Clip.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.GameAnimationClip.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.GameAnimationClip.html">Open in Script Reference</seealso>.</remarks>
     public sealed record GameAnimationClip(string Name, float Duration, bool Loop, GameAnimationCurve[] Curves)
     {
         public GameObjectCurve[] Objects { get; init; } = [];

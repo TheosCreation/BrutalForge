@@ -9,7 +9,7 @@ namespace BrutalForge.Runtime.Scenes;
 
 // Shared scene presentation: the player and editor display the same scene data.
 /// <summary>Scene Presentation.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.ScenePresentation.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.ScenePresentation.html">Open in Script Reference</seealso>.</remarks>
 public static class ScenePresentation
 {
     public static void Draw(SceneDocument scene, float2 origin, float2 size, float3 eye, float3 forward,

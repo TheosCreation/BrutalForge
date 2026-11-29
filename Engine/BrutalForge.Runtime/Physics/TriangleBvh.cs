@@ -3,7 +3,7 @@ using Brutal.Numerics;
 namespace BrutalForge.Runtime.Physics;
 
 /// <summary>struct.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Physics.struct.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Physics.struct.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct CollisionTriangle(float3 A, float3 B, float3 C)
 {
     public string? Entity { get; init; }
@@ -12,7 +12,7 @@ public readonly record struct CollisionTriangle(float3 A, float3 B, float3 C)
 }
 
 /// <summary>Triangle Bvh.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Physics.TriangleBvh.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Physics.TriangleBvh.html">Open in Script Reference</seealso>.</remarks>
 public sealed class TriangleBvh
 {
     private readonly CollisionTriangle[] triangles;

@@ -3,7 +3,7 @@ using Brutal.Numerics;
 namespace BrutalForge.Runtime.Animation;
 
 /// <summary>A local joint pose used by model animation and skinning.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Animation.JointTransform.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Animation.JointTransform.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct JointTransform(float3 Position, floatQuat Rotation, float3 Scale)
 {
     /// <summary>Gets the scale, rotation, and translation matrix for this pose.</summary>

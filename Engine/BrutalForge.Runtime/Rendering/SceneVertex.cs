@@ -5,7 +5,7 @@ namespace BrutalForge.Runtime.Rendering;
 
 [StructLayout(LayoutKind.Sequential)]
 /// <summary>struct.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Rendering.struct.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.struct.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct SceneVertex(float3 Position, float3 Normal, float2 UV, float3 Color)
 {
     public float2 LightUV { get; init; } = new(-1);

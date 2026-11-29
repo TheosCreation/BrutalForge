@@ -5,7 +5,7 @@ namespace BrutalForge.Runtime.Physics;
 
 // Owns the native simulation and character query resources. Games own their bodies and behaviours.
 /// <summary>Jolt World.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Physics.JoltWorld.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Physics.JoltWorld.html">Open in Script Reference</seealso>.</remarks>
 public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysicsWorld3DQueries, IPhysicsWorld3DCharacters, IPhysicsWorld3DJoints, IPhysicsWorld3DVehicles
 {
     private GroupFilterTable? hingeCollisionFilter;

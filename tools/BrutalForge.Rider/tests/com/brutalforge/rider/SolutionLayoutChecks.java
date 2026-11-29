@@ -22,6 +22,22 @@ public final class SolutionLayoutChecks {
         expectFailure(() -> SolutionLayout.addGame("<Solution><Project Path=\"Games/MyGame/Game/MyGame.Game.csproj\" /></Solution>", "MyGame", projects));
         var escaped = SolutionLayout.addGame("<Solution />", "MyGame", List.of("Games/A & B/Game.csproj"));
         require(escaped.contains("A &amp; B"), "Paths not escaped");
+        var plugin = List.of("Plugins/Acme.Water/Acme.Water.csproj", "Plugins/Acme.Water.Editor/Acme.Water.Editor.csproj");
+        String engine = "<Solution>\r\n  <Folder Name=\"/Engine/\">\r\n    <Project Path=\"Engine/Runtime.csproj\" />\r\n  </Folder>\r\n  <Folder Name=\"/Plugins/\">\r\n    <Project Path=\"Plugins/Csg/Csg.csproj\" />\r\n  </Folder>\r\n  <Folder Name=\"/Tests/\" />\r\n</Solution>\r\n";
+        String withPlugin = SolutionLayout.addToFolder(engine, "/Plugins/", plugin);
+        var pluginFolder = (org.w3c.dom.Element)SolutionLayout.parse(withPlugin).getElementsByTagName("Folder").item(1);
+        require(pluginFolder.getElementsByTagName("Project").getLength() == 3, "Plugin projects not added to the existing Plugins folder");
+        require(withPlugin.contains("    <Project Path=\"Plugins/Acme.Water.Editor/Acme.Water.Editor.csproj\" />\r\n  </Folder>"), "Plugin projects not indented before the folder end");
+        require(!withPlugin.replace("\r\n", "").contains("\n") && withPlugin.contains("Engine/Runtime.csproj"), "Plugin insert changed unrelated text");
+        expectFailure(() -> SolutionLayout.addToFolder(withPlugin, "/Plugins/", plugin));
+        var created = SolutionLayout.parse(SolutionLayout.addToFolder("<Solution>\n  <Folder Name=\"/Engine/\" />\n</Solution>\n", "/Plugins/", plugin));
+        require(created.getElementsByTagName("Folder").getLength() == 2 && created.getElementsByTagName("Project").getLength() == 2, "Missing Plugins folder not created");
+        var selfClosing = SolutionLayout.parse(SolutionLayout.addToFolder("<Solution>\n  <Folder Name=\"/Plugins/\" />\n</Solution>\n", "/Plugins/", plugin));
+        require(selfClosing.getElementsByTagName("Folder").getLength() == 1 && selfClosing.getElementsByTagName("Project").getLength() == 2, "Self-closing Plugins folder not expanded");
+        require(SolutionLayout.parse(SolutionLayout.addToFolder("<Solution />", "/Plugins/", plugin)).getElementsByTagName("Project").getLength() == 2, "Empty solution unsupported for plugins");
+        require(SolutionLayout.isEngineOnly(Path.of("x/BrutalForge.Engine.slnx")) && !SolutionLayout.isEngineOnly(Path.of("x/BrutalForge.slnx")), "Engine-only solution not recognised");
+        require(SolutionLayout.pluginFolder("BrutalForge.Water").equals("Water") && SolutionLayout.pluginFolder("Acme.Water").equals("Acme.Water"), "Plugin folder rule wrong");
+        require("Acme.Water".matches(SolutionLayout.PLUGIN_NAME) && !"../x".matches(SolutionLayout.PLUGIN_NAME) && !"a..b".matches(SolutionLayout.PLUGIN_NAME), "Plugin name rule wrong");
         if (args.length > 0) {
             Path generated = Path.of(args[0]).toAbsolutePath();
             Path parent = generated.getParent().getParent().resolve("Workspace.slnx");

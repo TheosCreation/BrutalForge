@@ -4,3 +4,4 @@
 *.json text eol=lf
 *.fbs text eol=lf
 *.bfbin binary
+*.bat text eol=crlf

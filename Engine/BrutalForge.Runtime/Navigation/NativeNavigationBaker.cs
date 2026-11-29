@@ -5,7 +5,7 @@ using BrutalForge.Runtime.Spatial;
 namespace BrutalForge.Runtime.Navigation;
 
 /// <summary>Native Navigation Baker.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Navigation.NativeNavigationBaker.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Navigation.NativeNavigationBaker.html">Open in Script Reference</seealso>.</remarks>
 public static class NativeNavigationBaker
 {
     /// <summary>Bakes the air octree at <paramref name="path"/> and, with <paramref name="ground"/>, the ground navmesh beside it, in parallel.</summary>

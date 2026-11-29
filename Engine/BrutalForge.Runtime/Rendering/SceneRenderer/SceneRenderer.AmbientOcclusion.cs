@@ -19,7 +19,7 @@ using BrutalForge.Runtime.Rendering;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
-/// Baked vertex ambient occlusion for Retro materials, like WalkingSim's primitive AO but on imported meshes as they are
+/// Baked vertex ambient occlusion for Retro materials, like primitive-based AO but on imported meshes as they are
 /// (no triangles are added, keeping the low-poly look and draw cost): each vertex casts a hemisphere of short rays (the
 /// material's Reach) against the level's opaque geometry, and the fraction that hits nearby surfaces becomes
 /// <see cref="SceneVertex.Occlusion"/>. Strength, contrast, brightness steps and tint are applied in the world shader, so

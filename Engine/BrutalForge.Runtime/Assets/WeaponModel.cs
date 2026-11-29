@@ -5,7 +5,7 @@ using BrutalForge.Runtime.Rendering;
 namespace BrutalForge.Runtime.Assets
 {
     /// <summary>Weapon Model.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.WeaponModel.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.WeaponModel.html">Open in Script Reference</seealso>.</remarks>
     public static class WeaponModel
     {
         public static WeaponPart[] Load(string path)
@@ -46,6 +46,6 @@ namespace BrutalForge.Runtime.Assets
     }
 
     /// <summary>Weapon Part.</summary>
-    /// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.WeaponPart.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.WeaponPart.html">Open in Script Reference</seealso>.</remarks>
     public sealed record WeaponPart(string Material, string Texture, SceneVertex[] Vertices);
 }

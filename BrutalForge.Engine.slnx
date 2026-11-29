@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/Engine/">
+    <Project Path="Engine/BrutalForge.Generators/BrutalForge.Generators.csproj" />
+    <Project Path="Engine/BrutalForge.Runtime/BrutalForge.Runtime.csproj" />
+    <Project Path="Engine/BrutalForge.Editor.Contracts/BrutalForge.Editor.Contracts.csproj" />
+    <Project Path="Engine/BrutalForge.Editor/BrutalForge.Editor.csproj" />
+    <Project Path="Engine/BrutalForge.Authoring/BrutalForge.Authoring.csproj" />
+    <Project Path="Engine/BrutalForge.Cli/BrutalForge.Cli.csproj" />
+    <Project Path="Engine/BrutalForge.Importing/BrutalForge.Importing.csproj" />
+    <Project Path="Engine/BrutalForge.Mcp/BrutalForge.Mcp.csproj" />
+  </Folder>
+  <Folder Name="/Tools/">
+    <Project Path="tools/BrutalForge.Import/BrutalForge.Import.csproj" />
+    <Project Path="tools/ScriptReference/ScriptReference.csproj" />
+  </Folder>
+</Solution>

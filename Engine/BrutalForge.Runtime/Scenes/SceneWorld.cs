@@ -10,7 +10,7 @@ using System.Reflection;
 namespace BrutalForge.Runtime.Scenes;
 
 /// <summary>Lifecycle hooks a scene behaviour implements; callbacks dispatch through registered runtime behaviours.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.ISceneBehaviour.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.ISceneBehaviour.html">Open in Script Reference</seealso>.</remarks>
 public interface ISceneBehaviour
 {
     /// <summary>Runs once after deserialization, scene attachment, injection and collider binding, before the first Start.</summary>
@@ -44,7 +44,7 @@ public interface ISceneBehaviour
     }
 }
 /// <summary>One contact between a bound body and another body or external actor, as delivered to behaviour callbacks.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.struct.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.struct.html">Open in Script Reference</seealso>.</remarks>
 public readonly record struct SceneContact
 {
     public PhysicsContactPhase Phase
@@ -121,7 +121,7 @@ public readonly record struct SceneContact
     }
 }
 /// <summary>A scene module registers the game's script components and scene services; scene loaders create one per game.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.IGameModule.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.IGameModule.html">Open in Script Reference</seealso>.</remarks>
 public interface IGameModule
 {
     /// <summary>Discovers this module's scene components automatically. Override only for custom factories or aliases.</summary>
@@ -151,7 +151,7 @@ public static class GameModuleExtensions
 /// Runtime context attached to one scene behaviour: its entity, component, scene and scene services,
 /// plus hierarchy and global component queries.
 /// </summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.SceneBehaviourContext.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.SceneBehaviourContext.html">Open in Script Reference</seealso>.</remarks>
 public sealed record SceneBehaviourContext(AssetNode Entity, AssetNode Component, SceneDocument Scene, GameServiceScope Services)
 {
     private readonly SceneWorld? world;
@@ -168,7 +168,7 @@ public sealed record SceneBehaviourContext(AssetNode Entity, AssetNode Component
     public T[] FindObjectsByType<T>(bool includeInactive = false) where T : class, ISceneBehaviour => World.FindObjectsByType<T>(includeInactive);
 }
 /// <summary>Groups the component types scenes can author and instantiate as running behaviours.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.ComponentRegistry.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.ComponentRegistry.html">Open in Script Reference</seealso>.</remarks>
 public sealed class ComponentRegistry
 {
     private readonly Dictionary<string, Func<AssetNode, AssetNode, ISceneBehaviour>> factories = new(StringComparer.Ordinal);
@@ -311,7 +311,7 @@ public sealed class ComponentRegistry
 /// A live scene: instantiates registered behaviours, applies authored component values, dispatches
 /// physics contacts and events, advances scheduled calls and owns the scene service scope.
 /// </summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Scenes.SceneWorld.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Scenes.SceneWorld.html">Open in Script Reference</seealso>.</remarks>
 public sealed class SceneWorld : IDisposable
 {
     /// <summary>The scene's cloned working document; authored entities and components live here.</summary>

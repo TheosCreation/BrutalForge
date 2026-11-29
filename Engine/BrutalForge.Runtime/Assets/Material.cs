@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace BrutalForge.Runtime.Assets;
 
 /// <summary>An authored material asset with resolved rendering settings.</summary>
-/// <remarks>Full reference: <seealso href="file:///C:/Users/Theo/RiderProjects/HelloBrutal/.build/ScriptReference/BrutalForge.Runtime.Assets.Material.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Assets.Material.html">Open in Script Reference</seealso>.</remarks>
 public sealed class Material : AssetObject
 {
     /// <summary>Gets the material settings used by the renderer.</summary>
