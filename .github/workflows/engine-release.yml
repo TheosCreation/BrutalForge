@@ -1,6 +1,9 @@
 name: Draft engine release
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -13,18 +16,19 @@ permissions:
 
 jobs:
   release:
+    if: ${{ github.event_name != 'push' || !github.event.deleted }}
     runs-on: windows-2022
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Build and verify editor and source ZIPs
         shell: pwsh
-        env:
-          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           if ($env:RELEASE_TAG -cnotmatch '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$') {
             throw 'Use a version tag such as v0.1.0 or v0.1.0-preview.1.'
@@ -36,12 +40,18 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
           $archive = ".build/EngineRelease/BrutalForge-$version-win-x64.zip"
           $source = ".build/EngineRelease/BrutalForge-$version-source.zip"
           $setup = ".build/EngineRelease/BrutalForge-$version-win-x64-setup.exe"
-          $channel = if ($version.Contains('-')) { @('--prerelease') } else { @() }
-          gh release create $env:RELEASE_TAG $setup "$setup.sha256" $archive "$archive.sha256" $source "$source.sha256" @channel --verify-tag --draft --title "BrutalForge $version" --notes-file tools/EngineRelease.README.md
+          $assets = @($setup, "$setup.sha256", $archive, "$archive.sha256", $source, "$source.sha256")
+          foreach ($asset in $assets) {
+            if (!(Test-Path -LiteralPath $asset -PathType Leaf)) { throw "Release asset missing: $asset" }
+          }
+          $releaseArgs = @('release', 'create', $env:RELEASE_TAG) + $assets + @(
+            '--verify-tag', '--draft', '--title', $env:RELEASE_TAG, '--notes-file', 'tools/EngineRelease.README.md'
+          )
+          if ($version.Contains('-')) { $releaseArgs += '--prerelease' }
+          gh @releaseArgs
           if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release.' }
