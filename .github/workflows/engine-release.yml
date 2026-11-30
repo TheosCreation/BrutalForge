@@ -1,0 +1,47 @@
+name: Draft engine release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (for example v0.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and verify editor and source ZIPs
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$') {
+            throw 'Use a version tag such as v0.1.0 or v0.1.0-preview.1.'
+          }
+          ./tools/Build-EngineRelease.ps1 -Version $env:RELEASE_TAG.Substring(1)
+          $version = $env:RELEASE_TAG.Substring(1)
+          ./tools/Build-EditorInstaller.ps1 -Archive ".build/EngineRelease/BrutalForge-$version-win-x64.zip"
+      - name: Attach installer and ZIPs to a draft GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          $archive = ".build/EngineRelease/BrutalForge-$version-win-x64.zip"
+          $source = ".build/EngineRelease/BrutalForge-$version-source.zip"
+          $setup = ".build/EngineRelease/BrutalForge-$version-win-x64-setup.exe"
+          $channel = if ($version.Contains('-')) { @('--prerelease') } else { @() }
+          gh release create $env:RELEASE_TAG $setup "$setup.sha256" $archive "$archive.sha256" $source "$source.sha256" @channel --verify-tag --draft --title "BrutalForge $version" --notes-file tools/EngineRelease.README.md
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release.' }

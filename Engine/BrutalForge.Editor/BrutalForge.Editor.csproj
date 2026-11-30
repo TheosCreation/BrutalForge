@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Remove="**/*.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="Launcher/*.cs" />
     <ProjectReference Include="../BrutalForge.Authoring/BrutalForge.Authoring.csproj" />
     <ProjectReference Include="../BrutalForge.Runtime/BrutalForge.Runtime.csproj" />
     <ProjectReference Include="../BrutalForge.Editor.Contracts/BrutalForge.Editor.Contracts.csproj" />

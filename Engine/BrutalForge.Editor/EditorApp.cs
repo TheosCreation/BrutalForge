@@ -735,7 +735,7 @@ public sealed partial class EditorApp : IDisposable
                 observedCodeVersion = watcher.Version;
                 codeChangesPending = true;
             }
-            var focused = window.GetAttribute(GlfwWindowAttribute.Focused) != 0;
+            var focused = EditorInForeground();
             if (focused && !editorWasFocused)
                 compileOnFocusPending = true;
             editorWasFocused = focused;
@@ -1129,7 +1129,7 @@ public sealed partial class EditorApp : IDisposable
             var liveEditRequested = false;
             codeWatcher = new(project.PlayerProject);
             observedCodeVersion = codeWatcher.Version;
-            editorWasFocused = window.GetAttribute(GlfwWindowAttribute.Focused) != 0;
+            editorWasFocused = EditorInForeground();
             while (!window.ShouldClose)
             {
                 if (prefabMode)
@@ -1313,6 +1313,7 @@ public sealed partial class EditorApp : IDisposable
         ImGui.SetNextWindowViewport(v.ID);
         ImGui.Begin("Workspace"u8, ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.MenuBar);
         Toolbar();
+        releaseUpdates.Draw();
         var id = ImGui.GetID("BrutalForge.Dock"u8);
         var size = ImGui.GetContentRegionAvail();
         if (!docked)

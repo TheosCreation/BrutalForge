@@ -3,7 +3,7 @@ using System.Reflection.PortableExecutable;
 namespace BrutalForge.Runtime.Projects;
 
 /// <summary>
-/// The folder layout of a published player: only the executable (and managed assemblies the host must find beside it)
+/// The folder layout of a published player: the executable, managed assemblies and .NET host metadata
 /// at the top, everything else in <c>&lt;name&gt;_Data</c>, native libraries in <c>&lt;name&gt;_Data/Plugins/x86_64</c>.
 /// <see cref="EnginePaths.ContentRoot"/> and <see cref="NativeLibraryPaths"/> find them there.
 /// </summary>
@@ -42,6 +42,7 @@ public static class PlayerLayout
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             assemblyName, assemblyName + ".exe", assemblyName + ".x86_64", assemblyName + ".app", dataName,
+            assemblyName + ".deps.json", assemblyName + ".runtimeconfig.json",
         };
         MoveDiagnostics(buildDirectory);
         // Build-time scratch (the prefab preview bake's compile cache); players keep their caches in local app data.

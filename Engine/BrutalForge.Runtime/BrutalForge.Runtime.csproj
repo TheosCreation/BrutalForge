@@ -40,11 +40,16 @@
     <PackageReference Include="Ahwoo.BRUTAL.ShaderC" Version="2026.10.3" />
     <ProjectReference Include="../BrutalForge.Generators/BrutalForge.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <PropertyGroup>
+    <BrutalForgeReleaseGizmo>$(MSBuildThisFileDirectory)Native/ImGuizmo/prebuilt/win-x64/BrutalForge.ImGuizmo.dll</BrutalForgeReleaseGizmo>
+    <BrutalForgeGizmo>$(MSBuildThisFileDirectory)Native/ImGuizmo/bin/win-x64/BrutalForge.ImGuizmo.dll</BrutalForgeGizmo>
+    <BrutalForgeGizmo Condition="Exists('$(BrutalForgeReleaseGizmo)')">$(BrutalForgeReleaseGizmo)</BrutalForgeGizmo>
+  </PropertyGroup>
   <ItemGroup>
-    <None Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="Native/ImGuizmo/bin/win-x64/BrutalForge.ImGuizmo.dll" Link="BrutalForge.ImGuizmo.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RuntimeIdentifier)' != 'linux-x64'" Include="$(BrutalForgeGizmo)" Link="BrutalForge.ImGuizmo.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <GizmoSource Include="../../tools/Build-EditorGizmo.ps1;Native/ImGuizmo/GizmoBridge.cpp;Native/ImGuizmo/CMakeLists.txt;Native/ImGuizmo/vendor/ImGuizmo/*.cpp;Native/ImGuizmo/vendor/ImGuizmo/*.h;Native/ImGuizmo/vendor/imgui/*.h" />
   </ItemGroup>
-  <Target Name="BuildRuntimeGizmo" BeforeTargets="BeforeBuild" Inputs="@(GizmoSource)" Outputs="$(MSBuildProjectDirectory)/Native/ImGuizmo/bin/win-x64/BrutalForge.ImGuizmo.dll" Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+  <Target Name="BuildRuntimeGizmo" BeforeTargets="BeforeBuild" Inputs="@(GizmoSource)" Outputs="$(BrutalForgeGizmo)" Condition="$([MSBuild]::IsOSPlatform('Windows')) and !Exists('$(BrutalForgeReleaseGizmo)')">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../tools/Build-EditorGizmo.ps1&quot;" />
   </Target>
 </Project>

@@ -20,13 +20,21 @@ public sealed partial class EditorApp
         ComponentValueSchema.RefreshMetadata(updated, template);
         ComponentValueSchema.MarkRemovedFieldsHidden(updated, template);
         updated.Add(missing.Select(field => new AssetNode(field)));
-        if (!AssetNode.DeepEquals(component, updated))
-            Change(() =>
-            {
-                ComponentValueSchema.RefreshMetadata(component, template);
-                ComponentValueSchema.MarkRemovedFieldsHidden(component, template);
-                component.Add(missing);
-            });
+        if (AssetNode.DeepEquals(component, updated))
+            return;
+        void Synchronize()
+        {
+            ComponentValueSchema.RefreshMetadata(component, template);
+            ComponentValueSchema.MarkRemovedFieldsHidden(component, template);
+            component.Add(missing);
+        }
+        // Schema fields are not authored data: on a scene object, selecting it must not make the scene unsaved or add an
+        // undo step. Content assets, state graphs and animation recording keep their own change paths.
+        if (drawingContentInspector && contentDocument != null || stateGraphEditingDocument != null && stateGraph != null
+            || animationRecording && animationEditorOpen && animationEditorXml != null)
+            Change(Synchronize);
+        else
+            document.Normalize(Synchronize);
     }
     /// <summary>Schema the inspector synchronizes a component against, or null when it has none (yet).</summary>
     private AssetNode? AuthoredFieldTemplate(string? type)

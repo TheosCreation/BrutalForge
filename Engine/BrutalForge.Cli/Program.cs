@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Security;
+using System.Xml.Linq;
 using BrutalForge.Runtime.Rendering;
 
 if (args.Length == 3 && args[0] == "audit-assets")
@@ -137,8 +138,14 @@ var destination = Path.GetFullPath(args[2]);
 if (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any()) throw new IOException("Destination must be empty.");
 var index = Array.IndexOf(args, "--engine");
 string? engine = index >= 0 && index + 1 < args.Length ? Path.GetFullPath(args[index + 1]) : null;
-engine ??= FindEngine();
-if (engine == null || !File.Exists(Path.Combine(engine, "BrutalForge.Runtime", "BrutalForge.Runtime.csproj"))) throw new DirectoryNotFoundException("Pass --engine with the BrutalForge Engine folder.");
+var sdk = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "Sdk"));
+var useSdk = engine == null && File.Exists(Path.Combine(sdk, "Runtime.props"));
+if (!useSdk)
+{
+    engine ??= FindEngine();
+    if (engine == null || !File.Exists(Path.Combine(engine, "BrutalForge.Runtime", "BrutalForge.Runtime.csproj")))
+        throw new DirectoryNotFoundException("Pass --engine with the BrutalForge Engine folder.");
+}
 var template = Path.Combine(AppContext.BaseDirectory, "Templates", "EmptyGame");
 if (!Directory.Exists(template)) throw new DirectoryNotFoundException("Game templates are missing.");
 foreach (var source in Directory.EnumerateFiles(template, "*", SearchOption.AllDirectories))
@@ -148,16 +155,49 @@ foreach (var source in Directory.EnumerateFiles(template, "*", SearchOption.AllD
         continue;
     var target = Path.Combine(destination, relative.Replace("TemplateGame", name));
     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-    var runtime = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine, "BrutalForge.Runtime", "BrutalForge.Runtime.csproj"));
-    var editor = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine, "BrutalForge.Editor", "BrutalForge.Editor.csproj"));
-    var cooking = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine, "BrutalForge.AssetCooking.targets"));
-    var installedPlugins = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine, "BrutalForge.InstalledPlugins.targets"));
-    var contents = File.ReadAllText(source).Replace("TemplateGame", name).Replace("ENGINE_RUNTIME_PROJECT", SecurityElement.Escape(runtime)).Replace("ENGINE_EDITOR_PROJECT", SecurityElement.Escape(editor)).Replace("ENGINE_ASSET_COOKING_TARGETS", SecurityElement.Escape(cooking)).Replace("ENGINE_INSTALLED_PLUGINS_TARGETS", SecurityElement.Escape(installedPlugins));
+    if (useSdk)
+    {
+        var text = File.ReadAllText(source).Replace("TemplateGame", name);
+        if (Path.GetExtension(target) == ".csproj")
+            text = UseBinarySdk(text, sdk, target);
+        File.WriteAllText(target, text);
+        continue;
+    }
+    var runtime = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine!, "BrutalForge.Runtime", "BrutalForge.Runtime.csproj"));
+    var generators = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine!, "BrutalForge.Generators", "BrutalForge.Generators.csproj"));
+    var editor = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine!, "BrutalForge.Editor", "BrutalForge.Editor.csproj"));
+    var cooking = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine!, "BrutalForge.AssetCooking.targets"));
+    var installedPlugins = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine!, "BrutalForge.InstalledPlugins.targets"));
+    var contents = File.ReadAllText(source).Replace("TemplateGame", name).Replace("ENGINE_RUNTIME_PROJECT", SecurityElement.Escape(runtime)).Replace("ENGINE_GENERATORS_PROJECT", SecurityElement.Escape(generators)).Replace("ENGINE_EDITOR_PROJECT", SecurityElement.Escape(editor)).Replace("ENGINE_ASSET_COOKING_TARGETS", SecurityElement.Escape(cooking)).Replace("ENGINE_INSTALLED_PLUGINS_TARGETS", SecurityElement.Escape(installedPlugins));
     File.WriteAllText(target, contents);
 }
 Console.WriteLine($"Created {name}: {destination}");
 Console.WriteLine($"Standalone: dotnet run --project \"{Path.Combine(destination, "Player", name + ".Player.csproj")}\"");
 Console.WriteLine($"Editor: dotnet run --project \"{Path.Combine(destination, "Editor", name + ".Editor.csproj")}\"");
+
+static string UseBinarySdk(string text, string sdk, string target)
+{
+    var project = XElement.Parse(text);
+    var references = project.Descendants("ProjectReference")
+        .Where(node => ((string?)node.Attribute("Include"))?.StartsWith("ENGINE_", StringComparison.Ordinal) == true)
+        .ToArray();
+    var editor = references.Any(node => (string?)node.Attribute("Include") == "ENGINE_EDITOR_PROJECT");
+    var generator = references.Any(node => (string?)node.Attribute("Include") == "ENGINE_GENERATORS_PROJECT");
+    var cooking = project.Elements("Import").Any(node => (string?)node.Attribute("Project") == "ENGINE_ASSET_COOKING_TARGETS");
+    foreach (var reference in references)
+        reference.Remove();
+    foreach (var import in project.Elements("Import").Where(node => ((string?)node.Attribute("Project"))?.Contains("ENGINE_", StringComparison.Ordinal) == true).ToArray())
+        import.Remove();
+    if (generator)
+        project.Add(new XElement("PropertyGroup", new XElement("BrutalForgeGenerateSchema", "true")));
+    project.Add(SdkImport(editor ? "Editor.props" : "Runtime.props"));
+    if (cooking)
+        project.Add(SdkImport("BrutalForge.AssetCooking.targets"));
+    return project.ToString();
+
+    XElement SdkImport(string file) => new("Import", new XAttribute("Project",
+        Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(sdk, file))));
+}
 
 // The engine folder that contains this CLI's source, found by walking up from the build output.
 static string? FindEngine()

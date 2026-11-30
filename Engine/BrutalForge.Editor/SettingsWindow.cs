@@ -136,6 +136,8 @@ public sealed partial class EditorApp
             }
             if (ImGui.BeginMenu(U8.Get(L("Help"))))
             {
+                if (releaseUpdates.Available && ImGui.MenuItem("Check for Updates"u8))
+                    releaseUpdates.Open();
                 if (ImGui.MenuItem(U8.Get(L("Credits and Licenses"))))
                     OpenSettings(2);
                 ImGui.EndMenu();
@@ -148,10 +150,15 @@ public sealed partial class EditorApp
         var pauseWidth = UiButtonWidth(L(play?.Paused == true ? "Play" : "Pause"), 58);
         var transportWidth = play == null ? playWidth : stopWidth + ImGui.GetStyle().ItemSpacing.X + pauseWidth;
         var compileButtonSize = ImGui.GetFrameHeight();
-        var wrapped = ImGui.GetCursorPosX() + transportWidth + compileButtonSize + ImGui.GetStyle().ItemSpacing.X * 2 > ImGui.GetWindowWidth();
+        var ideWidth = UiButtonWidth(L("Open IDE"), 68);
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var rightWidth = ideWidth + spacing + compileButtonSize;
+        var rightStart = ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X - rightWidth;
+        var transportStart = (ImGui.GetWindowWidth() - transportWidth) * .5f;
+        var wrapped = Math.Max(ImGui.GetCursorPosX(), transportStart) + transportWidth + spacing > rightStart;
         if (wrapped)
             ImGui.EndMenuBar();
-        ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), (ImGui.GetWindowWidth() - transportWidth) * .5f));
+        ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), Math.Min(transportStart, rightStart - transportWidth - spacing)));
         if (play == null)
         {
             ImGui.BeginDisabled(playerBuildTask != null || playerCompileRequested);
@@ -173,9 +180,13 @@ public sealed partial class EditorApp
                     currentPlay.TogglePause();
             }
         }
-        if (wrapped)
-            ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X - compileButtonSize);
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), rightStart));
+        if (ImGui.Button(U8.Get(L("Open IDE")), new float2(ideWidth, 0)))
+            Try(OpenProjectInIde);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Open the game solution in your configured IDE."u8);
+        ImGui.SameLine();
         var iconOrigin = ImGui.GetCursorScreenPos();
         EditorTheme.PushPrimaryAction();
         if (ImGui.Button("##compile-game"u8, new float2(compileButtonSize, compileButtonSize)))

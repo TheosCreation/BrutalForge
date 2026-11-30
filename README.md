@@ -13,6 +13,16 @@ the engine ships with a built-in MCP server for AI coding agents. See
 
 ## Getting started
 
+Download the Windows x64 installer or portable editor ZIP from
+[GitHub Releases](https://github.com/TheosCreation/BrutalForge/releases). The
+[release quickstart](tools/EngineRelease.README.md) covers project creation with the .NET 10 SDK.
+Download the separate source ZIP to develop the engine itself.
+
+To prepare a release, run `pwsh -File tools/Build-EngineRelease.ps1 -Version 0.1.0` from a Windows
+checkout with the C++ build tools below. Build the installer with
+`pwsh -File tools/Build-EditorInstaller.ps1 -Archive .build/EngineRelease/BrutalForge-0.1.0-win-x64.zip`.
+Run **Draft engine release** with the version tag to build and attach the installer, ZIPs, and checksums to a draft.
+
 ### 1. Requirements
 
 - Windows 10/11 x64. The editor is Windows-only; games also build for Linux x64.

@@ -44,6 +44,36 @@ public sealed partial class EditorApp
         Process.Start(start);
     }
 
+    private void OpenProjectInIde()
+    {
+        var target = project.Root;
+        if (userPreferences.SourceIde != "VS Code")
+        {
+            for (var directory = new DirectoryInfo(project.Root); directory != null; directory = directory.Parent)
+            {
+                var solutions = Directory.EnumerateFiles(directory.FullName)
+                    .Where(file => Path.GetExtension(file).ToLowerInvariant() is ".slnx" or ".sln")
+                    .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+                var solution = solutions.FirstOrDefault(file => Path.GetFileNameWithoutExtension(file)
+                        .Equals(project.Name, StringComparison.OrdinalIgnoreCase))
+                    ?? solutions.FirstOrDefault(file => Path.GetFileName(file).Equals("BrutalForge.slnx", StringComparison.OrdinalIgnoreCase))
+                    ?? solutions.FirstOrDefault();
+                if (solution != null)
+                {
+                    target = solution;
+                    break;
+                }
+            }
+        }
+        var start = new ProcessStartInfo(FindSourceIdeExecutable())
+        {
+            UseShellExecute = false,
+            WorkingDirectory = project.Root
+        };
+        start.ArgumentList.Add(target);
+        Process.Start(start)?.Dispose();
+    }
+
     private string FindSourceIdeExecutable()
     {
         if (!string.IsNullOrWhiteSpace(userPreferences.SourceIdeExecutable))

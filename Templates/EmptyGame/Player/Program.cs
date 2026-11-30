@@ -1,4 +1,5 @@
+using BrutalForge.Runtime;
 using BrutalForge.Runtime.Player;
 using TemplateGame;
 
-ScenePlayer.Run(args,new GameModule(),Path.Combine(AppContext.BaseDirectory,"game.project.json"));
+ScenePlayer.Run(args,new GameModule(),Path.Combine(EnginePaths.ContentRoot,"game.project.json"));

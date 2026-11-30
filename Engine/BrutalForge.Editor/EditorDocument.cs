@@ -113,6 +113,15 @@ public sealed class EditorDocument
         Revision++;
     }
     public void EndGesture() => gesture = false;
+    /// <summary>
+    /// Applies an edit that only completes data the editor derives itself (a component's schema fields at their defaults):
+    /// no undo step and the document stays clean, so viewing objects never asks to save. Revision advances for caches.
+    /// </summary>
+    internal void Normalize(Action edit)
+    {
+        edit();
+        Revision++;
+    }
     internal AssetNode[] ObjectRoots(IEnumerable<string> ids)
     {
         var selected = ids.ToHashSet(StringComparer.Ordinal);

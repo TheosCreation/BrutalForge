@@ -124,11 +124,11 @@
         }
       }
     },
-    "cube/TemplateGame.Spin": {
+    "cube/TemplateGame.GameModule+Spin": {
       "entityId": "cube",
       "order": 2,
       "attributes": {
-        "type": "TemplateGame.Spin"
+        "type": "TemplateGame.GameModule+Spin"
       },
       "data": {
         "property:speed": {

@@ -11,9 +11,9 @@ namespace TemplateGame;
 public sealed class GameModule : IGameModule
 {
     public void ConfigureServices(IServiceCollection services)=>services.AddScoped(_=>new SpinInput());
-    public void Register(ComponentRegistry components)=>components.Register<Spin>("TemplateGame.Spin");
+    public void Register(ComponentRegistry components) => components.RegisterModule(GetType());
     private sealed class SpinInput {public bool TogglePause=>InputState.Pressed(GlfwKey.Space);}
-    private sealed class Spin : ISceneBehaviour
+    internal sealed class Spin : ISceneBehaviour
     {
         [Inject] private SceneBehaviourContext context=null!;
         [Inject] private SpinInput input=null!;

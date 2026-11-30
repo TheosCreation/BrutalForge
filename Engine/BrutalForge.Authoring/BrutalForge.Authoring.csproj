@@ -9,6 +9,7 @@
     <PackageReference Include="Ahwoo.BRUTAL.RenderDoc" Version="2026.10.3" />
     <PackageReference Include="Ahwoo.BRUTAL.RenderDoc.ImGui" Version="2026.10.3" />
     <InternalsVisibleTo Include="BrutalForge.Tests" />
+    <InternalsVisibleTo Include="BrutalForge.Editor" />
     <None Include="../BrutalForge.Editor/Branding/AnimationClip.png" Link="Branding/AnimationClip.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

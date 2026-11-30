@@ -2,7 +2,7 @@
 param()
 $ErrorActionPreference='Stop'
 $gizmoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../Engine/BrutalForge.Runtime/Native/ImGuizmo'))
-$gizmoBuild=Join-Path $gizmoRoot 'build'
+$gizmoBuild=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.build/ImGuizmo'))
 New-Item -ItemType Directory -Force -Path $gizmoBuild | Out-Null
 $gizmoPackage=Join-Path $env:USERPROFILE '.nuget/packages/ahwoo.brutal.imgui.native/2026.10.3/runtimes/win-x64/native/imgui.dll'
 if(-not (Test-Path $gizmoPackage)) {throw "BRUTAL ImGui native DLL was not found: $gizmoPackage"}

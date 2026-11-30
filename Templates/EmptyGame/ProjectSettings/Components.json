@@ -13,7 +13,7 @@
       "order": 0,
       "attributes": {
         "menu": "Spin",
-        "type": "TemplateGame.Spin"
+        "type": "TemplateGame.GameModule+Spin"
       },
       "children": {
         "property:speed": {

@@ -69,15 +69,17 @@ internal sealed class CodeFileWatcher : IDisposable
         }
     }
 
-    private void Changed(object sender, FileSystemEventArgs eventArgs) => MarkChanged(eventArgs.FullPath);
+    private void Changed(object sender, FileSystemEventArgs eventArgs) => MarkChanged((FileSystemWatcher)sender, eventArgs.FullPath);
     private void Renamed(object sender, RenamedEventArgs eventArgs)
     {
-        MarkChanged(eventArgs.FullPath);
-        MarkChanged(eventArgs.OldFullPath);
+        var watcher = (FileSystemWatcher)sender;
+        MarkChanged(watcher, eventArgs.FullPath);
+        MarkChanged(watcher, eventArgs.OldFullPath);
     }
-    private void MarkChanged(string path)
+    private void MarkChanged(FileSystemWatcher watcher, string path)
     {
-        if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || IsGenerated(path))
+        // A game can live under an extracted release in .build. Only ignore output folders inside the watched project.
+        if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || IsGenerated(Path.GetRelativePath(watcher.Path, path)))
             return;
         Interlocked.Exchange(ref lastChangeTicks, DateTime.UtcNow.Ticks);
         Interlocked.Increment(ref version);
