@@ -1,15 +1,59 @@
-# BrutalForge
+<p align="center">
+  <img src="Engine/BrutalForge.Runtime/Branding/engine-icon.png" alt="BrutalForge logo" width="128">
+</p>
 
-A native C# game engine and separate editor built with BRUTAL, for .NET 10.
-Everything is plain C# and text files, so every feature can be covered by automated tests, and
-the engine ships with a built-in MCP server for AI coding agents. See
-[why BrutalForge](#why-build-with-brutalforge) for what it focuses on.
+<h1 align="center">BrutalForge</h1>
+
+<p align="center">
+  <b>A native C# game engine and editor for .NET 10, built for programmers and AI coding agents.</b><br>
+  Plain C# and text files. A built-in MCP server. Tests for every feature.
+</p>
+
+<p align="center">
+  <a href="https://github.com/TheosCreation/BrutalForge/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/TheosCreation/BrutalForge?include_prereleases&label=download"></a>
+  <a href="https://discord.gg/RXtXguPNsE"><img alt="Discord" src="https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white"></a>
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white">
+  <img alt="Platforms" src="https://img.shields.io/badge/games-Windows%20%7C%20Linux-informational">
+  <a href="https://github.com/TheosCreation/BrutalForge/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/TheosCreation/BrutalForge?style=social"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/TheosCreation/BrutalForge/releases"><b>Download</b></a> ·
+  <a href="https://discord.gg/RXtXguPNsE"><b>Discord</b></a> ·
+  <a href="#getting-started"><b>Getting started</b></a> ·
+  <a href="https://theoscreation.github.io/BrutalForge/"><b>Script Reference</b></a> ·
+  <a href="https://github.com/TheosCreation/BrutalForgePlugins"><b>Plugins</b></a>
+</p>
+
+<!-- Hero media: put a 10-20 second editor GIF or screenshot here, for example
+<p align="center"><img src="docs/media/hero.gif" alt="Building a level in the BrutalForge editor" width="900"></p>
+-->
+
+## Highlights
+
+- **Plain C# and text.** Code is C#. Scenes, prefabs, materials, input and settings are JSON with
+  stable IDs, so you can diff, merge, review and test them like source code.
+- **Built for AI coding agents.** The built-in [MCP server](#coding-agent-mcp-server) lets Claude Code,
+  Cursor, VS Code and other MCP clients inspect scenes, entities and assets, and make guarded edits.
+- **A real editor.** Scene editing, prefabs, an animator preview, play mode and local multiplayer
+  testing, with brush-based (CSG) level building from the CSG plugin.
+- **Batteries included.** Jolt physics, ground navmesh and air octree navigation, lightmap baking,
+  skinned animation, particles, UI, and OpenAL audio.
+- **Plugins.** [BrutalForgePlugins](https://github.com/TheosCreation/BrutalForgePlugins) adds Steamworks,
+  RakNet networking, a lobby relay, Opus voice, terrain, FMOD, Steam Audio and Box3D.
+- **Decoupled by design.** The runtime never references the editor, a plugin or a game, and games
+  ship as their own Windows or Linux x64 players.
+
+BrutalForge is early and actively developed; see [Status](#status) and
+[why BrutalForge](#why-build-with-brutalforge). Questions, feedback and showcases are welcome on
+[Discord](https://discord.gg/RXtXguPNsE).
 
 | | |
 | --- | --- |
 | **Script Reference** | <https://theoscreation.github.io/BrutalForge/>: every public engine type and member, generated from the XML documentation comments |
 | **Engine guide** | [Subsystem documentation](#engine-guide) further down this page: runtime, scenes, input, events, rendering, assets, scripting, plugins and more |
 | **Plugins** | <https://github.com/TheosCreation/BrutalForgePlugins>: CSG, terrain, Steamworks, networking, voice, FMOD, Steam Audio, Box3D |
+| **Community** | [Discord](https://discord.gg/RXtXguPNsE): help, feedback, devlogs and games made with BrutalForge |
 
 ## Getting started
 
@@ -835,7 +879,8 @@ in the editor first; MCP edits do not enter editor undo history.
 
 ## Contributing
 
-Follow the repository `.editorconfig` (four spaces, braces on their own lines). Run
+Join the [Discord](https://discord.gg/RXtXguPNsE) to discuss ideas, report problems or show what you
+are building. Follow the repository `.editorconfig` (four spaces, braces on their own lines). Run
 `dotnet format whitespace BrutalForge.Engine.slnx --no-restore` from the repository root; add
 `--verify-no-changes` to check without editing.
 

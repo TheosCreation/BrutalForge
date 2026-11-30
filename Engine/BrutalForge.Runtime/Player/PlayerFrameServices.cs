@@ -126,9 +126,13 @@ public static class PlayerFrameServiceRegistration
         services.AddScoped(sp => new PlayerInputService(sp.GetRequiredService<PlayerHost>(), sp.GetRequiredService<InputManager>(), sp.GetService<IPlayerUi>()));
         services.AddScoped<PlayerPointer>();
         services.AddScoped<PlayerAudioService>();
-        services.AddScoped<PlayerWorldService>();
-        services.TryAddScoped<IPlayerView>(sp => new SceneCameraView(sp.GetRequiredService<SceneSimulation>()));
-        services.AddScoped<PlayerRenderService>();
+        if (services.Any(service => service.ServiceType == typeof(SceneSimulation)))
+        {
+            services.AddScoped<PlayerWorldService>();
+            services.TryAddScoped<IPlayerView>(sp => new SceneCameraView(sp.GetRequiredService<SceneSimulation>()));
+            if (services.Any(service => service.ServiceType == typeof(SceneRenderer)))
+                services.AddScoped<PlayerRenderService>();
+        }
         services.AddScoped(sp => new PlayerInspectionService(sp.GetRequiredService<PlayerHost>(), sp.GetService<IRuntimeInspector>()));
         services.AddScoped(sp => new PlayerFrameEndService(sp.GetRequiredService<PlayerSession>(), sp.GetRequiredService<InputManager>(), sp.GetService<IPlayerUi>()));
         return services;
