@@ -2,6 +2,8 @@
   <Import Project="BrutalForge.Editor.Icon.props" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- The standalone editor opens any game, so it builds the plugins installed in every game under Games/. -->
+    <BrutalForgeInstalledPlugins>$(MSBuildProjectDirectory)/../../Games/*/Packages/Installed</BrutalForgeInstalledPlugins>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="**/*.cs" />
@@ -23,4 +25,5 @@
     <ItemGroup><GeneratedPluginRegistry Include="../PackageRegistry/**/*" /></ItemGroup>
     <Copy SourceFiles="@(GeneratedPluginRegistry)" DestinationFiles="@(GeneratedPluginRegistry->'$(TargetDir)PluginRegistry/%(RecursiveDir)%(Filename)%(Extension)')" />
   </Target>
+  <Import Project="../BrutalForge.InstalledPlugins.targets" />
 </Project>

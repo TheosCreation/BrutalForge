@@ -151,7 +151,8 @@ foreach (var source in Directory.EnumerateFiles(template, "*", SearchOption.AllD
     var runtime = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine, "BrutalForge.Runtime", "BrutalForge.Runtime.csproj"));
     var editor = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine, "BrutalForge.Editor", "BrutalForge.Editor.csproj"));
     var cooking = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine, "BrutalForge.AssetCooking.targets"));
-    var contents = File.ReadAllText(source).Replace("TemplateGame", name).Replace("ENGINE_RUNTIME_PROJECT", SecurityElement.Escape(runtime)).Replace("ENGINE_EDITOR_PROJECT", SecurityElement.Escape(editor)).Replace("ENGINE_ASSET_COOKING_TARGETS", SecurityElement.Escape(cooking));
+    var installedPlugins = Path.GetRelativePath(Path.GetDirectoryName(target)!, Path.Combine(engine, "BrutalForge.InstalledPlugins.targets"));
+    var contents = File.ReadAllText(source).Replace("TemplateGame", name).Replace("ENGINE_RUNTIME_PROJECT", SecurityElement.Escape(runtime)).Replace("ENGINE_EDITOR_PROJECT", SecurityElement.Escape(editor)).Replace("ENGINE_ASSET_COOKING_TARGETS", SecurityElement.Escape(cooking)).Replace("ENGINE_INSTALLED_PLUGINS_TARGETS", SecurityElement.Escape(installedPlugins));
     File.WriteAllText(target, contents);
 }
 Console.WriteLine($"Created {name}: {destination}");

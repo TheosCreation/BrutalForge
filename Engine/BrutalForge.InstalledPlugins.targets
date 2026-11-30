@@ -1,0 +1,47 @@
+<Project>
+  <!--
+    Builds the plugins an editor loads, so running the editor picks up plugin changes.
+    Editors load plugins from <game>/Packages/Installed, not from build output. Every installed BrutalForge.*.dll whose project
+    exists in the Plugins checkout beside the engine (Plugins/<Area>/<Name>/<Name>.csproj) becomes a build-only reference, and
+    after the build its fresh assembly replaces the installed copies (restart a running editor to load them).
+    Imported by BrutalForge.Editor (every game under Games/) and by game Editor projects (that game). Settings:
+      BrutalForgeInstalledPlugins: the Packages/Installed folder; wildcards allowed. Default: the game beside the Editor project.
+      BrutalForgePluginsFolder: the Plugins checkout. Default: Plugins/ beside the engine.
+      InstalledPluginRefreshConfiguration: the one configuration that does this (Debug), as in Directory.Build.targets.
+      SkipInstalledPluginRefresh=true: turns it off.
+    Without a Plugins checkout or installed plugins it does nothing, so the engine still builds on its own.
+  -->
+  <PropertyGroup>
+    <BrutalForgeInstalledPlugins Condition="'$(BrutalForgeInstalledPlugins)' == ''">$(MSBuildProjectDirectory)/../Packages/Installed</BrutalForgeInstalledPlugins>
+    <BrutalForgePluginsFolder Condition="'$(BrutalForgePluginsFolder)' == ''">$(MSBuildThisFileDirectory)../Plugins</BrutalForgePluginsFolder>
+    <InstalledPluginRefreshConfiguration Condition="'$(InstalledPluginRefreshConfiguration)' == ''">Debug</InstalledPluginRefreshConfiguration>
+  </PropertyGroup>
+  <Target Name="AddInstalledPluginProjects" BeforeTargets="AssignProjectConfiguration"
+          Condition="'$(SkipInstalledPluginRefresh)' != 'true' and '$(Configuration)' == '$(InstalledPluginRefreshConfiguration)' and Exists('$(BrutalForgePluginsFolder)')">
+    <ItemGroup>
+      <_InstalledPluginDll Include="$(BrutalForgeInstalledPlugins)/*/*/BrutalForge.*.dll" />
+    </ItemGroup>
+    <!-- A property, not an item transform, so the <Area> wildcard expands. -->
+    <PropertyGroup>
+      <_InstalledPluginProjectPatterns>@(_InstalledPluginDll->'$(BrutalForgePluginsFolder)/*/%(Filename)/%(Filename).csproj')</_InstalledPluginProjectPatterns>
+    </PropertyGroup>
+    <ItemGroup>
+      <_InstalledPluginProjectCandidate Include="$(_InstalledPluginProjectPatterns)" />
+      <_InstalledPluginProjectCandidate Remove="@(_InstalledPluginProjectCandidate)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <RemoveDuplicates Inputs="@(_InstalledPluginProjectCandidate->'%(FullPath)')">
+      <Output TaskParameter="Filtered" ItemName="_InstalledPluginProject" />
+    </RemoveDuplicates>
+    <!-- Private="false" keeps the plugins' files out of this project's output; OutputItemType collects their built assemblies. -->
+    <ItemGroup>
+      <ProjectReference Include="@(_InstalledPluginProject)" ReferenceOutputAssembly="false" Private="false" OutputItemType="_InstalledPluginAssembly" />
+    </ItemGroup>
+  </Target>
+  <!-- Plugin builds refresh Games/*/Packages/Installed themselves (Directory.Build.targets); this also covers a game elsewhere. -->
+  <Target Name="RefreshInstalledPluginCopies" AfterTargets="Build" Condition="'@(_InstalledPluginAssembly)' != ''">
+    <ItemGroup>
+      <_InstalledPluginRefresh Include="$(BrutalForgeInstalledPlugins)/*/*/%(_InstalledPluginAssembly.Filename)%(_InstalledPluginAssembly.Extension)" Source="%(_InstalledPluginAssembly.FullPath)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_InstalledPluginRefresh->'%(Source)')" DestinationFiles="@(_InstalledPluginRefresh)" SkipUnchangedFiles="true" ContinueOnError="WarnAndContinue" />
+  </Target>
+</Project>

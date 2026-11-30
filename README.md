@@ -107,7 +107,7 @@ as scene scripts; see [Scene scripts](#scene-scripts) and the
 [Script Reference](https://theoscreation.github.io/BrutalForge/).
 
 `Templates/EmptyGame` is also a standard `dotnet new` template. Outside this repository,
-pass its `EngineRuntimeProject`/`EngineEditorProject`/`EngineAssetCookingTargets` parameters,
+pass its `EngineRuntimeProject`/`EngineEditorProject`/`EngineAssetCookingTargets`/`EngineInstalledPluginsTargets` parameters,
 or use `New-Game.ps1`, which writes the correct relative engine references.
 
 ## Create a plugin
@@ -130,7 +130,10 @@ component and the `plugin.json` manifest) and `Plugins/Water/BrutalForge.Water.E
 `IEditorPlugin` with a menu item). Put its checks in `Plugins/Water/Tests` and its documentation
 in `Plugins/Water/README.md`. `Build-PluginPackage.ps1` builds it, writes the `.bfplugin` archive
 and catalog entry, and can install it straight into a game; editor builds package every plugin
-automatically. Enable it in the editor under **Project > Package Manager**.
+automatically. Enable it in the editor under **Project > Package Manager**. Once it is installed, a Debug
+build of the game's Editor project (or of `BrutalForge.Editor`, for every game under `Games/`) also builds
+the plugin from `Plugins/` and refreshes the installed copy (`Engine/BrutalForge.InstalledPlugins.targets`),
+so running the editor picks up plugin changes.
 
 A plugin can be pure C#, or wrap existing libraries:
 

@@ -28,7 +28,8 @@ public sealed partial class EditorApp
         DrawAssetThumbnail = DrawAssetThumbnail,
         CreateMaterial = CreateMaterialAsset,
         InspectAsset = reference => Try(() => SelectAsset(reference)),
-        Selection = () => play == null ? HierarchySelectedNodes() : []
+        Selection = () => play == null ? HierarchySelectedNodes() : [],
+        NewObjectParent = () => EditableSceneRoot
     }));
 
     /// <summary>

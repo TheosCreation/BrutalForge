@@ -310,8 +310,8 @@ public sealed partial class EditorApp
                 if (texture == 0 && play == null && viewport != null)
                 {
                     ApplyAnimationTimelinePreview();
-                    // TrenchBroom-style grid on brush faces, at the snap step (SceneGrid.cs).
-                    viewport.SetFaceGrid(showGrid ? moveSnapStep : 0);
+                    // TrenchBroom-style grid on brush faces, at the snap step (SceneGrid.cs), while a tool's mode (CSG) asks for it.
+                    viewport.SetFaceGrid(showGrid && sceneTools.Any(tool => tool.ShowsFaceGrid()) ? moveSnapStep : 0);
                     viewport.SetViewMode(sceneViewMode);
                     texture = viewport.Render(camera, (int)size.X, (int)size.Y, framebuffer, showGrid);
                 }

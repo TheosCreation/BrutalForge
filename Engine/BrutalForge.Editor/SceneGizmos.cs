@@ -59,7 +59,7 @@ public sealed partial class EditorApp
         ToolbarNext(UiPixels(52));
         ImGui.SetNextItemWidth(UiPixels(52));
         ImGui.DragFloat("##move-snap-step"u8, ref moveSnapStep, .05f, SceneGridSteps.Smallest, 100, "%g"u8, ImGuiSliderFlags.AlwaysClamp);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Grid size (snap step), also drawn on brush faces. + / - or ] / [ double and halve it; 1-9 pick TrenchBroom's 1-256 unit grids (1/32 m to 8 m); 0 shows the grid, Alt+0 toggles snapping."u8);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Grid size (snap step), also drawn on brush faces in CSG mode. + / - or ] / [ double and halve it; 1-9 pick TrenchBroom's 1-256 unit grids (1/32 m to 8 m); 0 shows the grid, Alt+0 toggles snapping."u8);
         if (SceneToolbarIcon("collision", "Stop movement at scene geometry (trigger colliders ignored)", stopAtCollisions)) stopAtCollisions = !stopAtCollisions;
         ToolbarNext(UiPixels(160));
         ImGui.SetNextItemWidth(UiPixels(160));
@@ -81,6 +81,10 @@ public sealed partial class EditorApp
                 if (ImGui.Selectable(U8.Get(mode.ToString()), sceneViewMode == mode)) sceneViewMode = mode;
             ImGui.EndCombo();
         }
+        // Scene tools' own toolbar buttons (the CSG mode toggle).
+        if (play == null)
+            foreach (var tool in sceneTools)
+                Try(tool.DrawToolbar);
     }
     private bool SceneToolbarIcon(string icon, string tooltip, bool active = false, bool first = false)
     {

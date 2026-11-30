@@ -19,6 +19,7 @@
   "symbols": {
     "EngineRuntimeProject": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.Runtime/BrutalForge.Runtime.csproj", "replaces": "ENGINE_RUNTIME_PROJECT" },
     "EngineEditorProject": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.Editor/BrutalForge.Editor.csproj", "replaces": "ENGINE_EDITOR_PROJECT" },
-    "EngineAssetCookingTargets": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.AssetCooking.targets", "replaces": "ENGINE_ASSET_COOKING_TARGETS" }
+    "EngineAssetCookingTargets": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.AssetCooking.targets", "replaces": "ENGINE_ASSET_COOKING_TARGETS" },
+    "EngineInstalledPluginsTargets": { "type": "parameter", "datatype": "text", "defaultValue": "../../../Engine/BrutalForge.InstalledPlugins.targets", "replaces": "ENGINE_INSTALLED_PLUGINS_TARGETS" }
   }
 }

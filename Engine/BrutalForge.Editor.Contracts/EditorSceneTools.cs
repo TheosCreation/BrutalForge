@@ -24,6 +24,13 @@ public interface IEditorSceneTool
     void DrawWindows() { }
     /// <summary>True while the tool reads the number keys in the Scene view (e.g. element modes), so they do not set the grid size.</summary>
     bool UsesNumberKeys() => false;
+    /// <summary>
+    /// Draws the tool's buttons at the end of the Scene view toolbar (e.g. a mode toggle). The cursor follows the last toolbar
+    /// item: call <c>ImGui.SameLine()</c> before each item, and draw nothing when there is nothing to show.
+    /// </summary>
+    void DrawToolbar() { }
+    /// <summary>True while the tool wants the snap grid drawn on brush faces in the Scene view (e.g. a CSG editing mode).</summary>
+    bool ShowsFaceGrid() => false;
 }
 /// <summary>A project asset as listed by the editor's content index.</summary>
 public sealed record EditorAssetEntry(string Id,string Name,string Type,string Path);
@@ -65,4 +72,7 @@ public sealed class EditorSceneToolContext
     public Action<string> InspectAsset { get; init; } = _ => { };
     /// <summary>The selected scene objects (the hierarchy's multi-selection), empty while playing.</summary>
     public Func<IReadOnlyList<AssetNode>> Selection { get; init; } = () => [];
+    /// <summary>The parent new scene objects go under: the in-game editor's editable root (only its children can be
+    /// selected and saved there), or null for the scene root.</summary>
+    public Func<AssetNode?> NewObjectParent { get; init; } = () => null;
 }
