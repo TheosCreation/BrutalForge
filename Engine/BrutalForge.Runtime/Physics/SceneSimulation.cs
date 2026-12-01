@@ -63,6 +63,16 @@ public abstract class SceneSimulation : PhysicsWorld, IRenderWorld
     {
     }
     /// <summary>Physics has moved and the scripts' after-physics phase has run.</summary>
+    /// <summary>
+    /// Right after the physics step, before the scene's moving objects take the bodies' poses: the place to move bodies
+    /// yourself (e.g. carry props through a portal) through <see cref="DynamicBodies"/>, <c>SetBodyPose</c> and
+    /// <c>SetBodyLinearVelocity</c>.
+    /// </summary>
+    protected virtual void AfterPhysicsStep(float dt)
+    {
+    }
+    /// <summary>The scene's own enabled dynamic bodies (rigidbody props), without hinged doors.</summary>
+    internal IEnumerable<EntityBodies.DynamicBody> DynamicBodies => SourceBodies?.Dynamic ?? [];
     protected virtual void AfterPhysics(float dt)
     {
     }
@@ -80,11 +90,17 @@ public abstract class SceneSimulation : PhysicsWorld, IRenderWorld
             timer.Restart();
         }
         // Build new bodies first so a failed import leaves the current level intact.
-        var staged = StageStaticCollision(map.Collision);
+        var brushRange = map.ReplaceableBrushPreview ? map.BrushCollision : null;
+        var staged = StageStaticCollision(brushRange is { } range && range.Count > 0
+            ? map.Collision.Take(range.Start).Concat(map.Collision.Skip(range.Start + range.Count)).ToArray()
+            : map.Collision);
         Trace("physics static collision staged");
         EntityBodies? nextBodies = null;
+        StagedCollision? brushes = null;
         try
         {
+            if (brushRange is { Count: > 0 } brush)
+                brushes = StageStaticCollision(map.Collision.GetRange(brush.Start, brush.Count));
             if (map.GameData != null)
                 nextBodies = new(this, map);
             Trace("physics source systems created");
@@ -93,10 +109,12 @@ public abstract class SceneSimulation : PhysicsWorld, IRenderWorld
         {
             nextBodies?.Dispose();
             DiscardStaged(staged);
+            if (brushes != null) DiscardStaged(brushes);
             throw;
         }
         ClearLevel();
         CommitStaticCollision(staged);
+        CommitBrushPreviewCollision(brushes);
         SourceBodies = nextBodies;
         try
         {
@@ -155,8 +173,17 @@ public abstract class SceneSimulation : PhysicsWorld, IRenderWorld
     internal void SetAuthoringMap(SceneGeometry map)
     {
         SetPreviewMap(map);
-        SetStaticRays(map.Collision);
+        if (map.ReplaceableBrushPreview && map.BrushCollision is { Count: > 0 } brush)
+        {
+            SetStaticRays(map.Collision.Take(brush.Start).Concat(map.Collision.Skip(brush.Start + brush.Count)).ToArray());
+            CommitBrushPreviewCollision(new StagedCollision([], new TriangleBvh(map.Collision.GetRange(brush.Start, brush.Count))));
+        }
+        else SetStaticRays(map.Collision);
     }
+
+    internal void ReplaceBrushPreviewCollision(IReadOnlyCollection<CollisionTriangle> triangles, TriangleBvh rays, bool rayOnly)
+        => CommitBrushPreviewCollision(triangles.Count == 0 ? null
+            : new StagedCollision(rayOnly ? [] : CreateStaticGeometry(triangles), rays));
 
     internal void RefreshAuthoringRays()
     {
@@ -207,8 +234,7 @@ public abstract class SceneSimulation : PhysicsWorld, IRenderWorld
         ScriptRuntime.CompleteStep(dt);
         BeforePhysics(dt);
         simulation.StepSimulation(dt);
-        if (Map?.RuntimeState is { } state)
-            SourceBodies?.TransferThroughRifts(state);
+        AfterPhysicsStep(dt);
         SourceBodies?.SyncDynamicBodies();
         ScriptRuntime.AfterPhysics(dt);
         AfterPhysics(dt);

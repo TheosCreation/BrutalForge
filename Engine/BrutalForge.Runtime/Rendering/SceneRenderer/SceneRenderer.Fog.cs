@@ -31,7 +31,8 @@ public sealed partial class SceneRenderer
     }
 
     internal SceneGeometry? fogMap;
-    internal (string Id, AssetNode Component)[] fogCandidates = [];
+    internal readonly List<(string Id, AssetNode Component)> fogCandidates = [];
+    private static readonly ConditionalWeakTable<AssetNode, LightingValues<FogSettings?>> fogValues = new();
     internal FogSettings fog = FogSettings.None;
     internal long nextFogScan;
 
@@ -44,36 +45,52 @@ public sealed partial class SceneRenderer
     {
         var map = world.Scene;
         // Rescan for a new map, for edited (replaced) Fog nodes, and a few times a second for Fog objects added in place.
-        if (!ReferenceEquals(map, fogMap) || Environment.TickCount64 >= nextFogScan
-            || fogCandidates.Any(candidate => Detached(candidate.Component, map?.GameData)))
+        var root = map?.GameData;
+        if (!ReferenceEquals(map, fogMap) || Environment.TickCount64 >= nextFogScan || FogDetached(root))
         {
             fogMap = map;
             nextFogScan = Environment.TickCount64 + 250;
-            fogCandidates = map?.GameData == null ? [] : map.GameData.Descendants("entity")
-                .SelectMany(e => e.Children("component").Where(IsFogComponent).Select(c => ((string)e.Property("id")!, c))).ToArray();
+            fogCandidates.Clear();
+            for (var node = root?.FirstChild; node != null; node = node.NextInSubtree(root!))
+                if (node.Name == "component" && node.Parent is { Name: "entity" } entity && IsFogComponent(node))
+                    fogCandidates.Add(((string)entity.Property("id")!, node));
         }
         var state = map?.RuntimeState;
         foreach (var (id, component) in fogCandidates)
         {
             if ((bool?)component.Property("enabled") == false)
                 continue;
-            if (state != null ? !state.Visible(id) : component.Parent?.AncestorsAndSelf("entity").Any(e => (bool?)e.Property("active") == false) == true)
+            if (state != null ? !state.Visible(id) : !AuthoredActive(component.Parent))
                 continue;
-            var settings = new Fog();
-            try
-            {
-                ComponentAuthoring.Apply(settings, component, static (_, _) => null);
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                continue; // A half-typed value in the inspector; keep the scene drawing.
-            }
-            static float Finite(float value, float fallback) => float.IsFinite(value) ? value : fallback;
-            var color = float3.Clamp(new(Finite(settings.Color.R, .5f), Finite(settings.Color.G, .5f), Finite(settings.Color.B, .5f)), float3.Zero, float3.One);
-            return new((int)settings.Mode + 1, Math.Max(0, Finite(settings.Start, 0)), Math.Max(0, Finite(settings.End, 300)),
-                Math.Max(0, Finite(settings.Density, .01f)), color, Math.Clamp(Finite(settings.SkyFog, 1), 0, 1));
+            if (fogValues.GetValue(component, static node => LightingValues<FogSettings?>.Watch(node, ReadFog)).Value is { } settings)
+                return settings;
         }
         return FogSettings.None;
+    }
+
+    private bool FogDetached(AssetNode? root)
+    {
+        foreach (var candidate in fogCandidates)
+            if (Detached(candidate.Component, root))
+                return true;
+        return false;
+    }
+
+    private static FogSettings? ReadFog(AssetNode component)
+    {
+        var settings = new Fog();
+        try
+        {
+            ComponentAuthoring.Apply(settings, component, static (_, _) => null);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null; // A half-typed value in the inspector; keep the scene drawing.
+        }
+        static float Finite(float value, float fallback) => float.IsFinite(value) ? value : fallback;
+        var color = float3.Clamp(new(Finite(settings.Color.R, .5f), Finite(settings.Color.G, .5f), Finite(settings.Color.B, .5f)), float3.Zero, float3.One);
+        return new((int)settings.Mode + 1, Math.Max(0, Finite(settings.Start, 0)), Math.Max(0, Finite(settings.End, 300)),
+            Math.Max(0, Finite(settings.Density, .01f)), color, Math.Clamp(Finite(settings.SkyFog, 1), 0, 1));
     }
 
     /// <summary>

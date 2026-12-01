@@ -75,9 +75,9 @@ public sealed class SceneDocument
     {
         if (source.Name != "entity") throw new ArgumentException("Expected an entity hierarchy.", nameof(source));
         if (parent != null && !parent.AncestorsAndSelf().Contains(Root)) throw new InvalidOperationException("Parent belongs to another scene.");
-        var instance = SceneObjects.CloneHierarchy([source])[0];
+        var instance = SceneObjects.CloneHierarchy(source);
         if (name != null) instance.SetProperty("name", name);
-        (parent ?? Root).Add(instance);
+        (parent ?? Root).Append(instance);
         return instance;
     }
     public void Save(string path)
@@ -86,41 +86,57 @@ public sealed class SceneDocument
         Documents.AssetDocument.Save(path, Root);
     }
     public AssetNode CreateEntity(string name, AssetNode? parent = null)
+        => CreateEntityWithId(Guid.NewGuid().ToString("N"), name, parent);
+
+    internal AssetNode CreateEntityWithId(string id, string name, AssetNode? parent = null, bool runtimePose = false)
     {
         if (Root.Name == "prefab" && parent == null)
             parent = Root.Child("entity");
-        if (parent != null && !parent.AncestorsAndSelf().Contains(Root))
+        if (parent != null && parent.Root != Root)
             throw new InvalidOperationException("The parent must belong to this document.");
-        var entity = new AssetNode("entity", new AssetProperty("id", Guid.NewGuid().ToString("N")), new AssetProperty("name", name), new AssetProperty("active", true),
-            new AssetNode("transform", new AssetProperty("position", "0 0 0"), new AssetProperty("rotation", "0 0 0 1"), new AssetProperty("scale", "1 1 1")));
+        var entity = new AssetNode("entity");
+        entity.AddLoadedProperty("id", id);
+        entity.AddLoadedProperty("name", name);
+        entity.AddLoadedProperty("active", "true");
+        var transform = new AssetNode("transform");
+        if (runtimePose)
+            SceneTransform.AddRuntimePose(transform);
+        else
+        {
+            transform.AddLoadedProperty("position", "0 0 0");
+            transform.AddLoadedProperty("rotation", "0 0 0 1");
+        }
+        transform.AddLoadedProperty("scale", "1 1 1");
         if (Root.Name == "level")
-            entity.Child("transform")!.SetProperty("native", true);
-        (parent ?? Root).Add(entity);
+            transform.AddLoadedProperty("native", "true");
+        entity.AppendLoaded(transform);
+        (parent ?? Root).Append(entity);
         if (parent != null && SceneObjects.CanvasFor(parent) != null)
             SceneObjects.SetRectTransform(entity, true);
         return entity;
     }
     public static float3 Vector(string? value, float3 fallback = default)
     {
-        var parts = value?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts?.Length != 3)
+        var text = value.AsSpan();
+        Span<Range> parts = stackalloc Range[4];
+        if (text.Split(parts, ' ', StringSplitOptions.RemoveEmptyEntries) != 3)
             return fallback;
-        float3 v = new float3(float.Parse(parts[0], CultureInfo.InvariantCulture), float.Parse(parts[1], CultureInfo.InvariantCulture), float.Parse(parts[2], CultureInfo.InvariantCulture));
+        float3 v = new(float.Parse(text[parts[0]], CultureInfo.InvariantCulture), float.Parse(text[parts[1]], CultureInfo.InvariantCulture),
+            float.Parse(text[parts[2]], CultureInfo.InvariantCulture));
         if (!float.IsFinite(v.LengthSquared()))
             throw new InvalidDataException("Vectors must be finite.");
         return v;
     }
-    public static string Text(float3 v) => FormattableString.Invariant($"{v.X:R} {v.Y:R} {v.Z:R}");
+    public static string Text(float3 v) => string.Create(CultureInfo.InvariantCulture, $"{v.X:R} {v.Y:R} {v.Z:R}");
     public static float4x4 World(AssetNode entity)
     {
-        var root = entity.Ancestors().LastOrDefault() ?? entity;
+        var root = entity.Root;
         var transforms = worldTransforms.GetValue(root, static key => new WorldTransforms(key)).Values;
         if (transforms.TryGetValue(entity, out var cached))
             return cached;
         var t = entity.Child("transform");
-        var q = ((string?)t?.Property("rotation") ?? "0 0 0 1").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray();
         float3 scale = Vector((string?)t?.Property("scale"), float3.One);
-        floatQuat rotation = new floatQuat(q[0], q[1], q[2], q[3]);
+        var rotation = SceneTransform.ReadLocalRotation(t);
         if (entity.Child("rect-transform") is { } rect)
         {
             var value = UI.RectTransform.From(rect);

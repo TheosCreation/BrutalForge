@@ -244,7 +244,7 @@ public sealed partial class EditorApp
         {
             DeleteSelectionShortcut(false);
             var wasUiMode = uiMode;
-            if (SceneToolbarIcon("ui", "2D UI editing", uiMode, first: true))
+            if (SceneToolbarIcon("2d", "2D view", uiMode, first: true))
             {
                 uiMode = !uiMode;
                 if (wasUiMode && !uiMode && viewportRefreshDeferred)
@@ -772,7 +772,15 @@ public sealed partial class EditorApp
         }
         var preview = viewport as IUiSceneViewport;
         var renderedUi = preview?.HasUiPreview == true;
-        if (renderedUi)
+        if (!renderedUi)
+        {
+            // No game-specific preview: draw the scene's canvases with the runtime UI renderer.
+            draw.AddRectFilled(start, start + canvasSize, new ImColor8(32, 36, 45));
+            var seconds = animateUiPreview ? ImGui.GetTime() - uiPreviewStarted : 0;
+            var previewSize = size * canvasZoom;
+            renderedUi = DrawCanvasPreview(origin + (size - previewSize) * .5f + canvasPan, previewSize, seconds);
+        }
+        else
         {
             var previewSize = size * canvasZoom;
             var previewOrigin = origin + (size - previewSize) * .5f + canvasPan;
@@ -785,8 +793,6 @@ public sealed partial class EditorApp
                 draw.AddRectFilled(previewOrigin, previewOrigin + previewSize, new ImColor8(32, 36, 45));
             Try(() => preview!.DrawUi(document.Scene.Root, previewOrigin, previewSize, seconds));
         }
-        else
-            draw.AddRectFilled(start, start + canvasSize, new ImColor8(32, 36, 45));
         draw.AddRect(start, start + canvasSize, new ImColor8(130, 170, 220, 230), 0, ImDrawFlags.None, 1.5f);
         var nodes = document.Scene.Entities.Where(e => RectDataFor(e) != null && CanvasFor(e) != null).ToArray();
         foreach (var node in nodes)

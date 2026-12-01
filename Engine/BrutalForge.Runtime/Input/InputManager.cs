@@ -230,6 +230,8 @@ public sealed class InputManager : IDisposable
             throw new ArgumentOutOfRangeException(nameof(controlIndex));
         if (!bindings.TryGetValue(name, out var binding))
             return 0;
+        var maximum = 0f;
+        var found = false;
         foreach (var profile in binding.Controls)
         {
             if (controlIndex >= profile.Length)
@@ -238,14 +240,25 @@ public sealed class InputManager : IDisposable
                 return -1;
             if (profile[controlIndex] == MouseWheelDown && Scroll < 0)
                 return 1;
+            if (profile[controlIndex] is MouseWheelUp or MouseWheelDown)
+                continue;
+            var value = ControlValue(profile[controlIndex]);
+            if (!found || value > maximum || float.IsNaN(maximum))
+                maximum = value;
+            found = true;
         }
-        return binding.Controls.Where(profile => controlIndex < profile.Length
-            && profile[controlIndex] is not (MouseWheelUp or MouseWheelDown))
-            .Select(profile => ControlValue(profile[controlIndex])).DefaultIfEmpty().Max();
+        return maximum;
     }
     /// <summary>Tests whether any control in any current set for an action is held.</summary>
-    public bool ActionDown(string name) => bindings.TryGetValue(name, out var binding)
-        && binding.Controls.Any(controls => controls.Any(ControlDown));
+    public bool ActionDown(string name)
+    {
+        if (bindings.TryGetValue(name, out var binding))
+            foreach (var controls in binding.Controls)
+                foreach (var control in controls)
+                    if (ControlDown(control))
+                        return true;
+        return false;
+    }
     /// <summary>Replaces an action's alternative control sets.</summary>
     public void SetActionBindings(string name, IEnumerable<int[]> controls)
     {
@@ -422,8 +435,13 @@ public sealed class InputManager : IDisposable
         float2 mouseDelta = PointerCaptured
             ? focused ? pointer!.ReadDelta() : float2.Zero
             : initialized && Focused ? position - MousePosition : float2.Zero;
-        CaptureFrame(control => control < 0 ? window.GetMouseButton((GlfwMouseButton)(-control - 1)) == GlfwButtonAction.Press : window.GetKey((GlfwKey)control) != GlfwKeyAction.Release,
-            position, mouseDelta, scroll, focused);
+        RebindingCompletedThisFrame = false;
+        Array.Copy(controls, previous, controls.Length);
+        for (var key = 32; key < 349; key++)
+            controls[key] = focused && window.GetKey((GlfwKey)key) != GlfwKeyAction.Release;
+        for (var button = 0; button < 8; button++)
+            controls[349 + button] = focused && window.GetMouseButton((GlfwMouseButton)button) == GlfwButtonAction.Press;
+        CompleteCaptureFrame(position, mouseDelta, scroll, focused);
     }
     /// <summary>Captures a supplied device snapshot, also supporting hosts and deterministic tests without GLFW.</summary>
     public void CaptureFrame(Func<int, bool> controlDown, float2 mousePosition, float2 mouseDelta, float scroll, bool focused)

@@ -487,7 +487,7 @@ public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysic
         if (ray.Translation.LengthSquared() <= 1e-12f)
             throw new ArgumentOutOfRangeException(nameof(ray), "A ray translation must have non-zero length.");
         var cast = new RRayCast { Origin = B(ray.Origin), Direction = B(ray.Translation) };
-        var results = new RayCastResult[32];
+        Span<RayCastResult> results = stackalloc RayCastResult[32];
         uint count;
         while (true)
         {
@@ -521,7 +521,7 @@ public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysic
         if (ray.Translation.LengthSquared() <= 1e-12f)
             throw new ArgumentOutOfRangeException(nameof(ray), "A ray translation must have non-zero length.");
         var cast = new RRayCast { Origin = B(ray.Origin), Direction = B(ray.Translation) };
-        var results = new RayCastResult[32];
+        Span<RayCastResult> results = stackalloc RayCastResult[32];
         uint count;
         while (true)
         {
@@ -530,6 +530,8 @@ public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysic
                 break;
             results = new RayCastResult[checked((int)count)];
         }
+        if (count == 0)
+            return [];
         var normal = Normalize(-ray.Translation);
         var hits = new List<PhysicsQueryHit3D>(checked((int)count));
         for (var index = 0; index < count; index++)
@@ -564,7 +566,7 @@ public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysic
             CenterOfMassStart = float4x4.CreateTranslation(origin),
             ShapeWorldBounds = new AABox { Min = B(origin - extents), Max = B(origin + extents) }
         };
-        var results = new ShapeCastResult[32];
+        Span<ShapeCastResult> results = stackalloc ShapeCastResult[32];
         uint count;
         while (true)
         {
@@ -599,7 +601,7 @@ public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysic
         ValidateNeutralVector(center, nameof(center));
         if (!float.IsFinite(radius) || radius <= 0)
             throw new ArgumentOutOfRangeException(nameof(radius));
-        var results = new uint[32];
+        Span<uint> results = stackalloc uint[32];
         uint count;
         while (true)
         {
@@ -608,14 +610,21 @@ public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysic
                 break;
             results = new uint[checked((int)count)];
         }
-        var bodiesFound = new List<PhysicsBodyId3D>(checked((int)count));
+        if (count == 0)
+            return [];
+        Span<PhysicsBodyId3D> hits = count <= 32 ? stackalloc PhysicsBodyId3D[32] : new PhysicsBodyId3D[checked((int)count)];
+        var unique = count > 32 ? new HashSet<uint>() : null;
+        var written = 0;
         for (var index = 0; index < count; index++)
         {
-            var body = new PhysicsBodyId3D(Backend, results[index]);
-            if ((includeSensors || !Bodies.IsSensor(results[index])) && InMask(results[index], layerMask))
-                bodiesFound.Add(body);
+            var id = results[index];
+            if (!includeSensors && Bodies.IsSensor(id) || !InMask(id, layerMask))
+                continue;
+            var body = new PhysicsBodyId3D(Backend, id);
+            if (unique != null ? unique.Add(id) : !hits[..written].Contains(body))
+                hits[written++] = body;
         }
-        return bodiesFound.Distinct().ToArray();
+        return hits[..written].ToArray();
     }
 
     public PhysicsCharacterId3D CreateCharacter(PhysicsCharacterSettings3D settings, float3 position)

@@ -54,7 +54,6 @@ public sealed partial class SceneRenderer
         DrawSceneVisuals(view.World, view.Eye, view.BillboardEye, view.BillboardForward, view.Alpha, view.Clip, view.ViewProjection);
         foreach (var feature in features)
             feature.DrawEffects(view);
-        DrawRuntimeScenePreview();
         foreach (var feature in features)
             feature.DrawActors(view);
     }
@@ -66,12 +65,12 @@ public sealed partial class SceneRenderer
     internal void DrawGameShadowCasters(IRenderWorld world, float3 eye, float3 forward, float alpha, float4x4 lightSpace, int2 size, ViewFrustum frustum)
         => DrawSceneObjects(new(world, eye, forward, float3.UnitY, alpha, float4.Zero, lightSpace, eye, forward, size), frustum);
 
-    /// <summary>The transparent pass: level boundaries, blended surfaces sorted with particles, then the features'.</summary>
+    /// <summary>The transparent pass: the features' first, blended surfaces sorted with particles, then the features' last.</summary>
     internal void DrawGameTransparent(IRenderWorld world, float3 eye, float3 forward, float alpha, float4 clip,
         float4x4 viewProjection, float3 billboardEye, float3 billboardForward, ViewFrustum frustum)
     {
-        foreach (var boundary in sceneVisualFrame.Boundaries)
-            DrawLevelBoundary(boundary, eye, world.Time, clip, viewProjection);
+        foreach (var feature in features)
+            feature.BeginTransparent(world, eye, clip, viewProjection);
         DrawTransparentScene(world, alpha, billboardEye, billboardForward, frustum);
         foreach (var feature in features)
             feature.DrawTransparent(world, eye, forward);
@@ -92,7 +91,13 @@ public sealed partial class SceneRenderer
         foreach (var feature in features)
             feature.EndSurfaces(world);
     }
-    internal void ShadersReloaded() => ResetParticleCompute();
+    internal void ShadersReloaded()
+    {
+        ResetParticleCompute();
+        // The first compile runs before the features exist.
+        foreach (var feature in features ?? [])
+            feature.ShadersReloaded();
+    }
 
     internal void SceneEnvironmentChanged(SceneGeometry? scene)
     {
@@ -118,7 +123,7 @@ public sealed partial class SceneRenderer
     {
         ClearBulletTrails();
         ClearAuthoredParticles();
-        ClearKeyChains();
+        ClearRibbons();
         foreach (var feature in features)
             feature.ClearVisuals();
     }

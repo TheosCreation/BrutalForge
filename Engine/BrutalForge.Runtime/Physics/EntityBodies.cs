@@ -9,7 +9,7 @@ namespace BrutalForge.Runtime.Physics;
 
 /// <summary>
 /// A loaded scene's own bodies: colliders of moving parts, rigidbodies and their hinges. Keeps the scene's transforms in step
-/// with the simulation, carries props through portals, and answers rays against the moving parts.
+/// with the simulation, and answers rays against the moving parts.
 /// </summary>
 internal sealed class EntityBodies : IDisposable, IRigidbodySource, IHingeJointSource
 {
@@ -347,71 +347,17 @@ internal sealed class EntityBodies : IDisposable, IRigidbodySource, IHingeJointS
             state.SetRuntimeWorld(id, worldTransform);
         }
     }
-    private readonly Dictionary<uint, float3> riftCenters = [];
-    private readonly Dictionary<uint, string> riftExits = [];
-    internal int RiftTransfers { get; private set; }
-    /// <summary>Moves dynamic props through open, paired rifts: crossing the opening, or pressing into its trigger (rifts on walls).</summary>
-    internal void TransferThroughRifts(SceneRuntimeState state)
+    /// <summary>A scene prop's dynamic body: its physics id, entity, and centre and size in the body's own space.</summary>
+    internal readonly record struct DynamicBody(uint Id, string Entity, float3 LocalCenter, float3 LocalSize);
+    /// <summary>The enabled dynamic bodies, without hinged doors, for code that moves bodies after a step
+    /// (<see cref="SceneSimulation.AfterPhysicsStep"/>).</summary>
+    internal IEnumerable<DynamicBody> Dynamic
     {
-        var portals = state.Portals;
-        if (portals.Count == 0)
-            return;
-        foreach (var (id, entity) in dynamicOwners)
+        get
         {
-            if (disabled.Contains(entity) || playerDoors.ContainsKey(id))
-                continue;
-            var body = bodies[entity];
-            var pose = world.GetBodyState(id);
-            float3 center = pose.Position + float3.Transform(body.LocalCenter, pose.Rotation);
-            var previous = riftCenters.TryGetValue(id, out var last) ? last : center;
-            riftCenters[id] = center;
-            float3 half = body.LocalSize * .5f;
-            float Extent(float3 normal) => Math.Abs(float3.Dot(float3.Transform(float3.UnitX, pose.Rotation), normal)) * half.X
-                + Math.Abs(float3.Dot(float3.Transform(float3.UnitY, pose.Rotation), normal)) * half.Y
-                + Math.Abs(float3.Dot(float3.Transform(float3.UnitZ, pose.Rotation), normal)) * half.Z;
-            for (var index = 0; index < portals.Count; index++)
-            {
-                var rift = portals[index];
-                if (!rift.Open || rift.Pair is not { } pair || !state.Visible(rift.Id))
-                    continue;
-                var extent = Extent(rift.Forward);
-                var touching = rift.TouchesBody(center, extent);
-                if (riftExits.TryGetValue(id, out var exited) && exited == rift.Id)
-                {
-                    if (!touching)
-                        riftExits.Remove(id);
-                    continue;
-                }
-                var along = float3.Dot(rift.Forward, pose.LinearVelocity);
-                var side = along < -.01f ? 1 : along > .01f ? -1 : 0;
-                if (side == 0 || side < 0 && rift.RequireFrontEntry)
-                    continue;
-                var before = float3.Dot(previous - rift.Position, rift.Forward);
-                var now = float3.Dot(center - rift.Position, rift.Forward);
-                var crossed = before * now < 0 && rift.ContainsPoint(float3.Lerp(previous, center, before / (before - now)));
-                if (!crossed && !touching)
-                    continue;
-                float4x4 map = rift.ToPair;
-                float4x4 mapped = float4x4.CreateFromQuaternion(pose.Rotation) * float4x4.CreateTranslation(pose.Position) * map;
-                if (!float4x4.Decompose(mapped, out _, out floatQuat rotation, out float3 position))
-                    continue;
-                float3 velocity = float3.TransformNormal(pose.LinearVelocity, map);
-                float3 n = pair.Forward * (rift.TwoSided ? side : 1);
-                float3 exitCenter = position + float3.Transform(body.LocalCenter, rotation);
-                // Rigid mapping: the extent along the entry normal equals the extent along the exit normal.
-                var clearance = extent + rift.ExitOffset + rift.ExitExtraNudge;
-                var push = Math.Max(0, clearance - float3.Dot(n, exitCenter - pair.Position));
-                position += n * push;
-                var inward = float3.Dot(velocity, n);
-                if (inward < 0)
-                    velocity -= n * inward;
-                world.SetBodyPose(id, position, rotation);
-                world.SetBodyLinearVelocity(id, velocity);
-                riftCenters[id] = exitCenter + n * push;
-                riftExits[id] = pair.Id;
-                RiftTransfers++;
-                break;
-            }
+            foreach (var (id, entity) in dynamicOwners)
+                if (!disabled.Contains(entity) && !playerDoors.ContainsKey(id))
+                    yield return new(id, entity, bodies[entity].LocalCenter, bodies[entity].LocalSize);
         }
     }
     internal void PushFromPlayer(uint id, float3 playerVelocity, float3 contactPoint, float deltaTime)
@@ -476,8 +422,6 @@ internal sealed class EntityBodies : IDisposable, IRigidbodySource, IHingeJointS
         queryCandidates.Clear();
         pendingRigidbodies.Clear();
         dynamicOwners.Clear();
-        riftCenters.Clear();
-        riftExits.Clear();
         disabled.Clear();
     }
 }

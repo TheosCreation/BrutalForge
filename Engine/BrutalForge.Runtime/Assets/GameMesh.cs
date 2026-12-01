@@ -98,7 +98,7 @@ public sealed record GameMesh(SceneVertex[] Vertices, uint[][] Parts)
                         deltas[i] = V();
                         V();
                     }
-                    // The rift uses a single 100% target; retain that authored pose.
+                    // Surface morphs (SurfaceMorphs) use a single 100% target; retain that authored pose.
                     if (Math.Abs(weight - 100) < .001f)
                         morphs[name] = deltas;
                 }

@@ -3,6 +3,7 @@ using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Animation;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Scenes;
+using System.Runtime.CompilerServices;
 
 namespace BrutalForge.Runtime.Rendering;
 
@@ -143,7 +144,9 @@ public sealed partial class GameModel
     private JointTransform[]? controllerBlendPose;
     private bool controllerBlending;
     private float controllerBlendAmount;
-    public static string ControllerClip(AnimatorState state) => "controller/" + state.Name + "/" + state.Id;
+    private static readonly ConditionalWeakTable<AnimatorState, string> controllerClipKeys = new();
+    public static string ControllerClip(AnimatorState state)
+        => controllerClipKeys.GetValue(state, static state => "controller/" + state.Name + "/" + state.Id);
     public void InstallController(GameAssetCatalog assets, AnimatorController controller)
     {
         if (ReferenceEquals(installedController, controller))

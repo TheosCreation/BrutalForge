@@ -125,13 +125,8 @@ public sealed partial class SceneRenderer
         postProgram.Uniform(U("uExposure"), settings.ToneMapping == 0 ? Exposure * settings.Exposure / 1.25f : settings.Exposure);
         postProgram.Uniform(U("uTone"), settings.ToneMapping);
         postProgram.Uniform(U("uRetro"), RetroEffects ? 1 : 0);
-        postProgram.Uniform(U("uVoidConsumption"), Math.Clamp(sceneVisualFrame.VoidConsumption, 0, 1));
-        float3 voidFade = float3.Zero;
-        foreach (var boundary in sceneVisualFrame.Boundaries)
-            if (boundary.Style == LevelBoundaryStyle.DarkVoid && boundary.VoidEngulfDistance > 0
-                && (voidFade.Z == 0 || boundary.Height > voidFade.X))
-                voidFade = new(boundary.Height, boundary.VoidEngulfDistance, 1);
-        postProgram.Uniform(U("uVoidFade"), voidFade);
+        foreach (var feature in features)
+            feature.ApplyPostProcessing(postProgram, U);
         // The shader uses gl_VertexID; HUD attributes can point at an empty streaming buffer.
         postVao.Bind();
         DrawArrays(GlTopology.Triangles, 3);

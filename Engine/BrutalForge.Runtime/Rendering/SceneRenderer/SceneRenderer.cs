@@ -21,7 +21,7 @@ namespace BrutalForge.Runtime.Rendering;
 /// </summary>
 public sealed partial class SceneRenderer
 {
-    internal GlProgram worldProgram, hudProgram, hurtProgram;
+    internal GlProgram worldProgram, hudProgram;
     internal readonly record struct ScenePass(float4x4 View, float4x4 CullViewProjection, float4x4 SkyProjection, GameMaterial? Sky);
     /// <summary>
     /// The project's render pipeline asset id from Player Settings, set by the host (game session, scene-only player, editor
@@ -65,14 +65,41 @@ public sealed partial class SceneRenderer
     /// Whether a cached component node is no longer part of the loaded scene: the editor's Scene view applies edits by
     /// replacing an object's nodes with fresh copies, so a cache must be rebuilt when its nodes are detached.
     /// </summary>
-    internal static bool Detached(AssetNode node, AssetNode? root) => root == null || !ReferenceEquals(node.Ancestors().LastOrDefault(), root);
+    internal static bool Detached(AssetNode node, AssetNode? root) => node.Parent == null || node.Root != root;
     public bool RetroEffects = true;
     internal readonly SceneVisualFrame sceneVisualFrame = new();
     public float Ambient = 0.45f, Exposure = 1.25f;
+    /// <summary>
+    /// The file a renderer shader comes from: the game's shader folder (<see cref="ShaderDirectory"/>) when it has one of
+    /// that name, otherwise the engine's.
+    /// </summary>
+    internal static string ShaderFile(string name)
+    {
+        var game = Path.Combine(ShaderDirectory(), name);
+        return File.Exists(game) ? game : Path.Combine(EnginePaths.Shaders, name);
+    }
+    /// <summary>
+    /// Includes the game's shader folder overrides by name (e.g. <c>surface-effects.glsl</c>, the engine world shader's
+    /// hooks for a game's own surface modes), on top of <paramref name="includes"/>, which win.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string>? GameShaderIncludes(IReadOnlyDictionary<string, string>? includes)
+    {
+        var folder = ShaderDirectory();
+        if (!Directory.Exists(folder) || string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(EnginePaths.Shaders)), StringComparison.OrdinalIgnoreCase))
+            return includes;
+        var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.EnumerateFiles(folder, "*.glsl"))
+            merged[Path.GetFileName(file)] = file;
+        if (includes != null)
+            foreach (var (name, path) in includes)
+                merged[name] = path;
+        return merged;
+    }
     internal static GlProgram Compile(string stem, IReadOnlyDictionary<string, string>? includes = null)
     {
         using var vertex = CreateShader(GlShaderType.Vertex);
-        var source = Path.Combine(ShaderDirectory(), stem + ".glsl");
+        var source = ShaderFile(stem + ".glsl");
+        includes = GameShaderIncludes(includes);
         vertex.SetSource(ShaderSourceLoader.ReadFile(source, ShaderStage.Vertex, includes)).Compile();
         using var fragment = CreateShader(GlShaderType.Fragment);
         fragment.SetSource(ShaderSourceLoader.ReadFile(source, ShaderStage.Fragment, includes)).Compile();
@@ -83,7 +110,10 @@ public sealed partial class SceneRenderer
         }
         catch { program.Dispose(); throw; }
     }
-    /// <summary>The folder the renderer's GLSL comes from; the game points it at its shaders before renderers are created.</summary>
+    /// <summary>
+    /// The game's shader folder: files there replace the engine's renderer shaders and includes of the same name (see
+    /// <see cref="ShaderFile"/>); the engine's are used for the rest.
+    /// </summary>
     /// <summary>The game folder whose .cache holds baked data (ambient occlusion); null skips caching.</summary>
     public static Func<string?> ProjectRoot { get; set; } = () => null;
     public static Func<string> ShaderDirectory { get; set; } = () => EnginePaths.Shaders;
@@ -122,15 +152,19 @@ public sealed partial class SceneRenderer
         {
             get; init;
         }
-        public SceneVertex[]? RiftRest
+        /// <summary>Rest vertices of a morphing surface (see <see cref="MapSurface.Morph"/>).</summary>
+        public SceneVertex[]? MorphRest
         {
             get; init;
         }
-        public float3[]? RiftDeltas
+        /// <summary>Per-vertex morph offsets at full weight.</summary>
+        public float3[]? MorphDeltas
         {
             get; init;
         }
-        public float RiftAmount = -1;
+        /// <summary>The morph weight the uploaded vertices show; -1 before the first pose.</summary>
+        public float MorphWeight = -1;
+        internal SceneVertex[]? MorphPose;
         internal float3 boundsMin, boundsMax;
         internal readonly SceneRenderer renderer;
         public GpuMesh(SceneRenderer renderer, SceneVertex[] vertices, string material) : this(renderer, vertices, material, true) { }
@@ -160,14 +194,14 @@ public sealed partial class SceneRenderer
         }
         internal float3 Center => Chunked is { } chunked ? (chunked.Min + chunked.Max) * .5f : (boundsMin + boundsMax) * .5f;
         internal bool DynamicSkin;
-        public bool InView(ViewFrustum frustum, float4x4 pose) => DynamicSkin || RiftDeltas != null
+        public bool InView(ViewFrustum frustum, float4x4 pose) => DynamicSkin || MorphDeltas != null
             || (Chunked is { } chunked ? frustum.Intersects(chunked.Min, chunked.Max, pose) : frustum.Intersects(boundsMin, boundsMax, pose));
         public new void UpdatePose(SceneVertex[] vertices)
         {
             renderer.PoseUploads++;
             base.UpdatePose(vertices);
             // Editor previews move geometry (e.g. CSG edits); stale bounds would cull it wrongly.
-            if (RiftDeltas == null)
+            if (MorphDeltas == null)
             {
                 boundsMin = new(float.PositiveInfinity);
                 boundsMax = new(float.NegativeInfinity);
@@ -246,35 +280,37 @@ public sealed partial class SceneRenderer
             material = RuntimeMaterial(replacement);
             texture = MaterialTexture(material);
         }
-        // Plain rift openings have no close blend shape to collapse them, so a closed one is simply not drawn.
-        if (mesh.RiftDeltas == null && mesh.Entity is { } riftSurface && material.Shader.EndsWith("SH_RiftOpening", StringComparison.Ordinal)
-            && selectionMap?.RuntimeState?.RiftFor(riftSurface) is { Open: false })
-            return;
-        var collectibleAlpha = mesh.Entity is { } collectibleId
-            ? selectionMap?.RuntimeState?.CollectableOpacity.GetValueOrDefault(collectibleId, 1) ?? 1 : 1;
+        // Surfaces with a game's or plugin's shader: render features may hide them (e.g. a closed doorway's opening).
+        var custom = mesh.Entity != null ? CustomShader(material) : null;
+        if (custom != null)
+            foreach (var feature in features)
+                if (!feature.DrawsSurface(mesh, material))
+                    return;
+        var entityAlpha = mesh.Entity is { } opacityId
+            ? selectionMap?.RuntimeState?.EntityOpacity.GetValueOrDefault(opacityId, 1) ?? 1 : 1;
         var tint = colorOverride ?? material.Color;
-        tint.W *= collectibleAlpha;
+        tint.W *= entityAlpha;
         ApplyGameMaterial(material, tint);
         if (mesh.DoubleSided)
             Disable(GlCapability.CullFace);
-        if (collectibleAlpha < 1 && !material.Transparent)
+        if (entityAlpha < 1 && !material.Transparent)
         {
             Enable(GlCapability.Blend);
             BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             DepthMask(false);
         }
-        ApplySourceSurface(mesh, material);
+        ApplySourceSurface(mesh, material, custom);
         WorldUniform(Uniform("uBakedLighting"), mesh.BakedLighting ? 1 : 0);
         if (overrideTexture != 0)
             texture = overrideTexture;
-        WorldUniform(Uniform("uAlphaCutoff"), collectibleAlpha < 1 ? -1 : material.AlphaCutoff);
+        WorldUniform(Uniform("uAlphaCutoff"), entityAlpha < 1 ? -1 : material.AlphaCutoff);
         WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
         BindTexture(GL_TEXTURE_2D, texture);
-        if (portalQueryRift is { } queried)
-            portalQueryDraws.Add((queried, mesh, currentModel));
-        portalQueryRift = null;
         mesh.Draw();
-        if (collectibleAlpha < 1 && !material.Transparent) { DepthMask(true); Disable(GlCapability.Blend); }
+        if (custom != null)
+            foreach (var feature in features)
+                feature.SurfaceDrawn(mesh, material);
+        if (entityAlpha < 1 && !material.Transparent) { DepthMask(true); Disable(GlCapability.Blend); }
     }
     internal SceneGeometry? selectionMap;
     internal uint overrideTexture;
@@ -297,14 +333,8 @@ public sealed partial class SceneRenderer
     internal void ApplyGameMaterial(GameMaterial material) => ApplyGameMaterial(material, material.Color);
     internal void ApplyGameMaterial(GameMaterial material, float4 color)
     {
-        WorldUniform(Uniform("uChainsawTeeth"), material.ChainsawTeeth ? 1 : 0);
         WorldUniform(Uniform("uSmoothness"), material.Smoothness);
         ApplyMaterialOcclusion(material);
-        WorldUniform(Uniform("uChainsawPhase"), chainsawTexturePhase);
-        WorldUniform(Uniform("uChainsawMask"), 6);
-        ActiveTexture(GL_TEXTURE6);
-        BindTexture(GL_TEXTURE_2D, MaterialTexturePath(material.AlphaMask));
-        ActiveTexture(GL_TEXTURE0);
         WorldUniform(Uniform("uTrail"), 0);
         WorldUniform(Uniform("uRandomTrailColor"), 0);
         // A wireframe view shows hidden edges too, so back faces are drawn.
@@ -316,16 +346,11 @@ public sealed partial class SceneRenderer
             // Mirror views flip screen winding, so the culled side flips with them.
             CullFace(material.CullMode == 1 ^ mirroredView ? GlFace.Front : GlFace.Back);
         }
-        WorldUniform(Uniform("uSurfaceMode"), material.ObjectCubemap ? 4 : material.Shader == "Native/Face" ? 9 : material.Shader.Contains("Parallax", StringComparison.Ordinal) ? 1 : material.Shader.EndsWith("SH_RiftEdge", StringComparison.Ordinal) ? 2 : material.Shader.EndsWith("StaticShader", StringComparison.Ordinal) ? 3 : material.Shader.EndsWith("StaticCrackedShader", StringComparison.Ordinal) ? 8 : material.Shader.EndsWith("ForgottenShaderGrey", StringComparison.Ordinal) ? 5 : material.Shader.EndsWith("ForgottenShaderPink", StringComparison.Ordinal) ? 6 : material.Shader.EndsWith("ForgottenShader", StringComparison.Ordinal) ? 7 : 0);
-        WorldUniform(Uniform("uForgottenParams"), new float2(material.ForgottenNoiseScale, material.ForgottenSpikes));
-        WorldUniform(Uniform("uForgottenCrackIntensity"), material.ForgottenCrackIntensity);
-        WorldUniform(Uniform("uFaceParams"), new float4(material.FaceWiggleSpeed, material.FaceDarkness, material.FaceFrontStrength, material.FaceSideStrength));
-        WorldUniform(Uniform("uFaceCenter"), material.FaceCenter);
-        WorldUniform(Uniform("uStaticParams"), new float2(material.StaticSpeed, material.StaticScale));
-        WorldUniform(Uniform("uStaticUseUVs"), material.StaticUseUVs ? 1 : 0);
-        WorldUniform(Uniform("uStaticCrackIntensity"), material.StaticCrackIntensity);
-        WorldUniform(Uniform("uStaticRimParams"), new float4(material.StaticRimWidthFraction, material.StaticRimNoiseAmplitude, material.StaticRimNoiseScale, material.StaticSphereRadius));
-        WorldUniform(Uniform("uPortalView"), 0);
+        WorldUniform(Uniform("uSurfaceMode"), material.ObjectCubemap ? 4 : material.Shader.Contains("Parallax", StringComparison.Ordinal) ? 1 : CustomShader(material)?.SurfaceMode ?? 0);
+        // Render features set the uniforms of games' and plugins' material inputs (MaterialShaderNames.RegisterReader).
+        var custom = CustomShader(material);
+        foreach (var feature in features)
+            feature.ApplyMaterial(material, custom);
         WorldUniform(Uniform("uUnlit"), material.Unlit ? 1 : 0);
         ActiveTexture(GL_TEXTURE2);
         BindTexture(GL_TEXTURE_CUBE_MAP, CubeTexture(material.Cube));
@@ -363,7 +388,6 @@ public sealed partial class SceneRenderer
     /// <summary>True while drawing shadow casters: materials draw both faces (single-sided level planes still cast).</summary>
     internal bool renderingShadowMap;
     internal GameAssetCatalog? gameAssets;
-    internal float chainsawTexturePhase;
     internal uint MaterialTexturePath(string? diffuse)
     {
         if (diffuse == null || gameAssets == null)
@@ -439,7 +463,7 @@ public sealed partial class SceneRenderer
             return texture;
         return cubeTextures[path] = UploadCube(TextureImage.Decode(File.ReadAllBytes(gameAssets.ResolveExisting(path))));
     }
-    internal void ApplySourceSurface(GpuMesh mesh, GameMaterial material)
+    internal void ApplySourceSurface(GpuMesh mesh, GameMaterial material, MaterialShader? custom)
     {
         if (material.ObjectCubemap)
         {
@@ -451,45 +475,39 @@ public sealed partial class SceneRenderer
                 float4x4.Invert(SceneRuntimeState.NativeWorld(entity), out inverse);
             Matrix("uCubeWorldToLocal", inverse);
         }
-        var rift = mesh.Entity == null ? null : sourceState?.RiftFor(mesh.Entity);
-        if (rift == null)
+        if (mesh.Entity is not { } id)
             return;
-        if (mesh.RiftRest != null && mesh.RiftDeltas != null && Math.Abs(mesh.RiftAmount - rift.Amount) > .00001f)
+        // Morphing surfaces follow the weight the scene's state gives them, re-uploaded only when it changes.
+        if (mesh.MorphRest is { } rest && mesh.MorphDeltas is { } deltas && sourceState?.SurfaceMorph(id) is { } weight
+            && Math.Abs(mesh.MorphWeight - weight) > .00001f)
         {
-            // Source animation: closed blendShape.Rift=100, open=0 over 1/6 second.
-            var closed = 1 - rift.Amount;
-            closed = closed * closed * (3 - 2 * closed);
-            mesh.UpdatePose(mesh.RiftRest.Select((v, i) => v with { Position = v.Position + mesh.RiftDeltas[i] * closed }).ToArray());
-            mesh.RiftAmount = rift.Amount;
+            var pose = mesh.MorphPose ??= new SceneVertex[rest.Length];
+            for (var i = 0; i < pose.Length; i++)
+                pose[i] = rest[i] with { Position = rest[i].Position + deltas[i] * weight };
+            mesh.UpdatePose(pose);
+            mesh.MorphWeight = weight;
         }
-        if (material.Shader.EndsWith("SH_RiftOpening", StringComparison.Ordinal))
-        {
-            var (target, fallback) = rift.Open && !renderingShadowMap ? PortalTexture(rift) : (null, false);
-            var texture = target?.Texture ?? 0;
-            WorldUniform(Uniform("uPortalView"), texture != 0 ? 1 : 0);
-            WorldUniform(Uniform("uPortalFallback"), fallback ? 1 : 0);
-            if (target != null)
-            {
-                WorldUniform(Uniform("uPortalTextureRect"), target.TextureRect);
-                if (fallback)
-                {
-                    Matrix("uPortalFallbackViewProjection", target.ViewProjection);
-                    var r = target.Rect;
-                    WorldUniform(Uniform("uPortalFallbackRect"), r * .5f + new float4(.5f));
-                }
-            }
-            WorldUniform(Uniform("uUnlit"), 1);
-            ActiveTexture(GL_TEXTURE3);
-            BindTexture(GL_TEXTURE_2D, texture);
-            ActiveTexture(GL_TEXTURE0);
-            if (!renderingShadowMap && currentPortalView == null && portalQueries != null && rift.Open
-                && portalQueryCandidates.Contains(rift.Id))
-                portalQueryRift = rift;
-        }
+        if (custom != null)
+            foreach (var feature in features)
+                feature.BindSurface(mesh, material);
     }
+    /// <summary>True while drawing the image of a mirror view: screen winding flips, so the culled side flips too.</summary>
     internal bool mirroredView;
-    internal PortalRift? portalQueryRift;
-    internal readonly List<(PortalRift Rift, GpuMesh Mesh, float4x4 Model)> portalQueryDraws = [];
+    /// <summary>Screen pixel of the image's lower left corner while drawing a view into a texture (see
+    /// <see cref="SceneRenderFeature.RenderViews"/>), else null.</summary>
+    internal int2? offscreenOrigin;
+    /// <summary>Counts world views drawn (<see cref="RenderWorldView"/>); per-view caches key on it.</summary>
+    internal int viewFrame;
+    internal readonly Dictionary<string, MaterialShader?> customShaders = new(StringComparer.Ordinal);
+    /// <summary>The registered (game or plugin) shader a material uses, if any (<see cref="MaterialShaderNames.Find"/>).</summary>
+    internal MaterialShader? CustomShader(GameMaterial material)
+    {
+        if (MaterialShaderNames.Registered.Count == 0)
+            return null;
+        if (!customShaders.TryGetValue(material.Shader, out var shader))
+            customShaders[material.Shader] = shader = MaterialShaderNames.Find(material.Shader);
+        return shader;
+    }
     internal readonly Dictionary<string, uint> cubeTextures = [];
     internal SceneRuntimeState? sourceState;
     internal static unsafe uint UploadCube(TextureImage atlas)
@@ -521,116 +539,6 @@ public sealed partial class SceneRenderer
         }
         catch { DeleteTextures([new GlTexture(id)]); throw; }
     }
-    /// <summary>The texture an opening shows in the view being drawn: its live child view (sampled in screen space),
-    /// or a recent top-level image re-projected onto the opening when recursion or the view budget ran out.</summary>
-    internal (PortalTarget? Target, bool Fallback) PortalTexture(PortalRift rift)
-    {
-        var view = currentPortalView ?? portalRoot;
-        if (view == null)
-            return (null, false);
-        foreach (var child in view.Children)
-            if (ReferenceEquals(child.Rift, rift) && child.Target != null)
-                return (child.Target, false);
-        if (portalTargets.TryGetValue((portalViewKey, rift.Id), out var stored) && stored.Frame >= 0 && !ReferenceEquals(stored, view.Target))
-            return (stored, true);
-        return (null, false);
-    }
-    internal readonly HashSet<string> portalQueryCandidates = [];
-    internal PortalView? portalRoot, currentPortalView;
-    internal PortalOcclusion? portalQueries;
-    internal sealed class PortalView
-    {
-        public PortalRift? Rift, Exit;
-        public int Depth;
-        public float4x4 View, ParentView;
-        public float3 Eye, Forward, Up;
-        public float4 Clip, Rect;
-        public bool Mirrored;
-        /// <summary>Resolution of this view's image relative to the screen (1 = full); see <see cref="PortalQuality"/>.</summary>
-        public float Scale = 1;
-        public GameMaterial? Sky;
-        public PortalTarget? Target;
-        public readonly List<PortalView> Children = [];
-    }
-    // Occlusion: each opening drawn by the camera pass runs an any-samples query. Later frames read
-    // finished results without waiting. Unfinished queries and changes to the camera count as visible.
-    internal sealed class PortalOcclusion
-    {
-        public readonly Dictionary<string, List<GlQuery>> Issued = [];
-        public readonly HashSet<string> Hidden = [];
-        public float3 Eye, Forward, Up;
-        public float4x4 Projection;
-        public int2 Size;
-        public bool HasCamera;
-        public bool Pending;
-    }
-    internal sealed class PortalTarget : IDisposable
-    {
-        public GlFramebuffer Framebuffer
-        {
-            get;
-        }
-        internal readonly GlRenderbuffer depth;
-        public uint Texture
-        {
-            get;
-        }
-        /// <summary>View-projection, NDC rectangle and frame of the last image, for re-projecting it as a recursion fallback.</summary>
-        public float4x4 ViewProjection;
-        public float4 Rect;
-        public int2 Origin;
-        public float4 TextureRect;
-        public int Frame = -1;
-        public int Width
-        {
-            get;
-        }
-        public int Height
-        {
-            get;
-        }
-        public unsafe PortalTarget(int width, int height)
-        {
-            Width = width;
-            Height = height;
-            Span<GlFramebuffer> f = stackalloc GlFramebuffer[1];
-            GenFramebuffers(f);
-            Framebuffer = f[0];
-            Span<GlRenderbuffer> d = stackalloc GlRenderbuffer[1];
-            GenRenderbuffers(d);
-            depth = d[0];
-            Span<GlTexture> t = stackalloc GlTexture[1];
-            GenTextures(t);
-            Texture = t[0].Id;
-            try
-            {
-                ActiveTexture(GL_TEXTURE0);
-                BindTexture(GL_TEXTURE_2D, Texture);
-                TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, null);
-                TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_NEAREST);
-                TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_NEAREST);
-                TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-                TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
-                BindFramebuffer(GL_FRAMEBUFFER, Framebuffer);
-                FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, Texture, 0);
-                BindRenderbuffer(GL_RENDERBUFFER, depth);
-                RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
-                FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
-                if (CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-                    throw new InvalidOperationException("Portal framebuffer is incomplete.");
-            }
-            catch { Dispose(); throw; }
-            finally { BindFramebuffer(GL_FRAMEBUFFER, default); }
-        }
-        public void Dispose()
-        {
-            DeleteFramebuffers([Framebuffer]);
-            DeleteRenderbuffers([depth]);
-            DeleteTextures([new GlTexture(Texture)]);
-        }
-    }
-    internal readonly Dictionary<(int ViewKey, string RiftId), PortalTarget> portalTargets = [];
-    internal int portalViewCount, portalFrame, portalViewKey;
     public int SourceVertexCount
     {
         get; set;
@@ -671,15 +579,15 @@ public sealed partial class SceneRenderer
                 }))
                 {
                     var vertices = Flatten(group.ToArray());
-                    var morph = group.Any(s => s.RiftMorph != null) ? group.SelectMany(s => s.Indices.Select(i =>
-                        s.RiftMorph is { } deltas && i < deltas.Length ? deltas[(int)i] : float3.Zero)).ToArray() : null;
+                    var morph = group.Any(s => s.Morph != null) ? group.SelectMany(s => s.Indices.Select(i =>
+                        s.Morph is { } deltas && i < deltas.Length ? deltas[(int)i] : float3.Zero)).ToArray() : null;
                     next.Add(new(this, vertices, group.Key.Material, assets?.BlendFor(group.Key.Material) is null or MaterialBlend.Opaque)
                     {
                         BakedLighting = scene.BakedLighting && group.First().Billboard == null,
                         Entity = group.Key.Entity,
                         Billboard = group.First().Billboard,
-                        RiftRest = morph == null ? null : vertices,
-                        RiftDeltas = morph,
+                        MorphRest = morph == null ? null : vertices,
+                        MorphDeltas = morph,
                         Clockwise = group.Key.Clockwise,
                         DoubleSided = group.Key.DoubleSided,
                         BatchEntities = group.Key.Batched ? group.Select(s => s.Entity).OfType<string>().Distinct(StringComparer.Ordinal).ToArray() : null
@@ -690,8 +598,9 @@ public sealed partial class SceneRenderer
         catch { foreach (var mesh in next) mesh.Dispose(); throw; }
         return next;
     }
-    /// <summary>Camera overrides for a portal view: its world-to-view matrix (may mirror), the narrowed culling
-    /// view-projection, the projection the sky is unprojected with, and an optional sky material.</summary>
+    /// <summary>Draws the scene from one eye. <paramref name="pass"/> overrides the camera for a view drawn into a texture
+    /// (portal, mirror, reflection probe): its world-to-view matrix (may mirror), the narrowed culling view-projection,
+    /// the projection the sky is unprojected with, and an optional sky material.</summary>
     internal void DrawScene(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 projection, float alpha, int2 size, float4 clip, bool grid = false, ScenePass? pass = null)
     {
         UpdateMapDrawLists();
@@ -713,21 +622,20 @@ public sealed partial class SceneRenderer
         worldProgram.Use();
         WorldUniform(Uniform("uClipPlane"), new float4(clip.X, clip.Y, clip.Z, clip.W));
         WorldUniform(Uniform("uViewport"), new float2(size.X, size.Y));
-        var portalOrigin = currentPortalView?.Target?.Origin ?? int2.Zero;
-        WorldUniform(Uniform("uPortalOrigin"), new float2(portalOrigin.X, portalOrigin.Y));
+        var viewOrigin = offscreenOrigin ?? int2.Zero;
+        WorldUniform(Uniform("uViewOrigin"), new float2(viewOrigin.X, viewOrigin.Y));
         WorldUniform(Uniform("uTime"), (float)visualClock.Elapsed.TotalSeconds);
         WorldUniform(Uniform("uCube"), 2);
-        WorldUniform(Uniform("uPortal"), 3);
         WorldUniform(Uniform("uViewmodel"), 0);
         WorldUniform(Uniform("uPostProcessHdr"), renderingPostWorld ? 1 : 0);
         float4x4 viewProjection = view * projection;
         var frustum = new ViewFrustum(pass?.CullViewProjection ?? viewProjection);
-        chunkLodView = ChunkLodView.From(eye, projection, size.Y, TerrainLodPixelError);
-        // The main view and each portal or mirror view render their own map; reflection probes reuse the last one.
+        chunkLodView = ChunkLodView.From(eye, projection, size.Y, ChunkLodPixelError);
+        // The main view and each view into a texture (portal, mirror) render their own map; reflection probes reuse the last one.
         // Drawn before the rest of the view's uniforms are set, so casters' per-draw state cannot leak into the view.
-        // Cascades fit the view's ordinary projection: a portal view's oblique one (near plane on the exit) can stretch a
+        // Cascades fit the view's ordinary projection: an offscreen view's oblique one (near plane on the exit) can stretch a
         // cascade over the whole map, so it culls nothing.
-        if (pass == null || currentPortalView != null && !bakingReflections)
+        if (pass == null || offscreenOrigin != null && !bakingReflections)
             RenderSunShadows(world, alpha, eye, forward, view, pass?.SkyProjection ?? projection, clip, size);
         Matrix("uViewProjection", viewProjection);
         WorldUniform(Uniform("uEye"), (eye));
@@ -746,7 +654,7 @@ public sealed partial class SceneRenderer
         Matrix("uModel", float4x4.Identity);
         WorldUniform(Uniform("uTint"), new float3(1));
         WorldUniform(Uniform("uBlendMode"), 0);
-        WorldUniform(Uniform("uFabricationProgress"), 1f);
+        WorldUniform(Uniform("uRevealProgress"), 1f);
         ApplyGameLighting(world);
         ApplySun(world);
         ApplyLights(world, eye);
@@ -786,7 +694,8 @@ public sealed partial class SceneRenderer
         particleForward = forward;
         DrawGameTransparent(world, eye, forward, alpha, clip, viewProjection, billboardEye, billboardForward, frustum);
         WireframeEdges(false);
-        FlushPortalQueries(viewProjection);
+        foreach (var feature in features)
+            feature.SceneDrawn(viewProjection);
         DrawDebugGizmos(viewProjection);
     }
     internal float3 particleEye, particleForward;
@@ -820,39 +729,6 @@ public sealed partial class SceneRenderer
         Disable(GlCapability.Blend);
         worldProgram.Use();
     }
-    internal void DrawLevelBoundary(BoundaryVisual boundary, float3 eye, float time, float4 clip, float4x4 viewProjection)
-    {
-        if (boundary.Radius <= 0 || boundary.CloudScale <= 0)
-            return;
-        levelBoundaryMesh ??= new(this,
-        [
-            new(new(-1,0,-1),float3.UnitY,new(0,0),float3.One),
-            new(new(-1,0, 1),float3.UnitY,new(0,1),float3.One),
-            new(new( 1,0, 1),float3.UnitY,new(1,1),float3.One),
-            new(new(-1,0,-1),float3.UnitY,new(0,0),float3.One),
-            new(new( 1,0, 1),float3.UnitY,new(1,1),float3.One),
-            new(new( 1,0,-1),float3.UnitY,new(1,0),float3.One)
-        ], "runtime/level-boundary");
-
-        levelBoundaryProgram.Use();
-        levelBoundaryProgram.Uniform(LevelBoundaryUniform("uConsumptionPass"), 0);
-        levelBoundaryProgram.Uniform(LevelBoundaryUniform("uStyle"), (int)boundary.Style);
-        levelBoundaryProgram.Uniform(LevelBoundaryUniform("uViewProjection"), (viewProjection));
-        levelBoundaryProgram.Uniform(LevelBoundaryUniform("uCenterHeightRadius"), new float4(eye.X, boundary.Height, eye.Z, boundary.Radius));
-        levelBoundaryProgram.Uniform(LevelBoundaryUniform("uCloudMotion"), new float4(boundary.CloudScale, boundary.DriftSpeed, time, MathF.Max(1, boundary.Radius)));
-        levelBoundaryProgram.Uniform(LevelBoundaryUniform("uColor"), new float3(boundary.Color.X, boundary.Color.Y, boundary.Color.Z));
-        levelBoundaryProgram.Uniform(LevelBoundaryUniform("uEyePosition"), new float3(eye.X, eye.Y, eye.Z));
-        levelBoundaryProgram.Uniform(LevelBoundaryUniform("uClipPlane"), new float4(clip.X, clip.Y, clip.Z, clip.W));
-        Enable(GlCapability.DepthTest);
-        Enable(GlCapability.Blend);
-        BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        Disable(GlCapability.CullFace);
-        DepthMask(false);
-        levelBoundaryMesh.Draw();
-        DepthMask(true);
-        Disable(GlCapability.Blend);
-        worldProgram.Use();
-    }
     /// <summary>Rebuilds the world shader when the pipeline's shading model changed; a model that fails to compile falls back to Lambert.</summary>
     internal void EnsureShadingModel()
     {
@@ -877,11 +753,20 @@ public sealed partial class SceneRenderer
     internal void ApplyLights(IRenderWorld world, float3 eye)
     {
         var map = world.Scene;
-        if (!ReferenceEquals(map, lightMap) || lightCandidates.Any(candidate => Detached(candidate.Component, map?.GameData)))
+        var root = map?.GameData;
+        var rescan = !ReferenceEquals(map, lightMap);
+        if (!rescan)
+            foreach (var candidate in lightCandidates)
+                if (Detached(candidate.Component, root))
+                {
+                    rescan = true;
+                    break;
+                }
+        if (rescan)
         {
             lightMap = map;
-            lightCandidates = map?.GameData == null ? [] : map.GameData.Descendants("entity")
-                .SelectMany(e => e.Children("component").Where(c => (string?)c.Property("type") == "Engine.Light" && (bool?)c.Property("enabled") != false)
+            lightCandidates = root == null ? [] : root.Descendants("entity")
+                .SelectMany(e => e.Children("component").Where(c => (string?)c.Property("type") == "Engine.Light")
                     .Select(c => ((string)e.Property("id")!, e, c, PlayerCameraFor(e)))).ToArray();
         }
         visibleLights.Clear();
@@ -895,10 +780,12 @@ public sealed partial class SceneRenderer
         if (limit > 0)
             foreach (var (id, entity, component, playerCamera) in lightCandidates)
             {
-                var light = ComponentDocument.Load<Light>(component);
+                if ((bool?)component.Property("enabled") == false)
+                    continue;
+                var light = AuthoredLight(component);
                 if (light.Kind is not (LightKind.Point or LightKind.Spot) || light.Intensity <= 0 || light.Range <= 0)
                     continue;
-                if (state != null ? !state.Visible(id) : entity.AncestorsAndSelf("entity").Any(e => (bool?)e.Property("active") == false))
+                if (state != null ? !state.Visible(id) : !AuthoredActive(entity))
                     continue;
                 var transform = AuthoredRenderWorld(entity);
                 if (playerCamera != null && liveCamera is { } live
@@ -918,45 +805,48 @@ public sealed partial class SceneRenderer
                 visibleLights.Add((distance, new(position, light.Range), new(colour, spot ? MathF.Cos(half) : -2),
                     new(shine, spot ? MathF.Cos(half * .75f) : 1), -1));
             }
+        apertureOpenings.Clear();
         if (limit > 0 && state != null)
-            AddPortalLights(state, eye);
+            foreach (var feature in features)
+                feature.AddLights(state, eye);
         visibleLights.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-        // The nearest lights, at most MaxPortalLights of them through portals; plain lights first, then portal lights.
+        // The nearest lights, at most MaxApertureLights of them through apertures; plain lights first, then aperture lights.
         uploadedLights.Clear();
-        var portals = 0;
-        foreach (var (_, placement, colour, spot, portal) in visibleLights)
+        var apertures = 0;
+        foreach (var (_, placement, colour, spot, aperture) in visibleLights)
         {
             if (uploadedLights.Count >= limit)
                 break;
-            if (portal >= 0 && portals >= MaxPortalLights)
+            if (aperture >= 0 && apertures >= MaxApertureLights)
                 continue;
-            if (portal >= 0)
-                portals++;
-            uploadedLights.Add((placement, colour, spot, portal));
+            if (aperture >= 0)
+                apertures++;
+            uploadedLights.Add((placement, colour, spot, aperture));
         }
         // Stable: keeps nearest-first order within each group.
-        var ordered = uploadedLights.Where(l => l.Portal < 0).Concat(uploadedLights.Where(l => l.Portal >= 0)).ToArray();
-        var count = ordered.Length;
-        var portalStart = count - portals;
+        var count = uploadedLights.Count;
+        var apertureStart = count - apertures;
         WorldUniform(Uniform("uLightCount"), count);
-        WorldUniform(Uniform("uPortalLightStart"), portalStart);
-        for (var i = 0; i < count; i++)
+        WorldUniform(Uniform("uApertureLightStart"), apertureStart);
+        var directIndex = 0;
+        var apertureIndex = apertureStart;
+        foreach (var (placement, colour, spot, aperture) in uploadedLights)
         {
-            var (placement, colour, spot, portal) = ordered[i];
+            var i = aperture < 0 ? directIndex++ : apertureIndex++;
             WorldUniform(Uniform(lightNames[i * 3]), new float4((placement.XYZ), placement.W));
             WorldUniform(Uniform(lightNames[i * 3 + 1]), colour);
             WorldUniform(Uniform(lightNames[i * 3 + 2]), new float4((spot.XYZ), spot.W));
-            if (portal < 0)
+            if (aperture < 0)
                 continue;
-            var (plane, opening, across) = portalOpenings[portal];
-            var slot = (i - portalStart) * 3;
-            WorldUniform(Uniform(portalLightNames[slot]), plane);
-            WorldUniform(Uniform(portalLightNames[slot + 1]), opening);
-            WorldUniform(Uniform(portalLightNames[slot + 2]), across);
+            var (plane, opening, across) = apertureOpenings[aperture];
+            var slot = (i - apertureStart) * 3;
+            WorldUniform(Uniform(apertureLightNames[slot]), plane);
+            WorldUniform(Uniform(apertureLightNames[slot + 1]), opening);
+            WorldUniform(Uniform(apertureLightNames[slot + 2]), across);
         }
     }
-    /// <summary>Largest on-screen error, in pixels, that chunked terrain may show at reduced detail. Zero draws full detail.</summary>
-    internal float TerrainLodPixelError = 1.5f;
+    /// <summary>Largest on-screen error, in pixels, that chunked surfaces (e.g. terrain) may show at reduced detail. Zero draws full detail.</summary>
+    internal float ChunkLodPixelError = 1.5f;
     internal RenderCamera? AuthoringCamera { get; set; }
     internal bool hasRuntimePreviewCamera;
     internal float3 runtimePreviewCameraEye, runtimePreviewCameraForward;
@@ -990,69 +880,6 @@ public sealed partial class SceneRenderer
         Disable(GlCapability.Blend);
         worldProgram.Use();
     }
-    internal void DrawRuntimeScenePreview()
-    {
-        foreach (var item in runtimePreviewVisuals)
-        {
-            if (!item.Active)
-                continue;
-            if (item.IsEnemy)
-            {
-                var rotation = item.RotationText is { } rotationText ? GameAssetCatalog.Matrix(rotationText) : float4x4.CreateRotationY(-item.Yaw);
-                var transform = rotation * float4x4.CreateTranslation(item.Position);
-                var prefab = item.PrefabId;
-                bool sourceEnemy = prefab != null;
-                if (prefab != null && gameAssets != null)
-                {
-                    var visual = SourceModel(prefab);
-                    var animation = item.Animation ?? "";
-                    var clip = animation.Length > 0 ? visual.Model.FindClip(animation) : visual.Model.FindClip("idle", "fly", "walk");
-                    visual.Model.SpriteTime = item.AnimationTime;
-                    if (item.EyeAimBonePath is { Length: > 0 } eyeAimBonePath
-                        && !PoseEyeball(visual.Model, item.AimDirection, item.Yaw, eyeAimBonePath))
-                        throw new InvalidDataException($"Enemy prefab '{prefab}' is missing its configured eye aim bone '{eyeAimBonePath}' or a wing child.");
-                    var computePreview = SampleGpuVisual(visual, clip, item.AnimationTime);
-                    float4x4 rootInverse = float4x4.Identity;
-                    if (sourceEnemy && item.IsBoss && !float4x4.Invert(visual.Model.RootTransform, out rootInverse))
-                        rootInverse = float4x4.Identity;
-                    var modelWorld = sourceEnemy
-                        ? rootInverse * float4x4.CreateScale(item.Scale) * float4x4.CreateTranslation(-item.CenterOffset) * transform
-                        : (item.Dead ? float4x4.CreateScale(1, .15f, 1) : float4x4.Identity) * float4x4.CreateTranslation(0, -.9f, 0) * transform;
-                    Matrix("uModel", modelWorld);
-                    WorldUniform(Uniform("uTint"), new float3(item.HitFlash ? 1.6f : item.Dead && !sourceEnemy ? .4f : 1));
-                    DrawSourceVisual(visual, true, null, null, computeSkin: computePreview);
-                }
-                else
-                {
-                    ApplyGameMaterial(defaultMaterial);
-                    Matrix("uModel", (item.Dead ? float4x4.CreateScale(1, .15f, 1) : float4x4.Identity) * float4x4.CreateScale(.35f, .7f, .35f) * float4x4.CreateTranslation(0, .1f, 0) * transform);
-                    WorldUniform(Uniform("uTint"), new float3(.65f, .35f, .2f) * (item.Dead ? .4f : 1));
-                    DrawMesh(cube, 0);
-                }
-                continue;
-            }
-            if (item.PrefabId is { Length: > 0 } projectilePrefab && gameAssets != null)
-            {
-                var direction = item.Direction.LengthSquared() > .000001f ? float3.Normalize(item.Direction) : -float3.UnitZ;
-                DrawSourceEffect(projectilePrefab, item.Position, direction, item.Age, item.Color);
-            }
-            else
-            {
-                ApplyGameMaterial(defaultMaterial);
-                Matrix("uModel", float4x4.CreateScale(.07f) * float4x4.CreateTranslation(item.Position));
-                WorldUniform(Uniform("uTint"), new float3(1, .5f, .08f) * item.Color);
-                DrawMesh(cube, 0);
-            }
-        }
-        if (runtimePreviewWeapon is { } weapon && gameAssets != null)
-        {
-            var visual = SourceModel(weapon.PrefabId);
-            var computePreviewWeapon = SampleGpuVisual(visual, visual.Model.FindClip(weapon.Animation ?? ""), weapon.AnimationTime);
-            Matrix("uModel", weapon.Transform);
-            WorldUniform(Uniform("uTint"), new float3(1));
-            DrawSourceVisual(visual, true, null, null, computeSkin: computePreviewWeapon);
-        }
-    }
     internal SpriteController[] cachedSpriteControllers = [];
     internal long spriteControllerGeneration = -1;
     internal IRenderWorld? spriteControllerWorld;
@@ -1079,8 +906,8 @@ public sealed partial class SceneRenderer
         float4x4 transform = rootInverse * placement;
         if (!float4x4.Invert(transform, out float4x4 inverse))
             return;
-        WorldUniform(Uniform("uFabricationProgress"), .85f);
-        Matrix("uFabricationSpace", inverse * float4x4.CreateScale(2));
+        WorldUniform(Uniform("uRevealProgress"), .85f);
+        Matrix("uRevealSpace", inverse * float4x4.CreateScale(2));
         Matrix("uModel", transform);
         WorldUniform(Uniform("uTint"), new float3(.72f, .9f, 1));
         try
@@ -1089,12 +916,12 @@ public sealed partial class SceneRenderer
         }
         finally
         {
-            WorldUniform(Uniform("uFabricationProgress"), 1f);
+            WorldUniform(Uniform("uRevealProgress"), 1f);
             WorldUniform(Uniform("uTint"), new float3(1));
             Matrix("uModel", float4x4.Identity);
         }
     }
-    /// <summary>Draws the sky for a world-to-view matrix (its translation is ignored). A portal may override the sky material.</summary>
+    /// <summary>Draws the sky for a world-to-view matrix (its translation is ignored). A view into a texture may override the sky material.</summary>
     internal void DrawSkybox(IRenderWorld world, float3 eye, float4x4 view, float4x4 projection, GameMaterial? overrideSky = null)
     {
         var roof = world.RoofSky;
@@ -1175,59 +1002,7 @@ public sealed partial class SceneRenderer
         DepthMask(true);
         Enable(GlCapability.DepthTest);
     }
-    /// <summary>After the camera pass, redraws each opening depth-only against the finished depth buffer,
-    /// so every occluder counts whatever order it was drawn in.</summary>
-    internal void FlushPortalQueries(float4x4 viewProjection)
-    {
-        if (currentPortalView != null)
-            return;
-        // Queries belong to the one camera pass that follows RenderPortals. Later draws without
-        // RenderPortals (previews, thumbnails) must not keep adding queries nothing will recycle.
-        if (portalQueries != null && PortalOcclusionCulling && portalQueryDraws.Count > 0)
-        {
-            // Transparent and particle drawing may leave other programs or vertex modes active; reset to plain world meshes.
-            worldProgram.Use();
-            Matrix("uViewProjection", viewProjection);
-            WorldUniform(Uniform("uClipPlane"), float4.Zero);
-            WorldUniform(Uniform("uViewmodel"), 0);
-            WorldUniform(Uniform("uParticleMode"), 0);
-            WorldUniform(Uniform("uRigidInstances"), 0);
-            WorldUniform(Uniform("uRigidPartBatch"), 0);
-            ColorMask(false, false, false, false);
-            DepthMask(false);
-            DepthFunc(GlFunc.LessEqual);
-            Disable(GlCapability.Blend);
-            Disable(GlCapability.CullFace);
-            WorldUniform(Uniform("uAlphaCutoff"), -1f);
-            WorldUniform(Uniform("uPortalView"), 0);
-            WorldUniform(Uniform("uSurfaceMode"), 0);
-            WorldUniform(Uniform("uFabricationProgress"), 1f);
-            WorldUniform(Uniform("uPickupHologram"), 0f);
-            WorldUniform(Uniform("uPortalOcclusionQuery"), 1);
-            foreach (var (rift, mesh, model) in portalQueryDraws)
-            {
-                Matrix("uModel", model);
-                var query = BeginPortalQuery(rift);
-                mesh.Draw();
-                EndPortalQuery(query);
-            }
-            WorldUniform(Uniform("uPortalOcclusionQuery"), 0);
-            DepthFunc(GlFunc.Less);
-            DepthMask(true);
-            ColorMask(true, true, true, true);
-        }
-        portalQueries = null;
-        portalQueryDraws.Clear();
-    }
     internal readonly List<HudVertex> debugGizmoVertices = [];
-    internal GlProgram levelBoundaryProgram;
-    internal GpuMesh? levelBoundaryMesh;
-    internal int LevelBoundaryUniform(string name)
-    {
-        if (!levelBoundaryUniforms.TryGetValue(name, out var location))
-            levelBoundaryUniforms[name] = location = levelBoundaryProgram.GetUniformLocation(U8.Get(name, stackalloc byte[256]));
-        return location;
-    }
     /// <summary>Full path of the shading model GLSL the world shader was built with; empty for the built-in model.</summary>
     internal string compiledShadingModel = "";
     /// <summary>Reloads the pipeline when one of its files was saved since it was loaded (checked twice a second).</summary>
@@ -1245,8 +1020,8 @@ public sealed partial class SceneRenderer
         compiledShadingModel = "\0";
         shadingModelLookup = null;
     }
-    // Every scene draw (main view, each portal view, each reflection probe face) asks for the path; resolving it searched
-    // the disk each time, about a millisecond a frame with a few rifts open. Re-resolved when the shader, the catalog or
+    // Every scene draw (main view, each view into a texture, each reflection probe face) asks for the path; resolving it
+    // searched the disk each time, about a millisecond a frame with a few offscreen views. Re-resolved when the shader, the catalog or
     // the pipeline on disk changes.
     internal (string Shader, GameAssetCatalog? Catalog, string Path)? shadingModelLookup;
     internal string ShadingModelPath()
@@ -1284,70 +1059,30 @@ public sealed partial class SceneRenderer
         var reflect = float4x4.CreateScale(1, 1, -1);
         return reflect * transform * reflect;
     }
-    internal readonly List<(float Distance, float4 Placement, float4 Colour, float4 Spot, int Portal)> visibleLights = [];
+    internal readonly List<(float Distance, float4 Placement, float4 Colour, float4 Spot, int Aperture)> visibleLights = [];
     internal static readonly string[] lightNames = Enumerable.Range(0, RenderPipelineAsset.LightLimit * 3).Select(i => $"uLights[{i}]").ToArray();
-    internal const int MaxPortalLights = 8;
-    internal static readonly string[] portalLightNames = Enumerable.Range(0, MaxPortalLights * 3).Select(i => $"uPortalLights[{i}]").ToArray();
-    // Each portal light's lit-side plane, opening centre and half width, and width axis and half height.
-    internal readonly List<(float4 Plane, float4 Opening, float4 Across)> portalOpenings = [];
-    internal readonly List<(float4 Placement, float4 Colour, float4 Spot, int Portal)> uploadedLights = [];
+    internal const int MaxApertureLights = 8;
+    internal static readonly string[] apertureLightNames = Enumerable.Range(0, MaxApertureLights * 3).Select(i => $"uApertureLights[{i}]").ToArray();
+    // Each aperture light's lit-side plane, opening centre and half width, and width axis and half height.
+    internal readonly List<(float4 Plane, float4 Opening, float4 Across)> apertureOpenings = [];
+    internal readonly List<(float4 Placement, float4 Colour, float4 Spot, int Aperture)> uploadedLights = [];
+    /// <summary>The scene's plain point and spot lights gathered so far for this view (render features read them in
+    /// <see cref="SceneRenderFeature.AddLights"/>): placement (position, range), colour, spot (direction, cone).</summary>
+    internal IEnumerable<(float4 Placement, float4 Colour, float4 Spot)> PlainLights
+        => visibleLights.Where(light => light.Aperture < 0).Select(light => (light.Placement, light.Colour, light.Spot));
     /// <summary>
-    /// Light bleeding through portals: each plain light near an open rift's pair, on the side that rift shows, is copied
-    /// through the portal to behind the rift, so it shines out of the opening onto the rift's own side, as the view
-    /// through it suggests. Dimmed while the rift opens or closes.
+    /// Adds a light that reaches the scene only through a rectangular aperture, for render features in
+    /// <see cref="SceneRenderFeature.AddLights"/> (e.g. light shining through a portal). <paramref name="plane"/> is the
+    /// lit side's plane; <paramref name="opening"/> the aperture centre and half width; <paramref name="across"/> its
+    /// width axis and half height. At most <see cref="MaxApertureLights"/> such lights are uploaded, nearest first.
     /// </summary>
-    internal void AddPortalLights(SceneRuntimeState state, float3 eye)
+    internal void AddApertureLight(float3 eye, float4 placement, float4 colour, float4 spot, float4 plane, float4 opening, float4 across)
     {
-        portalOpenings.Clear();
-        var plain = visibleLights.Count;
-        foreach (var rift in state.Portals)
-        {
-            if (rift.Mirror || rift.Pair is not { } pair || rift.Amount <= 0 || !state.Visible(rift.Id) || !state.Visible(pair.Id))
-                continue;
-            if (!float4x4.Invert(rift.ToPair, out float4x4 fromPair))
-                continue;
-            // The opening's rectangle on this rift: its surfaces' local bounds, or the rift's unit square.
-            var low = rift.OpeningLocalMin ?? new float2(-.5f, -.5f);
-            var high = rift.OpeningLocalMax ?? new float2(.5f, .5f);
-            var centre = float3.Transform(new float3((low.X + high.X) * .5f, (low.Y + high.Y) * .5f, 0), rift.World);
-            var right = float3.TransformNormal(float3.UnitX, rift.World);
-            var up = float3.TransformNormal(float3.UnitY, rift.World);
-            var halfWidth = (high.X - low.X) * .5f * right.Length();
-            var halfHeight = (high.Y - low.Y) * .5f * up.Length();
-            if (halfWidth <= 0 || halfHeight <= 0)
-                continue;
-            // The pair's opening is the same size as this one's, seen through the portal.
-            var reach = MathF.Sqrt(halfWidth * halfWidth + halfHeight * halfHeight);
-            for (var i = 0; i < plain; i++)
-            {
-                var (_, placement, colour, spot, _) = visibleLights[i];
-                var position = placement.XYZ;
-                var range = placement.W;
-                // Only lights whose range reaches the pair's opening, on a side the rift shows.
-                var height = float3.Dot(position - pair.Position, pair.Forward);
-                if (MathF.Abs(height) >= range || float3.Distance(position, pair.Position) >= range + reach)
-                    continue;
-                if (height < 0 && !rift.TwoSided)
-                    continue;
-                var copy = float3.Transform(position, fromPair);
-                // The lit side faces away from where the copy lands (behind the rift).
-                var behind = float3.Dot(copy - rift.Position, rift.Forward);
-                if (MathF.Abs(behind) < 1e-4f)
-                    continue;
-                var normal = (rift.Forward * -MathF.Sign(behind));
-                var shine = float3.TransformNormal(spot.XYZ, fromPair);
-                shine = shine.LengthSquared() > 1e-10f ? float3.Normalize(shine) : spot.XYZ;
-                portalOpenings.Add((new float4(normal, -float3.Dot(normal, (rift.Position))),
-                    new float4((centre), halfWidth), new float4((float3.Normalize(right)), halfHeight)));
-                visibleLights.Add((float3.Distance(copy, eye) - range, new(copy, range), new(colour.XYZ * rift.Amount, colour.W),
-                    new(shine, spot.W), portalOpenings.Count - 1));
-            }
-        }
+        apertureOpenings.Add((plane, opening, across));
+        visibleLights.Add((float3.Distance(placement.XYZ, eye) - placement.W, placement, colour, spot, apertureOpenings.Count - 1));
     }
     internal GlVertexArray hudVao;
     internal GlBuffer hudBuffer;
-    internal RuntimePreviewVisual[] runtimePreviewVisuals = [];
-    internal RuntimePreviewWeapon? runtimePreviewWeapon;
     internal sealed class Visual(GameModel model, (GpuMesh Mesh, uint Texture)[] parts, Dictionary<string, uint> textures)
     {
         public bool AtRest = true;
@@ -1369,27 +1104,18 @@ public sealed partial class SceneRenderer
     public string ShaderStatus { get; set; } = "";
     public bool ReloadShaders()
     {
-        GlProgram nextWorld = default, nextHud = default, nextHurt = default, nextLevelBoundary = default;
+        GlProgram nextWorld = default, nextHud = default;
         try
         {
             nextWorld = Compile("world", ShadingModelIncludes());
             nextHud = Compile("hud");
-            nextHurt = Compile("hurt");
-            nextLevelBoundary = Compile("level-boundary");
             if (worldProgram.Id != 0)
                 worldProgram.Dispose();
             if (hudProgram.Id != 0)
                 hudProgram.Dispose();
-            if (hurtProgram.Id != 0)
-                hurtProgram.Dispose();
-            if (levelBoundaryProgram.Id != 0)
-                levelBoundaryProgram.Dispose();
             worldProgram = nextWorld;
             hudProgram = nextHud;
-            hurtProgram = nextHurt;
-            levelBoundaryProgram = nextLevelBoundary;
             uniformLocations.Clear();
-            levelBoundaryUniforms.Clear();
             ClearWorldUniforms();
             if (skyProgram.Id != 0)
             {
@@ -1412,10 +1138,6 @@ public sealed partial class SceneRenderer
                 nextWorld.Dispose();
             if (nextHud.Id != 0)
                 nextHud.Dispose();
-            if (nextHurt.Id != 0)
-                nextHurt.Dispose();
-            if (nextLevelBoundary.Id != 0)
-                nextLevelBoundary.Dispose();
             ShaderStatus = e.Message;
             return false;
         }
@@ -1514,17 +1236,6 @@ public sealed partial class SceneRenderer
         }
         return null;
     }
-    internal static bool PoseEyeball(GameModel model, float3 direction, float yaw, string eyeAimBonePath)
-    {
-        float4x4 aim = float4x4.CreateWorld(float3.Zero, direction, Math.Abs(direction.Y) > .999f ? float3.UnitZ : float3.UnitY);
-        floatQuat rotation = floatQuat.CreateFromRotationMatrix(aim * float4x4.CreateRotationY(yaw));
-        var pitch = Math.Clamp(MathF.Atan2(direction.Y, MathF.Sqrt(direction.X * direction.X + direction.Z * direction.Z)), -MathF.PI / 6, MathF.PI / 6);
-        var wingRotation = floatQuat.CreateFromAxisAngle(float3.UnitX, pitch);
-        var wings = eyeWingPaths.GetOrAdd(eyeAimBonePath, static path => (path + "/L.Wing", path + "/R.Wing"));
-        return model.SetNativeNodeRotationByPath(eyeAimBonePath, rotation, affectChildren: false)
-            && model.SetNativeNodeRotationByPath(wings.Left, wingRotation)
-            && model.SetNativeNodeRotationByPath(wings.Right, wingRotation);
-    }
     internal void DrawSourceVisual(Visual visual, bool updatePose = true, GameMaterial? materialOverride = null)
         => DrawSourceVisual(visual, updatePose, materialOverride, null);
     internal bool SampleGpuVisual(Visual visual, string? clip, float time)
@@ -1595,7 +1306,7 @@ public sealed partial class SceneRenderer
             var spriteAlpha = visual.Model.SpriteAlpha(i);
             if (spriteAlpha != 1)
                 WorldUniform(Uniform("uMaterialColor"), new float4(material.Color.X, material.Color.Y, material.Color.Z, material.Color.W * spriteAlpha));
-            if (material.Transparent && !material.ChainsawTeeth)
+            if (material.Transparent && !material.CutoutOnly)
             {
                 Enable(GlCapability.Blend);
                 BlendFunc(GL_SRC_ALPHA, material.Additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
@@ -1684,40 +1395,10 @@ public sealed partial class SceneRenderer
     internal SkyUniformLocations skyUniforms;
     internal GlVertexArray skyVao;
     internal uint skyPanorama;
-    /// <summary>Skip portal views whose openings drew no pixels in the previous camera pass.</summary>
-    public bool PortalOcclusionCulling { get; set; } = true;
-    internal GlQuery BeginPortalQuery(PortalRift rift)
-    {
-        if (portalQueries == null || !PortalOcclusionCulling)
-            return default;
-        if (!freePortalQueries.TryPop(out var query))
-        {
-            Span<GlQuery> created = stackalloc GlQuery[1];
-            GenQueries(created);
-            query = created[0];
-        }
-        if (!portalQueries.Issued.TryGetValue(rift.Id, out var list))
-            portalQueries.Issued[rift.Id] = list = [];
-        list.Add(query);
-        portalQueries.Pending = true;
-        BeginQuery((GlEnum)AnySamplesPassed, query);
-        return query;
-    }
-    internal static void EndPortalQuery(GlQuery query)
-    {
-        if (query.Id != 0)
-            EndQuery((GlEnum)AnySamplesPassed);
-    }
-    internal readonly record struct RuntimePreviewVisual(
-        bool IsEnemy, bool Active, string? PrefabId, float3 Position, float3 Direction, float Yaw, string? RotationText,
-        float3 Scale, float3 CenterOffset, string? Animation, float AnimationTime, float Age, float3 Color, bool HitFlash, bool IsBoss, bool Dead,
-        string? EyeAimBonePath, float3 AimDirection);
-    internal readonly record struct RuntimePreviewWeapon(string PrefabId, float4x4 Transform, string? Animation, float AnimationTime);
     internal readonly record struct SkyUniformLocations(
         int InverseViewProjection, int RoofSky, int HasSky, int RoofColor, int RoofBackground,
         int RoofSettings, int RoofEye, int RoofOpacity, int Atlas, int Panorama,
         int UsePanorama, int Rotation, int Tint, int FogSky, int WeatherShade, int WeatherFlash);
-    internal readonly Dictionary<string, int> levelBoundaryUniforms = new(StringComparer.Ordinal);
     /// <summary>
     /// Editor views set this so saving the pipeline asset, its shading model asset or the model's GLSL applies at once,
     /// without reopening the scene. Players leave it off: their pipeline files do not change while running.
@@ -1785,9 +1466,7 @@ public sealed partial class SceneRenderer
         var parts = model.Parts.Select(p => (new GpuMesh(this, p.Vertices, p.Material), Texture(p.Texture))).ToArray();
         return new(model, parts, sharedTextures);
     }
-    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Left, string Right)> eyeWingPaths = new(StringComparer.Ordinal);
     internal const uint AnySamplesPassed = 0x8C2F, QueryResult = 0x8866, QueryResultAvailable = 0x8867;
-    internal readonly Stack<GlQuery> freePortalQueries = new();
     // The files a pipeline is read from: Player Settings (which pipeline), its asset, its shading model asset and that model's GLSL.
     internal IEnumerable<string> PipelineSourceFiles(GameAssetCatalog assets)
     {
@@ -2025,8 +1704,6 @@ public sealed partial class SceneRenderer
             SceneUnloading();
         }
         prefabPlacementPreview = null;
-        runtimePreviewVisuals = [];
-        runtimePreviewWeapon = null;
         selectionMap = scene;
         InvalidateEditorGeometry();
         postHistoryValid = false;

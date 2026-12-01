@@ -28,8 +28,7 @@ public sealed partial class SceneRenderer
         if (pairedParticleMaterials.TryGetValue(d, out var cached))
             return cached;
         static bool Ordinary(GameMaterial m) => !m.ObjectCubemap && !m.Shader.Contains("Parallax", StringComparison.Ordinal)
-            && !m.Shader.EndsWith("SH_RiftEdge", StringComparison.Ordinal) && !m.Shader.Contains("Static", StringComparison.Ordinal)
-            && !m.Shader.Contains("Forgotten", StringComparison.Ordinal) && m.Emission == float3.Zero && m.EmissionMap == null;
+            && MaterialShaderNames.Find(m.Shader)?.ParticleBatching != false && m.Emission == float3.Zero && m.EmissionMap == null;
         static GameMaterial Shared(GameMaterial m) => m with
         {
             Shader = "",

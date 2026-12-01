@@ -42,6 +42,9 @@ public sealed class EditorPluginContext
     /// <summary>Builds each requested runtime before publishing; maps runtime IDs to their fresh output directories.</summary>
     public Action<string[], Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<string>>>? BuildAndPublish { get; init; }
 
+    /// <summary>Adds Play modes and launch arguments (see <see cref="IPlayLaunchExtension"/>). Null in embedded editors.</summary>
+    public Action<IPlayLaunchExtension>? RegisterPlayLaunch { get; init; }
+
     public Action<Func<EditorSceneToolContext,IEditorSceneTool>>? RegisterSceneTool { get; init; }
     public required Func<SceneDocument> Scene { get; init; }
     public required Func<AssetNode?> Selection { get; init; }

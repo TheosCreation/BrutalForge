@@ -72,6 +72,7 @@ public sealed class Canvas : UiComponent, IDisposable
         return cached.Component;
     }
     private readonly TextShader textShader = new();
+    private readonly Dictionary<string, string> shortComponentNames = new(StringComparer.Ordinal);
     private readonly ScanlineShader scanlineShader = new();
     private InputSprites? inputSprites;
     private float2? viewportOrigin, viewportSize;
@@ -290,7 +291,8 @@ public sealed class Canvas : UiComponent, IDisposable
         var point = Point(x, y);
         if (chromatic)
             textShader.Push(DrawList);
-        DrawList.AddText(Font, size * Scale, point, color ?? new ImColor8(255, 255, 255), U8.Get(text));
+        // AddText draws every byte of the span: leave out the null terminator, which fonts without a NUL glyph show as '?'.
+        DrawList.AddText(Font, size * Scale, point, color ?? new ImColor8(255, 255, 255), U8.Get(text)[..^1]);
         if (chromatic)
             textShader.Pop(DrawList);
     }
@@ -798,16 +800,21 @@ public sealed class Canvas : UiComponent, IDisposable
         string? focusedSelectable = null;
         string? preferredSelectable = null;
         var selectionApplied = false;
-        var firstSelected = document.Descendants("component")
-            .Where(c => (string?)c.Property("type") == "Engine.EventSystems.EventSystem" && (bool?)c.Property("enabled") != false)
-            .Select(c => Value(c, "m_FirstSelected", Value(c, "firstSelected"))).FirstOrDefault() ?? "";
+        var firstSelected = "";
+        for (var node = document.FirstChild; node != null; node = node.NextInSubtree(document))
+            if (node.Name == "component" && (string?)node.Property("type") == "Engine.EventSystems.EventSystem" && (bool?)node.Property("enabled") != false)
+            {
+                firstSelected = Value(node, "m_FirstSelected", Value(node, "firstSelected"));
+                break;
+            }
         string? wheelTarget = null;
         float wheelSpeed = 0;
         ImGui.PushID(treeScope);
         try
         {
-            foreach (var root in document.Children("entity"))
-                DrawNode(root, new(float2.Zero, logicalSize), float3x2.Identity, model, "");
+            for (var root = document.FirstChild; root != null; root = root.NextSibling)
+                if (root.Name == "entity")
+                    DrawNode(root, new(float2.Zero, logicalSize), float3x2.Identity, model, "");
             if (wheelTarget != null)
             {
                 var range = state.ScrollRanges[wheelTarget];
@@ -831,8 +838,9 @@ public sealed class Canvas : UiComponent, IDisposable
             }
             if (!Flag("visible"))
                 return;
-            if (entity.Children("component").Any(c => (string?)c.Property("type") is "Engine.Canvas" or "Engine.UI.Canvas" && (bool?)c.Property("enabled") == false))
-                return;
+            for (var child = entity.FirstChild; child != null; child = child.NextSibling)
+                if (child.Name == "component" && (string?)child.Property("type") is "Engine.Canvas" or "Engine.UI.Canvas" && (bool?)child.Property("enabled") == false)
+                    return;
             var enabled = parentEnabled && Flag("enabled") && Opacity(entity, data) > .001f;
             var rect = SceneObjects.RectData(entity) is { } xml ? CachedRectTransform(xml) : new RectTransform { AnchorMax = float2.One, SizeDelta = float2.Zero };
             var authoredScale = rect.Scale;
@@ -909,7 +917,11 @@ public sealed class Canvas : UiComponent, IDisposable
             }
             ImGui.BeginDisabled(!enabled);
             var childHighlighted = parentHighlighted;
-            this.Transformed(flip * visual * flip, () =>
+            var matrix = flip * visual * flip;
+            var previous = this.visual;
+            this.visual = matrix;
+            var firstVertex = DrawList.VtxBuffer.Count;
+            try
             {
                 var componentIndex = -1;
                 for (var child = entity.FirstChild; child != null; child = child.NextSibling)
@@ -919,8 +931,17 @@ public sealed class Canvas : UiComponent, IDisposable
                     componentIndex++;
                     if ((bool?)component.Property("enabled") == false)
                         continue;
-                    var type = ((string?)component.Property("type") ?? "").Replace("Engine.UI.", "");
-                    var labelComponent = type == "Button" ? component.Children().FirstOrDefault(field => (string?)field.Property("name") == "label") : null;
+                    var fullType = (string?)component.Property("type") ?? "";
+                    if (!shortComponentNames.TryGetValue(fullType, out var type))
+                        shortComponentNames[fullType] = type = fullType.Replace("Engine.UI.", "");
+                    AssetNode? labelComponent = null;
+                    if (type == "Button")
+                        for (var field = component.FirstChild; field != null; field = field.NextSibling)
+                            if ((string?)field.Property("name") == "label")
+                            {
+                                labelComponent = field;
+                                break;
+                            }
                     var textSettings = labelComponent ?? component;
                     var color = Color(textSettings, data);
                     var font = Number(component, "fontSize", 40, data);
@@ -936,7 +957,7 @@ public sealed class Canvas : UiComponent, IDisposable
                     var autoSize = Value(textSettings, "autoSize", type == "Button" ? Value(textComponent, "autoSize", "false") : "false") == "true";
                     var autoSizeMax = Math.Max(0, Number(textSettings, "maxSize", Number(textComponent ?? component, "maxSize", font, data), data));
                     var autoSizeMin = Math.Max(0, Number(textSettings, "minSize", Number(textComponent ?? component, "minSize", 1, data), data));
-                    var definition = BuiltinComponents.Resolve((string?)component.Property("type")) ?? BuiltinComponents.Resolve(type);
+                    var definition = BuiltinComponents.Resolve(fullType) ?? BuiltinComponents.Resolve(type);
                     if (definition?.Class is { } componentType && typeof(UiComponent).IsAssignableFrom(componentType))
                     {
                         if (componentType == typeof(Canvas))
@@ -981,13 +1002,23 @@ public sealed class Canvas : UiComponent, IDisposable
                         {
                             var selectable = ui is UI.Button or UI.Toggle or UI.Slider or Dropdown or InputField or InputRebindingActionUi;
                             var visible = enabled && interactive && selectable && ImGui.IsRectVisible(Point(r.X, r.Y), Point(r.X + r.Width, r.Y + r.Height));
-                            var pageSelection = entity.AncestorsAndSelf("entity").Select(e => Value(Component(e, "PageSelection"), "firstSelected", (string?)e.Property("firstSelected") ?? "")).FirstOrDefault(v => !string.IsNullOrEmpty(v));
-                            var preferred = pageSelection ?? firstSelected;
-                            var targetComponent = state.FocusRequested && preferred.Length > 0 ? document.Descendants("component").FirstOrDefault(c => (string?)c.Property("id") == preferred) : null;
-                            preferred = (string?)targetComponent?.Parent?.Property("id") ?? preferred;
-
                             if (visible)
                             {
+                                var preferred = firstSelected;
+                                for (var ancestor = entity; ancestor != null; ancestor = ancestor.Parent)
+                                    if (ancestor.Name == "entity" && Value(Component(ancestor, "PageSelection"), "firstSelected",
+                                            (string?)ancestor.Property("firstSelected") ?? "") is { Length: > 0 } selection)
+                                    {
+                                        preferred = selection;
+                                        break;
+                                    }
+                                if (state.FocusRequested && preferred.Length > 0)
+                                    for (var target = document.FirstChild; target != null; target = target.NextInSubtree(document))
+                                        if (target.Name == "component" && (string?)target.Property("id") == preferred)
+                                        {
+                                            preferred = (string?)target.Parent?.Property("id") ?? preferred;
+                                            break;
+                                        }
                                 visibleSelectables.Add(id);
                                 if (id == preferred) preferredSelectable = id;
                                 if (state.FocusRequested && !selectionApplied && state.FocusTarget == id)
@@ -1005,10 +1036,16 @@ public sealed class Canvas : UiComponent, IDisposable
                         finally { ImGui.PopID(); }
                     }
                 }
-            });
-            ImGui.EndDisabled();
-            foreach (var child in entity.Children("entity"))
-                DrawNode(child, bounds, visual, data, instance, enabled, childHighlighted);
+            }
+            finally
+            {
+                UiDrawTransform.Apply(DrawList, firstVertex, UiDrawTransform.ScreenMatrix(matrix, Offset, Scale));
+                this.visual = previous;
+                ImGui.EndDisabled();
+            }
+            for (var child = entity.FirstChild; child != null; child = child.NextSibling)
+                if (child.Name == "entity")
+                    DrawNode(child, bounds, visual, data, instance, enabled, childHighlighted);
         }
     }
 

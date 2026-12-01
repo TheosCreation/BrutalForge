@@ -538,41 +538,12 @@ public sealed record GameMaterial
     {
         get; init;
     }
-    public float StaticSpeed { get; init; } = 25;
-    public float StaticScale { get; init; } = 100;
-    public bool StaticUseUVs
-    {
-        get; init;
-    }
-    public float StaticCrackIntensity
-    {
-        get; init;
-    }
-    public float StaticRimWidthFraction
-    {
-        get; init;
-    }
-    public float StaticRimNoiseAmplitude
-    {
-        get; init;
-    }
-    public float StaticRimNoiseScale { get; init; } = 8;
-    public float StaticSphereRadius { get; init; } = .5f;
-    public float ForgottenNoiseScale { get; init; } = 20;
-    public float ForgottenSpikes { get; init; } = .3f;
-    public float ForgottenCrackIntensity
-    {
-        get; init;
-    }
-    public float FaceWiggleSpeed { get; init; } = 10;
-    public float FaceDarkness { get; init; } = 4;
-    public float FaceFrontStrength { get; init; } = 2;
-    public float FaceSideStrength { get; init; } = 2;
-    public float3 FaceCenter { get; init; } = new(20, 20, 0);
     public string PrimitiveSurface { get; init; } = "Plain";
     public VertexOcclusionSettings Occlusion { get; init; } = new();
-    public bool ChainsawTeeth { get; init; }
-    public string? AlphaMask { get; init; }
+    /// <summary>Drawn with its alpha cutoff and never blended, even when its properties mark it transparent.</summary>
+    public bool CutoutOnly { get; init; }
+    /// <summary>What games' and plugins' material readers added (<see cref="MaterialShaderNames.RegisterReader"/>).</summary>
+    public MaterialExtensions Extensions { get; init; } = MaterialExtensions.Empty;
     public float4 TextureST { get; init; } = new(1, 1, 0, 0);
     public static GameMaterial Load(GameAssetCatalog catalog, string id) => Load(catalog,id,null);
     public static GameMaterial Load(GameAssetCatalog catalog, string id, AssetNode? document)
@@ -590,14 +561,10 @@ public sealed record GameMaterial
         var sprite = shader.StartsWith("Sprites/", StringComparison.Ordinal) || shader.StartsWith("Native/Sprites/", StringComparison.Ordinal) || shader.Contains("/Sprite-", StringComparison.Ordinal);
         var particle = shader.StartsWith("Particles/", StringComparison.OrdinalIgnoreCase) || shader.StartsWith("Native/Particles/", StringComparison.Ordinal) || shader.StartsWith("Legacy Shaders/Particles/", StringComparison.OrdinalIgnoreCase);
         var additive = particle && (shader.Contains("Additive", StringComparison.OrdinalIgnoreCase) || Float("_DstBlend", 0) == 1);
-        var teeth = properties.ContainsKey("_ToothSpeed");
         // An unassigned slot (such as the editor's empty _MainTex input) must not hide an older texture property.
         AssetNode? Assigned(string name) => properties.GetValueOrDefault(name) is { } slot && !string.IsNullOrEmpty((string?)slot.Property("ref")) ? slot : null;
-        var texture = (teeth ? properties.GetValueOrDefault("_SampleTexture2D_8f580e306c5a448683316b6fdb1765b0_Texture_1_Texture2D") : null) ?? Assigned("_MainTex") ?? Assigned("_BaseMap") ?? Assigned("_NoiseTexture")
-            ?? Assigned("_NoiseTex")
-            ?? (shader.EndsWith("ForgottenShader", StringComparison.Ordinal) ? Assigned("_Texture") : null)
-            ?? (shader.EndsWith("StaticCrackedShader", StringComparison.Ordinal) ? Assigned("_CrackTexture") : null)
-            ?? properties.GetValueOrDefault("_MainTex");
+        var assigned = Assigned("_MainTex") ?? Assigned("_BaseMap") ?? Assigned("_NoiseTexture") ?? Assigned("_NoiseTex");
+        var texture = assigned ?? properties.GetValueOrDefault("_MainTex");
         var texId = (string?)texture?.Property("ref");
         var scale = texture == null ? [1f, 1f] : GameAssetCatalog.Numbers((string?)texture.Property("scale") ?? "1 1", 2);
         var offset = texture == null ? [0f, 0f] : GameAssetCatalog.Numbers((string?)texture.Property("offset") ?? "0 0", 2);
@@ -608,31 +575,27 @@ public sealed record GameMaterial
         var emissionScale = GameAssetCatalog.Numbers((string?)emissionTexture?.Property("scale") ?? "1 1", 2);
         var emissionOffset = GameAssetCatalog.Numbers((string?)emissionTexture?.Property("offset") ?? "0 0", 2);
         var cubeId = (string?)(properties.GetValueOrDefault("_RoomInterior") ?? properties.GetValueOrDefault("_Tex"))?.Property("ref");
-        var faceCenter = shader == "Native/Face" ? Color("_Center", new(20, 20, 0, 0)) : new float4(20, 20, 0, 0);
         float4 skyTint = Color("_Tint", new(.5f)) * (Float("_Exposure", 1) * 2);
-        return new()
+        var material = new GameMaterial
         {
-            ChainsawTeeth = teeth,
-            AlphaMask = teeth && properties.GetValueOrDefault("_SampleTexture2D_feba19c000654dceba9558d28b3eb0b2_Texture_1_Texture2D")?.Property("ref") is { } mask
-                && catalog.Assets.TryGetValue(mask.Value, out var maskAsset) ? maskAsset.Path : null,
             PrimitiveSurface = properties.GetValueOrDefault("_PrimitiveSurface")?.Value ?? "Plain",
             Occlusion = VertexOcclusionSettings.Read(xml),
             Diffuse = !string.IsNullOrEmpty(texId) && catalog.Assets.TryGetValue(texId, out var asset) ? asset.Path : null,
             ObjectCubemap = (string?)xml.Property("cubemapMapping") == "object",
             Shader = shader,
             // Sprite shaders say Lit or Unlit in their name; legacy sprite shaders normalize to Native/Sprites/Unlit.
-            Unlit = particle || shader.Contains("Unlit", StringComparison.Ordinal) || shader.Contains("Parallax", StringComparison.Ordinal) || shader.Contains("SH_Rift", StringComparison.Ordinal),
+            Unlit = particle || shader.Contains("Unlit", StringComparison.Ordinal) || shader.Contains("Parallax", StringComparison.Ordinal) || MaterialShaderNames.Find(shader)?.Unlit == true,
             CullMode = sprite || particle ? 0 : (int)Float("_CullMode", Float("_Cull", 2)),
             Cube = !string.IsNullOrEmpty(cubeId) && catalog.Assets.TryGetValue(cubeId, out var cube) && cube.Path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? cube.Path : null,
             SkyRotation = Float("_Rotation", 0),
             SkyTint = new(skyTint.X, skyTint.Y, skyTint.Z),
             RoomTiling = new(Color("_Tiling", float4.One).X, Color("_Tiling", float4.One).Y),
-            Color = Color("_PortalColor", Color("_Color", Color("_BaseColor", Color("_TintColor", float4.One)))),
+            Color = MaterialShaderNames.Find(shader)?.ColorProperty is { } colourProperty ? Color(colourProperty, Color("_Color", Color("_BaseColor", Color("_TintColor", float4.One)))) : Color("_Color", Color("_BaseColor", Color("_TintColor", float4.One))),
             Emission = new(emission.X, emission.Y, emission.Z),
             EmissionMap = (!retro || Enabled("_EnableEmissionMap", false)) && emissionId != null && catalog.Assets.TryGetValue(emissionId, out var emissionAsset) ? emissionAsset.Path : null,
             EmissionTextureST = new(emissionScale[0], emissionScale[1], emissionOffset[0], emissionOffset[1]),
             Smoothness = Math.Clamp(Float("_Smoothness", 0), 0, 1),
-            AlphaCutoff = teeth ? .5f : sprite ? .001f : Enabled("_EnableTransparency", false) ? Float("_AlphaCutoff", .5f) : Enabled("_AlphaClip", false) ? Float("_Cutoff", .5f) : -1,
+            AlphaCutoff = sprite ? .001f : Enabled("_EnableTransparency", false) ? Float("_AlphaCutoff", .5f) : Enabled("_AlphaClip", false) ? Float("_Cutoff", .5f) : -1,
             Transparent = sprite || particle || Enabled("_EnableTransparency", false) || Float("_Surface", 0) > .5f || renderQueue >= 3000,
             Additive = additive,
             Retro = retro && Enabled("_EnablePS1Lighting", true),
@@ -641,23 +604,76 @@ public sealed record GameMaterial
             TextureResolution = Enabled("_EnableTextureResolution", false) ? Float("_TextureResolution", 256) : 0,
             LightingSteps = Float("_LightingPixelation", 32),
             TriplanarTiling = Enabled("_EnableTriplanar", false) ? Float("_TriplanarTiling", 1) : 0,
-            StaticSpeed = Float("_Speed", 25),
-            StaticScale = Float("_Scale", 100),
-            StaticUseUVs = Enabled("_UseUVs", false),
-            StaticCrackIntensity = Float("_CrackIntensity", 0),
-            StaticRimWidthFraction = Float("_RimWidthFrac", 0),
-            StaticRimNoiseAmplitude = Float("_RimNoiseAmp", 0),
-            StaticRimNoiseScale = Float("_RimNoiseScale", 8),
-            StaticSphereRadius = Float("_SphereRadiusOS", .5f),
-            ForgottenNoiseScale = shader.EndsWith("ForgottenShaderGrey", StringComparison.Ordinal) ? 20 : Float("_NoiseScale", 20),
-            ForgottenSpikes = Float("_Spikes", .3f),
-            ForgottenCrackIntensity = Float("_TextureIntensity", 0),
-            FaceWiggleSpeed = Float("_WiggleSpeed", 10),
-            FaceDarkness = Float("_Darkness", 4),
-            FaceFrontStrength = Float("_FrontStrength", 2),
-            FaceSideStrength = Float("_SideStrength", 2),
-            FaceCenter = new(faceCenter.X, faceCenter.Y, faceCenter.Z),
             TextureST = new(scale[0], scale[1], offset[0], offset[1])
         };
+        if (MaterialShaderNames.Readers.Count == 0)
+            return material;
+        var read = new MaterialProperties(catalog, shader, properties, assigned != null);
+        foreach (var reader in MaterialShaderNames.Readers)
+            material = reader(material, read);
+        return material;
+    }
+}
+
+/// <summary>A material document's properties, for <see cref="MaterialReader"/>s.</summary>
+public sealed class MaterialProperties
+{
+    private readonly GameAssetCatalog catalog;
+    private readonly IReadOnlyDictionary<string, AssetNode> properties;
+    internal MaterialProperties(GameAssetCatalog catalog, string shader, IReadOnlyDictionary<string, AssetNode> properties, bool baseTextureAssigned)
+        => (this.catalog, Shader, this.properties, BaseTextureAssigned) = (catalog, shader, properties, baseTextureAssigned);
+    /// <summary>The normalized shader name.</summary>
+    public string Shader { get; }
+    /// <summary>Whether one of the ordinary texture slots (_MainTex, _BaseMap, _NoiseTexture, _NoiseTex) is assigned.</summary>
+    public bool BaseTextureAssigned { get; }
+    public bool Has(string name) => properties.ContainsKey(name);
+    public float Float(string name, float fallback) => properties.TryGetValue(name, out var p) && float.TryParse(p.Value, CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;
+    public bool Enabled(string name, bool fallback) => properties.TryGetValue(name, out var property) && bool.TryParse(property.Value, out var enabled) ? enabled : Float(name, fallback ? 1 : 0) > .5f;
+    public float4 Color(string name, float4 fallback)
+    {
+        if (!properties.TryGetValue(name, out var p))
+            return fallback;
+        var n = GameAssetCatalog.Numbers(p.Value, 4);
+        return new(n[0], n[1], n[2], n[3]);
+    }
+    /// <summary>Whether a texture slot names a texture.</summary>
+    public bool Assigned(string name) => properties.GetValueOrDefault(name) is { } slot && !string.IsNullOrEmpty((string?)slot.Property("ref"));
+    /// <summary>The file of the texture a slot names, if it is in the catalog.</summary>
+    public string? TexturePath(string name) => (string?)properties.GetValueOrDefault(name)?.Property("ref") is { Length: > 0 } id
+        && catalog.Assets.TryGetValue(id, out var asset) ? asset.Path : null;
+    /// <summary>A texture slot's scale and offset.</summary>
+    public float4 TextureST(string name)
+    {
+        var slot = properties.GetValueOrDefault(name);
+        var scale = GameAssetCatalog.Numbers((string?)slot?.Property("scale") ?? "1 1", 2);
+        var offset = GameAssetCatalog.Numbers((string?)slot?.Property("offset") ?? "0 0", 2);
+        return new(scale[0], scale[1], offset[0], offset[1]);
+    }
+}
+
+/// <summary>Values material readers add to a <see cref="GameMaterial"/>, one per type; compared by value.</summary>
+public sealed class MaterialExtensions : IEquatable<MaterialExtensions>
+{
+    private readonly object[] items;
+    private MaterialExtensions(object[] items) => this.items = items;
+    public static MaterialExtensions Empty { get; } = new([]);
+    /// <summary>The value of type <typeparamref name="T"/>, if a reader added one.</summary>
+    public T? Get<T>() where T : class
+    {
+        foreach (var item in items)
+            if (item is T value)
+                return value;
+        return null;
+    }
+    /// <summary>A copy holding <paramref name="item"/> in place of any value of its type.</summary>
+    public MaterialExtensions With(object item) => new([.. items.Where(existing => existing.GetType() != item.GetType()), item]);
+    public bool Equals(MaterialExtensions? other) => other != null && items.SequenceEqual(other.items);
+    public override bool Equals(object? obj) => Equals(obj as MaterialExtensions);
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (var item in items)
+            hash.Add(item);
+        return hash.ToHashCode();
     }
 }

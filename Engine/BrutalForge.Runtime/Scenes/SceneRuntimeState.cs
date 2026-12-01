@@ -27,7 +27,8 @@ public class SceneRuntimeState
     /// <summary>Entities were shown or hidden.</summary>
     public event Action? VisibilityChanged;
     /// <summary>Entities drawn see-through (0 to 1) by ID, such as collected pickups fading out.</summary>
-    public Dictionary<string, float> CollectableOpacity { get; } = [];
+    /// <summary>Opacity an entity's surfaces fade to (1 or missing = opaque), e.g. a collected item fading out.</summary>
+    public Dictionary<string, float> EntityOpacity { get; } = [];
     /// <summary>Material swaps by entity ID.</summary>
     public Dictionary<string, string> MaterialOverrides { get; } = [];
     /// <summary>Changes whenever the scene is reset or restored from a snapshot, so caches keyed on it can rebuild.</summary>
@@ -215,10 +216,11 @@ public class SceneRuntimeState
         TransformsRefreshed();
     }
 
-    /// <summary>The scene's rifts, which renderers draw as portal views.</summary>
-    public virtual IReadOnlyList<PortalRift> Portals => [];
-    /// <summary>The rift an entity belongs to (its opening and frame), if any; games with rifts override this.</summary>
-    public virtual PortalRift? RiftFor(string id) => null;
+    /// <summary>
+    /// Weight (0 to 1) of an entity's surface morph (<see cref="Rendering.MapSurface.Morph"/>), or null when its surfaces do
+    /// not change at runtime. Entities with a weight are never static-batched. Games with morphing surfaces override this.
+    /// </summary>
+    public virtual float? SurfaceMorph(string id) => null;
 
     /// <summary>Whether the entity and every ancestor are active and not hidden.</summary>
     public bool Visible(string id)
@@ -305,7 +307,9 @@ public class SceneRuntimeState
     {
         if ((string?)collider.Property("type") != "BoxCollider" || !includeDisabled && (bool?)collider.Property("enabled") == false)
             return false;
-        var entity = collider.AncestorsAndSelf("entity").FirstOrDefault();
+        var entity = collider;
+        while (entity != null && entity.Name != "entity")
+            entity = entity.Parent;
         var native = entity != null && ((bool?)entity.Child("transform")?.Property("native") == true || collider.Property("world") == null);
         float4x4 world = native && entity != null ? NativeWorld(entity) : GameAssetCatalog.Matrix((string?)collider.Property("world"));
         if (!float4x4.Invert(world, out float4x4 inv))

@@ -13,7 +13,11 @@ public sealed record MapSurface(string Material, SceneVertex[] Vertices, uint[] 
     {
         get; init;
     }
-    public float3[]? RiftMorph
+    /// <summary>
+    /// Per-vertex offsets of the surface's morph blend shape at full weight (one registered with
+    /// <see cref="SurfaceMorphs.Register"/>), applied with the weight <see cref="Scenes.SceneRuntimeState.SurfaceMorph"/> gives.
+    /// </summary>
+    public float3[]? Morph
     {
         get; init;
     }
@@ -47,5 +51,23 @@ public sealed record MapSurface(string Material, SceneVertex[] Vertices, uint[] 
     public SurfaceChunk[]? Chunks
     {
         get; init;
+    }
+}
+
+/// <summary>
+/// Blend shapes that scene loading keeps as <see cref="MapSurface.Morph"/> (e.g. a game's opening or closing doorway).
+/// A surface uses the first registered name its mesh has.
+/// </summary>
+public static class SurfaceMorphs
+{
+    private static readonly List<string> names = [];
+    /// <summary>The registered blend shape names, in registration order.</summary>
+    public static IReadOnlyList<string> Names => names;
+    /// <summary>Keeps meshes' <paramref name="blendShape"/> for morphing at runtime. Register before scenes load.</summary>
+    public static void Register(string blendShape)
+    {
+        lock (names)
+            if (!names.Contains(blendShape))
+                names.Add(blendShape);
     }
 }

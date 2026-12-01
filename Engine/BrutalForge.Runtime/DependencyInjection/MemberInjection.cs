@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BrutalForge.Runtime.DependencyInjection;
@@ -28,21 +30,19 @@ public interface IInjectionAware
 
 internal static class MemberInjection
 {
-    private static readonly ConcurrentDictionary<Type, Action<object, IServiceProvider, object[]>[]> plans = new();
-    internal static void Apply(object instance, IServiceProvider services, object[]? overrides = null)
+    private static readonly ConcurrentDictionary<Type, MemberInjectionPlan[]> plans = new();
+    internal static bool HasMembers(Type type)
+        => GeneratedMemberInjectionPlans.HasPlan(type) || GetFallbackPlan(type).Length != 0;
+
+    internal static void Apply(object instance, IServiceProvider services, ReadOnlySpan<object> overrides = default, object[]? originalOverrides = null)
     {
-        var values = overrides ?? [];
-        if (GeneratedMemberInjectionPlans.TryGet(instance.GetType(), out var generated))
-            generated(instance, services, values);
-        else
-        foreach (var apply in plans.GetOrAdd(instance.GetType(), Build))
-            apply(instance, services, values);
+        GeneratedMemberInjectionPlans.ApplyBaseSpan(instance.GetType(), instance, services, overrides, originalOverrides);
         if (instance is IInjectionAware aware)
             aware.OnInjected();
     }
-    private static Action<object, IServiceProvider, object[]>[] Build(Type type)
+    private static MemberInjectionPlan[] Build(Type type)
     {
-        var result = new List<Action<object, IServiceProvider, object[]>>();
+        var result = new List<MemberInjectionPlan>();
         var hierarchy = new Stack<Type>();
         for (var current = type; current != null; current = current.BaseType)
             hierarchy.Push(current);
@@ -51,19 +51,18 @@ internal static class MemberInjection
         {
             if (member.GetCustomAttribute<InjectAttribute>() is not { } attribute)
                 continue;
-            object Resolve(IServiceProvider services, Type dependency, object[] overrides)
-                => overrides.FirstOrDefault(value => value.GetType() == dependency)
-                    ?? (attribute.Key == null ? services.GetRequiredService(dependency) : services.GetRequiredKeyedService(dependency, attribute.Key));
+            var key = attribute.Key;
             switch (member)
             {
                 case FieldInfo field when !field.IsStatic && !field.IsInitOnly:
-                    result.Add((instance, services, overrides) => field.SetValue(instance, Resolve(services, field.FieldType, overrides)));
+                    result.Add((instance, services, overrides) => field.SetValue(instance,
+                        GeneratedMemberInjectionPlans.ResolveSpan(field.FieldType, services, overrides, key)));
                     break;
                 case PropertyInfo property when property.SetMethod is { IsStatic: false } && property.GetIndexParameters().Length == 0:
-                    result.Add((instance, services, overrides) => property.SetValue(instance, Resolve(services, property.PropertyType, overrides)));
+                    result.Add(BuildCall(property.SetMethod, key));
                     break;
                 case MethodInfo method when !method.IsStatic && !method.IsGenericMethod && method.ReturnType == typeof(void) && !method.GetParameters().Any(p => p.ParameterType.IsByRef):
-                    result.Add((instance, services, overrides) => method.Invoke(instance, method.GetParameters().Select(p => Resolve(services, p.ParameterType, overrides)).ToArray()));
+                    result.Add(BuildCall(method, key));
                     break;
                 default:
                     throw new InvalidOperationException("Unsupported [Inject] member: " + current.FullName + "." + member.Name);
@@ -71,34 +70,95 @@ internal static class MemberInjection
         }
         return result.ToArray();
     }
-    internal static void ApplyBase(Type type, object instance, IServiceProvider services, object[] overrides)
+    [InlineArray(4)]
+    private struct InlineArguments
     {
-        foreach (var apply in plans.GetOrAdd(type, Build)) apply(instance, services, overrides);
+        private object? first;
     }
+
+    private static MemberInjectionPlan BuildCall(MethodInfo method, string? key)
+    {
+        var parameters = Array.ConvertAll(method.GetParameters(), static p => p.ParameterType);
+        var invoker = MethodInvoker.Create(method);
+        return (instance, services, overrides) =>
+        {
+            InlineArguments inline = default;
+            var rented = parameters.Length > 4 ? ArrayPool<object?>.Shared.Rent(parameters.Length) : null;
+            Span<object?> arguments = rented is null ? inline : rented;
+            arguments = arguments[..parameters.Length];
+            try
+            {
+                for (var i = 0; i < arguments.Length; i++)
+                    arguments[i] = GeneratedMemberInjectionPlans.ResolveSpan(parameters[i], services, overrides, key);
+                try { invoker.Invoke(instance, arguments); }
+                catch (Exception error) { throw new TargetInvocationException(error); }
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    arguments.Clear();
+                    ArrayPool<object?>.Shared.Return(rented);
+                }
+            }
+        };
+    }
+
+    internal static void ApplyBase(Type type, object instance, IServiceProvider services, ReadOnlySpan<object> overrides)
+    {
+        foreach (var apply in GetFallbackPlan(type))
+            apply(instance, services, overrides);
+    }
+
+    private static MemberInjectionPlan[] GetFallbackPlan(Type type) => plans.GetOrAdd(type, static t => Build(t));
 }
+
+/// <summary>Applies generated member injection using borrowed overrides.</summary>
+public delegate void MemberInjectionPlan(object instance, IServiceProvider services, ReadOnlySpan<object> overrides);
 
 public static class GeneratedMemberInjectionPlans
 {
-    private static readonly ConcurrentDictionary<Type, Action<object, IServiceProvider, object[]>> plans = new();
+    private readonly record struct Plan(MemberInjectionPlan? Apply, Action<object, IServiceProvider, object[]>? LegacyApply);
+    private static readonly ConcurrentDictionary<Type, Plan> plans = new();
 
     public static void Register(Type type, Action<object, IServiceProvider, object[]> apply)
     {
-        if (!plans.TryAdd(type, apply))
+        AddPlan(type, new(null, apply));
+    }
+
+    /// <summary>Registers a generated plan that reads overrides without copying them.</summary>
+    public static void RegisterSpan(Type type, MemberInjectionPlan apply)
+        => AddPlan(type, new(apply, null));
+
+    private static void AddPlan(Type type, Plan plan)
+    {
+        if (!plans.TryAdd(type, plan))
             throw new InvalidOperationException($"A generated injection plan was registered more than once for {type.FullName}.");
     }
 
-    internal static bool TryGet(Type type, out Action<object, IServiceProvider, object[]> apply)
-        => plans.TryGetValue(type, out apply!);
     public static bool HasPlan(Type type) => plans.ContainsKey(type);
     public static void ApplyBase(Type type, object instance, IServiceProvider services, object[] overrides)
+        => ApplyBaseSpan(type, instance, services, overrides, overrides);
+
+    /// <summary>Applies a base type's injection plan with borrowed overrides.</summary>
+    public static void ApplyBaseSpan(Type type, object instance, IServiceProvider services, ReadOnlySpan<object> overrides)
+        => ApplyBaseSpan(type, instance, services, overrides, null);
+
+    internal static void ApplyBaseSpan(Type type, object instance, IServiceProvider services, ReadOnlySpan<object> overrides, object[]? originalOverrides)
     {
-        if (plans.TryGetValue(type, out var apply))
+        if (!plans.TryGetValue(type, out var plan))
+            MemberInjection.ApplyBase(type, instance, services, overrides);
+        else if (plan.Apply is { } apply)
             apply(instance, services, overrides);
         else
-            MemberInjection.ApplyBase(type, instance, services, overrides);
+            plan.LegacyApply!(instance, services, originalOverrides ?? overrides.ToArray());
     }
 
     public static object Resolve(Type dependency, IServiceProvider services, object[] overrides, string? key)
+        => ResolveSpan(dependency, services, overrides, key);
+
+    /// <summary>Resolves the first exact-type override or the registered service.</summary>
+    public static object ResolveSpan(Type dependency, IServiceProvider services, ReadOnlySpan<object> overrides, string? key)
     {
         foreach (var value in overrides)
             if (value is not null && value.GetType() == dependency)

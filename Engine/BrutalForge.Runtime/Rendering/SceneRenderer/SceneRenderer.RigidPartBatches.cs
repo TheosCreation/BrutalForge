@@ -28,7 +28,7 @@ public sealed partial class SceneRenderer
         var pose = visual.Rigid!;
         // Keep transparent ordering, local-space effects, material overrides and reflected winding in individual draws.
         if (!pose.IsRigid(first) || source.Settings.Transparent || source.Settings.ObjectCubemap
-            || source.Settings.Shader != "Native/StaticShader")
+            || MaterialShaderNames.Find(source.Settings.Shader)?.RigidPartBatching != true)
             return false;
         if (!visual.RigidPartBatches.TryGetValue(first, out var batch))
         {

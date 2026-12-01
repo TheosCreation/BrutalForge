@@ -528,27 +528,6 @@ public sealed partial class EditorApp
             MaterialShaderInspector(node);
             VertexOcclusionMaterialInspector(node);
         }
-        var shader = (string?)node.Property("shader") ?? "";
-        var staticShader = node.Name == "material" && (shader.EndsWith("StaticShader", StringComparison.Ordinal) || shader.EndsWith("StaticCrackedShader", StringComparison.Ordinal));
-        if (staticShader)
-        {
-            var property = node.Children("property").FirstOrDefault(p => (string?)p.Property("name") == "_UseUVs");
-            var useUVs = bool.TryParse(property?.Value, out var enabled) ? enabled : float.TryParse(property?.Value, CultureInfo.InvariantCulture, out var numeric) && numeric > .5f;
-            FieldLabel("Use UVs");
-            if (ImGui.Checkbox("##static-use-uvs"u8, ref useUVs))
-                Change(() =>
-                {
-                    if (property == null)
-                    {
-                        property = new AssetNode("property", new AssetProperty("name", "_UseUVs"));
-                        node.Add(property);
-                    }
-                    property.SetProperty("kind", "Boolean");
-                    property.Value = useUVs ? "true" : "false";
-                });
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Use mesh UVs. When disabled, static uses world-space mapping."u8);
-        }
         foreach (var attribute in node.Properties().Where(a => a.Name is not ("id" or "kind" or "type" or "options" or "enumNames" or "enumValues" or "enumLabels") && !(materialBatch!=null && node.Name=="material" && a.Name=="name") && (a.Name != "name" || node.Name is not ("field" or "property" or "component"))))
         {
             if (node.Name == "material" && attribute.Name == "shader")
@@ -567,14 +546,13 @@ public sealed partial class EditorApp
             else
                 Input(key + "/@" + attribute.Name, attribute.Name, attribute.Value, s => attribute.Value = s);
         }
+        var shader = (string?)node.Property("shader") ?? "";
         var index = 0;
         foreach (var child in node.Children())
         {
             var name = (string?)child.Property("name") ?? (string?)child.Property("type") ?? child.Name;
             if (node.Name == "material" && !MaterialShaderProperties.Visible(shader, name)) continue;
             if (node.Name == "material" && name.StartsWith("_AO",StringComparison.Ordinal)) continue;
-            if (staticShader && name == "_UseUVs")
-                continue;
             if (InternalField(name))
                 continue;
             var childKey = key + "/" + index++;

@@ -14,6 +14,11 @@ public sealed class SceneBounds
     public bool Valid => Min.X <= Max.X;
     public float3 Center => (Min + Max) * 0.5f;
     public float3 Size => Max - Min;
+    internal void Reset()
+    {
+        Min = new(float.MaxValue);
+        Max = new(float.MinValue);
+    }
     public void Include(float3 p)
     {
         Min = float3.Min(Min, p);

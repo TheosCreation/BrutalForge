@@ -34,14 +34,14 @@ public sealed partial class SceneRenderer
                     pose *= new SourceBillboard(pose, billboard).Transform(billboardEye, billboardForward);
                 pose = inverse * pose;
             }
-            float4x4.Invert(pose, out float4x4 fabricationSpace);
+            float4x4.Invert(pose, out float4x4 revealSpace);
             Matrix("uModel", pose);
-            Matrix("uFabricationSpace", fabricationSpace * float4x4.CreateScale(2));
-            WorldUniform(Uniform("uFabricationProgress"), item.Fabrication);
-            WorldUniform(Uniform("uPickupHologram"), item.Hologram ? 1f : 0f);
+            Matrix("uRevealSpace", revealSpace * float4x4.CreateScale(2));
+            WorldUniform(Uniform("uRevealProgress"), item.Reveal);
+            WorldUniform(Uniform("uHologram"), item.Hologram ? 1f : 0f);
             WorldUniform(Uniform("uTint"), new float3(1));
             // Pixel outlines on solid scene props (pickups); not on camera-facing sprites, holograms or props still forming.
-            if (item.Billboard == null && !item.Hologram && item.Fabrication >= 1)
+            if (item.Billboard == null && !item.Hologram && item.Reveal >= 1)
                 BeginWorldOutlineScope();
             try
             {
@@ -51,8 +51,8 @@ public sealed partial class SceneRenderer
             {
                 EndOutlineScope();
                 visual.AtRest = true;
-                WorldUniform(Uniform("uFabricationProgress"), 1f);
-                WorldUniform(Uniform("uPickupHologram"), 0f);
+                WorldUniform(Uniform("uRevealProgress"), 1f);
+                WorldUniform(Uniform("uHologram"), 0f);
             }
         }
     }

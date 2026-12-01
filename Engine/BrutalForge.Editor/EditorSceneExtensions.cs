@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using BrutalForge.Editor.Contracts;
+using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Scenes;
 
@@ -25,12 +26,33 @@ public sealed partial class EditorApp
         KeepViewport = () => viewportDirty = viewportDirtyBeforeChange,
         AssetReference = (value,assetType,write) => ReferenceControl(value,write,assetType),
         Assets = ProjectAssets,
+        PreparePrefabInstances = PrepareSceneToolPrefabInstances,
         DrawAssetThumbnail = DrawAssetThumbnail,
         CreateMaterial = CreateMaterialAsset,
         InspectAsset = reference => Try(() => SelectAsset(reference)),
         Selection = () => play == null ? HierarchySelectedNodes() : [],
         NewObjectParent = () => EditableSceneRoot
     }));
+
+    private Func<AssetNode> PrepareSceneToolPrefabInstances(string reference)
+    {
+        if (ContentAssetDeletionRunning)
+            throw new InvalidOperationException("Wait for asset deletion to finish before placing a prefab.");
+        var asset = ProjectAssets("Engine.GameObject").FirstOrDefault(entry => entry.Id == reference)
+            ?? throw new FileNotFoundException("The source prefab could not be found.");
+        if (prefabMode && string.Equals(asset.Path, document.Path, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("A prefab cannot contain an instance of itself.");
+        var source = LoadPrefabSource(asset.Path).Child("entity")
+            ?? throw new InvalidDataException("The selected prefab has no root object.");
+        var catalog = GameAssetCatalog.ForProject(project);
+        return () =>
+        {
+            var instance = SceneObjects.ClonePrefab(source);
+            ApplyModelMaterialRemaps(instance, catalog);
+            PrefabRendering.Synchronize(instance);
+            return instance;
+        };
+    }
 
     /// <summary>
     /// The project's assets of one type, for scene tools such as the CSG material browser. The in-game editor adds the game's

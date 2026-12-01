@@ -144,8 +144,11 @@ public static class ComponentAuthoring
     {
         var members = memberLookup.GetValue(behaviour.GetType(), static type =>
             Members(type).ToDictionary(member => member.Name, StringComparer.OrdinalIgnoreCase));
-        foreach (var field in component.Children().Where(e => (string?)e.Property("authoring") == "json" || e.Name == "field"))
+        for (var field = component.FirstChild; field != null; field = field.NextSibling)
         {
+            var json = (string?)field.Property("authoring") == "json";
+            if (!json && field.Name != "field")
+                continue;
             var name = (string?)field.Property("name");
             if (name == null || !members.TryGetValue(name, out var member))
                 continue;
@@ -182,7 +185,7 @@ public static class ComponentAuthoring
                 member.SetValue(behaviour, referencedComponent);
                 continue;
             }
-            if ((string?)field.Property("authoring") != "json")
+            if (!json)
             {
                 if (field.Property("ref") == null && ComponentLegacySerialization.TryReadVector(type, field.Value, out var vector))
                 {

@@ -257,11 +257,15 @@ public abstract class PhysicsWorld : IPhysicsWorld3D
     }
     internal uint[] OverlapSphere(float3 center, float radius, bool includeSensors = true, bool queryOnlyOnly = false, uint? layerMask = null)
     {
-        var result = new List<uint>();
-        foreach (var bodyId in queries.OverlapSphere(center, radius, includeSensors, queryOnlyOnly, layerMask))
-        if (TryGameBody(bodyId, out var id))
-            result.Add(id);
-        return result.ToArray();
+        var bodies = queries.OverlapSphere(center, radius, includeSensors, queryOnlyOnly, layerMask);
+        if (bodies.Length == 0)
+            return [];
+        Span<uint> result = bodies.Length <= 32 ? stackalloc uint[32] : new uint[bodies.Length];
+        var written = 0;
+        foreach (var bodyId in bodies)
+            if (TryGameBody(bodyId, out var id))
+                result[written++] = id;
+        return result[..written].ToArray();
     }
 
     internal PhysicsCharacterId3D CreateCharacter(PhysicsCharacterSettings3D settings, float3 position) => characters.CreateCharacter(settings, position);
@@ -296,6 +300,7 @@ public abstract class PhysicsWorld : IPhysicsWorld3D
     public List<PhysicsBox> Boxes { get; } = [];
     internal readonly List<uint> mapBodies = [];
     internal TriangleBvh? mapRays;
+    private StagedCollision? brushPreviewCollision;
     internal bool SurfaceHit(float3 origin, float3 direction, float range, out float3 point, out float3 normal, out string? entity)
     {
         var found = StaticSurfaceHit(origin, direction, range, out point, out normal, out entity);
@@ -313,19 +318,24 @@ public abstract class PhysicsWorld : IPhysicsWorld3D
     }
     internal bool StaticSurfaceHit(float3 origin, float3 direction, float range, out float3 point, out float3 normal, out string? entity, uint? layerMask = null)
     {
-        if (mapRays != null) return mapRays.SurfaceHit(origin, direction, range, out point, out normal, out entity, layerMask);
         point = normal = float3.Zero;
         entity = null;
-        return false;
+        var hit = mapRays?.SurfaceHit(origin, direction, range, out point, out normal, out entity, layerMask) == true;
+        if (brushPreviewCollision is not { } brushes)
+            return hit;
+        if (hit)
+            range = float3.Dot(point - origin, direction) / direction.LengthSquared();
+        if (brushes.Rays.SurfaceHit(origin, direction, range, out var brushPoint, out var brushNormal, out var brushEntity, layerMask))
+        {
+            (point, normal, entity) = (brushPoint, brushNormal, brushEntity);
+            return true;
+        }
+        return hit;
     }
-    public float3 StaticSurfaceNormal(float3 origin, float3 direction, float range) => mapRays?.SurfaceNormal(origin, direction, range) ?? float3.Zero;
+    public float3 StaticSurfaceNormal(float3 origin, float3 direction, float range)
+        => StaticSurfaceHit(origin, direction, range, out _, out var normal, out _) ? normal : float3.Zero;
     public bool StaticSurfaceHit(float3 origin, float3 direction, float range, out float3 point, out float3 normal)
-    {
-        if (mapRays != null)
-            return mapRays.SurfaceHit(origin, direction, range, out point, out normal);
-        point = normal = float3.Zero;
-        return false;
-    }
+        => StaticSurfaceHit(origin, direction, range, out point, out normal, out _);
     public PhysicsBox AddBox(float3 position, float3 halfSize, float3 color, bool dynamic = false, floatQuat? rotation = null, bool sensor = false)
     {
         floatQuat orientation = rotation ?? floatQuat.Identity;
@@ -342,6 +352,8 @@ public abstract class PhysicsWorld : IPhysicsWorld3D
         entity = null;
         var nearest = range;
         if (mapRays != null) mapRays.Cast(origin, direction, ref nearest, out entity);
+        if (brushPreviewCollision?.Rays.Cast(origin, direction, ref nearest, out var brushEntity) == true)
+            entity = brushEntity;
         CastSceneBodies(origin, direction, ref nearest, ref entity, ignoredEntity);
         foreach (var box in Boxes)
         {
@@ -374,6 +386,7 @@ public abstract class PhysicsWorld : IPhysicsWorld3D
         float3 direction = delta / length;
         var limit = length + 0.0001f;
         mapRays?.CastSurface(from, direction, ref limit, ref normal);
+        brushPreviewCollision?.Rays.CastSurface(from, direction, ref limit, ref normal);
         CastSceneBodySurfaces(from, direction, ref limit, ref normal);
         foreach (var box in Boxes)
         {
@@ -476,6 +489,13 @@ public abstract class PhysicsWorld : IPhysicsWorld3D
         mapRays = staged.Rays;
     }
 
+    internal void CommitBrushPreviewCollision(StagedCollision? staged)
+    {
+        if (brushPreviewCollision is { } previous)
+            DiscardStaged(previous);
+        brushPreviewCollision = staged;
+    }
+
     /// <summary>Static ray tests only (no bodies): editor views and thumbnails.</summary>
     internal void SetStaticRays(IReadOnlyCollection<CollisionTriangle>? triangles) => mapRays = triangles == null ? null : new TriangleBvh(triangles);
 
@@ -491,6 +511,7 @@ public abstract class PhysicsWorld : IPhysicsWorld3D
         Boxes.Clear();
         mapBodies.Clear();
         mapRays = null;
+        CommitBrushPreviewCollision(null);
     }
 
     /// <summary>

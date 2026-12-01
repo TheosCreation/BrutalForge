@@ -25,6 +25,11 @@ public record PluginManifest
     public string PhysicsBackend3DId { get; init; } = "";
     public string PhysicsBackend2DId { get; init; } = "";
     public string[] Platforms { get; init; } = [];
+    /// <summary>
+    /// Ids of plugins this one builds on (e.g. a transport on <c>brutalforge.networking</c>). They load first, and a
+    /// missing or disabled one is reported. Shared assemblies resolve to the copy already loaded by another plugin.
+    /// </summary>
+    public string[] Dependencies { get; init; } = [];
 }
 /// <summary>Plugin Catalog Entry.</summary>
 /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Plugins.PluginCatalogEntry.html">Open in Script Reference</seealso>.</remarks>

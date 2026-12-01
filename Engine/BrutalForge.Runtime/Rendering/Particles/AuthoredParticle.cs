@@ -21,8 +21,13 @@ internal sealed record AuthoredParticleDefinition(string Id, string Name, GameCo
     {
         if (!gradients.TryGetValue(name, out var lut))
         {
-            var field = Data.Element.Children("field").FirstOrDefault(f => (string?)f.Property("name") == name);
-            gradients[name] = lut = Enumerable.Range(0, 256).Select(i => Gradient(field, i / 255f)).ToArray();
+            var field = Data.Element.FirstChild;
+            while (field != null && (field.Name != "field" || (string?)field.Property("name") != name))
+                field = field.NextSibling;
+            lut = new float4[256];
+            for (var index = 0; index < lut.Length; index++)
+                lut[index] = Gradient(field, index / 255f);
+            gradients.Add(name, lut);
         }
         var n = Math.Clamp(t, 0, 1) * 255;
         var i = (int)n;

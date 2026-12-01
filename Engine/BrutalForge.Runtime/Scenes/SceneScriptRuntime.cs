@@ -14,7 +14,7 @@ public sealed class SceneScriptRuntime : IDisposable
 {
     private SceneWorld? scene;
     private GameServices? services;
-    private SceneBehaviour[] visualBehaviours = [];
+    private readonly List<SceneBehaviour> visualBehaviours = [];
     private bool stepped;
     private Dictionary<string, AssetNode>? runtimeEntities;
     private readonly Dictionary<AssetNode, (string? Id, AssetNode[] Children)> indexedEntities = [];
@@ -33,7 +33,9 @@ public sealed class SceneScriptRuntime : IDisposable
         Stop();
         services = new GameServices(configure);
         scene = SceneWorld.TakeOwnership(new SceneDocument(data), components, services);
-        visualBehaviours = scene.FindObjectsByType<SceneBehaviour>(includeInactive: true).Where(b => b is ISceneVisual).ToArray();
+        foreach (var behaviour in scene.FindObjectsByType<SceneBehaviour>(includeInactive: true))
+            if (behaviour is ISceneVisual)
+                visualBehaviours.Add(behaviour);
         Generation++;
         return scene;
     }
@@ -46,7 +48,7 @@ public sealed class SceneScriptRuntime : IDisposable
         indexedEntities.Clear();
         indexedEntityContainers.Clear();
         stepped = false;
-        visualBehaviours = [];
+        visualBehaviours.Clear();
         if (scene != null)
             Generation++;
         scene?.Dispose();
@@ -80,16 +82,21 @@ public sealed class SceneScriptRuntime : IDisposable
 
     public void CollectVisuals(SceneVisualFrame frame)
     {
-        foreach (var behaviour in visualBehaviours)
+        var count = visualBehaviours.Count;
+        var generation = Generation;
+        for (var i = 0; i < count && generation == Generation; i++)
+        {
+            var behaviour = visualBehaviours[i];
             if (behaviour.IsActiveAndEnabled)
                 ((ISceneVisual)behaviour).CollectVisuals(frame);
+        }
     }
 
     /// <summary>Adds a behaviour attached after start that draws (<see cref="ISceneVisual"/>).</summary>
     public void RegisterVisual(SceneBehaviour behaviour)
     {
         if (behaviour is ISceneVisual && !visualBehaviours.Contains(behaviour))
-            visualBehaviours = [.. visualBehaviours, behaviour];
+            visualBehaviours.Add(behaviour);
     }
 
     /// <summary>The running scene's entity with <paramref name="id"/>, created under the root when there is none (runtime-spawned objects).</summary>
@@ -123,8 +130,7 @@ public sealed class SceneScriptRuntime : IDisposable
         creatingRuntimeEntity = true;
         try
         {
-            entity = current.CreateEntity(id);
-            entity.SetProperty("id", id);
+            entity = current.CreateEntityWithId(id, id, runtimePose: true);
         }
         catch { runtimeEntities = null; throw; }
         finally { creatingRuntimeEntity = false; }
@@ -139,10 +145,19 @@ public sealed class SceneScriptRuntime : IDisposable
         if (ReferenceEquals(node, indexedRoot)
             || indexedEntities.TryGetValue(node, out var previous)
                 && (node.Name != "entity" || previous.Id != (string?)node.Property("id")
-                    || !node.Descendants("entity").SequenceEqual(previous.Children))
+                    || !SameDescendantEntities(node, previous.Children))
             || node.Name == "entity" && !indexedEntities.ContainsKey(node)
-            || node.Name != "entity" && (indexedEntityContainers.Contains(node) || node.Descendants("entity").Any()))
+            || node.Name != "entity" && (indexedEntityContainers.Contains(node) || !SameDescendantEntities(node, [])))
             runtimeEntities = null;
+    }
+
+    private static bool SameDescendantEntities(AssetNode root, AssetNode[] expected)
+    {
+        var index = 0;
+        for (var node = root.FirstChild; node != null; node = node.NextInSubtree(root))
+            if (node.Name == "entity" && (index >= expected.Length || node != expected[index++]))
+                return false;
+        return index == expected.Length;
     }
 
     public void Dispose() => Stop();

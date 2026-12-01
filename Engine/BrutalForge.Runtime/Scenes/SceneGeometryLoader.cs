@@ -89,7 +89,8 @@ public class SceneGeometryLoader
                     {
                         Entity = entityId,
                         Clockwise = world.GetDeterminant() > 0,
-                        RiftMorph = mesh.BlendShapes.TryGetValue("Rift", out var morph) ? morph.Select(value => { var delta = float3.TransformNormal(value, world); delta.Z = -delta.Z; return delta; }).ToArray() : null
+                        Morph = SurfaceMorphs.Names.Select(name => mesh.BlendShapes.GetValueOrDefault(name)).FirstOrDefault(shape => shape != null) is { } morph
+                            ? morph.Select(value => { var delta = float3.TransformNormal(value, world); delta.Z = -delta.Z; return delta; }).ToArray() : null
                     });
                 }
             }

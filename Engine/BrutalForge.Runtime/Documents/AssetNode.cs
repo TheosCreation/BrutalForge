@@ -39,7 +39,7 @@ public abstract class AssetValue
 
 /// <summary>A named scalar property in an observable asset record.</summary>
 /// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Documents.AssetProperty.html">Open in Script Reference</seealso>.</remarks>
-public sealed class AssetProperty : AssetValue
+public class AssetProperty : AssetValue
 {
     private string value;
     public string Name
@@ -102,7 +102,16 @@ public sealed class AssetNode : AssetValue
     {
         get; private set;
     }
-    public AssetNode Root => Parent?.Root ?? this;
+    public AssetNode Root
+    {
+        get
+        {
+            var root = this;
+            while (root.Parent is { } parent)
+                root = parent;
+            return root;
+        }
+    }
     public override string Value
     {
         get => HasChildren ? string.Concat(children.Select(c => c.Value)) : text ?? "";
@@ -148,12 +157,16 @@ public sealed class AssetNode : AssetValue
         children.Add(child);
     }
     internal void AddLoadedProperty(string key, string value)
+        => AddLoadedProperty(new AssetProperty(key, value));
+
+    internal void AddLoadedProperty(AssetProperty property)
     {
-        if (Property(key) != null)
-            throw new InvalidDataException("Duplicate record property: " + key);
+        if (Property(property.Name) != null)
+            throw new InvalidDataException("Duplicate record property: " + property.Name);
         if (valueCount == values.Length)
             Array.Resize(ref values, Math.Max(4, valueCount * 2));
-        values[valueCount++] = new AssetProperty(key, value) { Parent = this };
+        values[valueCount++] = property;
+        property.Parent = this;
     }
     private void Notify()
     {
@@ -195,7 +208,10 @@ public sealed class AssetNode : AssetValue
         if (Property(name) is { } property)
             property.Value = Text(value);
         else
-            Add(new AssetProperty(name, value));
+        {
+            AddLoadedProperty(name, Text(value));
+            Notify();
+        }
     }
     public void ReplaceProperties(IEnumerable<AssetProperty> source)
     {
@@ -233,20 +249,18 @@ public sealed class AssetNode : AssetValue
     public IEnumerable<AssetNode> DescendantsAndSelf(string name) => Traverse(true, name);
     private IEnumerable<AssetNode> Traverse(bool includeSelf, string? name)
     {
-        var node = includeSelf ? this : FirstChild;
-        while (node != null)
-        {
+        for (var node = includeSelf ? this : FirstChild; node != null; node = node.NextInSubtree(this))
             if (name == null || node.Name == name)
                 yield return node;
-            if (node.FirstChild is { } child)
-            {
-                node = child;
-                continue;
-            }
-            while (node != this && node.NextSibling == null)
-                node = node.Parent!;
-            node = node == this ? null : node.NextSibling;
-        }
+    }
+    internal AssetNode? NextInSubtree(AssetNode root)
+    {
+        if (FirstChild is { } child)
+            return child;
+        var node = this;
+        while (node != root && node.NextSibling == null)
+            node = node.Parent!;
+        return node == root ? null : node.NextSibling;
     }
     public IEnumerable<AssetNode> Ancestors()
     {
@@ -297,6 +311,7 @@ public sealed class AssetNode : AssetValue
         children.Insert(index, child);
         Notify();
     }
+    internal void Append(AssetNode child) => Insert(children.Count, child);
     public void Add(params object?[] content)
     {
         foreach (var item in content)
@@ -316,7 +331,7 @@ public sealed class AssetNode : AssetValue
                 Notify();
             }
             else if (item is AssetNode node)
-                Insert(children.Count, node);
+                Append(node);
             else if (item is string text)
             {
                 if (HasChildren)

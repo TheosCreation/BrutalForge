@@ -23,8 +23,8 @@ namespace BrutalForge.Runtime.Rendering;
 /// light) and lights it in one full-screen pass, then copies the depth back so the forward passes that follow (vertex
 /// opacity overlays, actors, transparency, particles, weather, viewmodel) draw over it as before. The lighting pass runs
 /// the same shadeWorld function as forward shading, so both paths look the same; materials whose colour is not plain
-/// lighting (portals, static, cubemap rooms, unlit, Forgotten, faces) are finished in the G-buffer pass and copied through.
-/// Portal and probe views (<c>ScenePass</c>) stay forward.
+/// lighting (views into textures, cubemap rooms, unlit, games' surface modes) are finished in the G-buffer pass and copied
+/// through. Offscreen and probe views (<c>ScenePass</c>) stay forward.
 /// </summary>
 public sealed partial class SceneRenderer
 {
@@ -55,7 +55,7 @@ public sealed partial class SceneRenderer
         Span<int> viewport = stackalloc int[4];
         GetIntegerv(GL_VIEWPORT, viewport);
         var deferred = new DeferredPass(target, viewport[0], viewport[1], viewport[2], viewport[3]);
-        // Same pixel coordinates as the target, so screen-space effects (retro dither, portal lookups) match forward.
+        // Same pixel coordinates as the target, so screen-space effects (retro dither, offscreen view lookups) match forward.
         gBuffer.Resize(deferred.X + deferred.Width, deferred.Y + deferred.Height);
         BindFramebuffer(GL_FRAMEBUFFER, gBuffer.Framebuffer);
         gBuffer.UseAllAttachments();

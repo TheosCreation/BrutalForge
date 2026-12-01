@@ -77,7 +77,6 @@ public sealed partial class SceneRenderer : IDisposable
         DeleteTextures([new GlTexture(checker)]);
         if (overrideTexture != 0)
             DeleteTextures([new GlTexture(overrideTexture)]);
-        levelBoundaryMesh?.Dispose();
         DeleteBuffers([hudBuffer]);
         DeleteVertexArrays([hudVao]);
         if (sceneGridVao.Id != 0)
@@ -88,9 +87,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeFaceGrid();
         worldProgram.Dispose();
         hudProgram.Dispose();
-        hurtProgram.Dispose();
         foreach (var feature in features)
             feature.Dispose();
-        levelBoundaryProgram.Dispose();
     }
 }

@@ -11,18 +11,11 @@ internal static class MaterialShaderProperties
     private static readonly Dictionary<string, (string Name, string Kind, string Value)[]> Specific = new()
     {
         ["Native/Retro"] = [("_EnablePS1Lighting","Boolean","true"), ("_EnableVertexSnapping","Boolean","true"), ("_VertexResolution","Float","200"), ("_EnableAffine","Boolean","true"), ("_AffineBlendSharpness","Float","5"), ("_LightingPixelation","Float","32"), ("_EnableTextureResolution","Boolean","false"), ("_TextureResolution","Float","256"), ("_EnableTriplanar","Boolean","false"), ("_TriplanarTiling","Float","1"), ("_EnableTransparency","Boolean","false"), ("_AlphaCutoff","Float","0.5"), ("_EnableEmissionMap","Boolean","false"), ("_RetroEmissionColor","Color","0 0 0 1"), ("_RetroEmissionMap","Texture","")],
-        ["Native/Face"] = [("_WiggleSpeed","Float","10"), ("_Darkness","Float","4"), ("_FrontStrength","Float","2"), ("_SideStrength","Float","2"), ("_Center","Vector4","20 20 0 0")],
-        ["Native/Parallax"] = [("_RoomInterior","Cubemap",""), ("_Tiling","Vector4","1 1 1 1")],
-        ["Native/SH_RiftEdge"] = [("_PortalColor","Color","1 1 1 1")],
-        ["Native/SH_RiftOpening"] = [("_PortalColor","Color","1 1 1 1")],
-        ["Native/StaticShader"] = [("_Speed","Float","25"), ("_Scale","Float","100"), ("_UseUVs","Boolean","false")],
-        ["Native/StaticCrackedShader"] = [("_Speed","Float","25"), ("_Scale","Float","100"), ("_UseUVs","Boolean","false"), ("_CrackIntensity","Float","0"), ("_RimWidthFrac","Float","0"), ("_RimNoiseAmp","Float","0"), ("_RimNoiseScale","Float","8"), ("_SphereRadiusOS","Float","0.5")],
-        ["Native/ForgottenShader"] = [("_NoiseScale","Float","20"), ("_Spikes","Float","0.3"), ("_TextureIntensity","Float","0")],
-        ["Native/ForgottenShaderGrey"] = [],
-        ["Native/ForgottenShaderPink"] = []
+        ["Native/Parallax"] = [("_RoomInterior","Cubemap",""), ("_Tiling","Vector4","1 1 1 1")]
     };
     private static IEnumerable<(string Name, string Kind, string Value)> Inputs(string shader)
-        => Common.Concat(Specific.GetValueOrDefault(MaterialShaderNames.Normalize(shader)) ?? []);
+        => Common.Concat(Specific.GetValueOrDefault(MaterialShaderNames.Normalize(shader))
+            ?? MaterialShaderNames.Find(MaterialShaderNames.Normalize(shader))?.Inputs ?? []);
     /// <summary>Non-input material properties that runtime code still reads by name (renderer fallbacks, sky, fake
     /// shadow, chainsaw teeth, vertex occlusion). Every other unknown property is dead imported data.</summary>
     private static readonly HashSet<string> ReadByRuntime = new(StringComparer.Ordinal)
@@ -32,6 +25,8 @@ internal static class MaterialShaderProperties
         "_PrimitiveSurface", "_ToothSpeed", "Base_Map", "_Alpha", "_Smoothness",
         "_SampleTexture2D_8f580e306c5a448683316b6fdb1765b0_Texture_1_Texture2D", "_SampleTexture2D_feba19c000654dceba9558d28b3eb0b2_Texture_1_Texture2D"
     };
+    /// <summary>Inputs of the shaders games and plugins registered (<see cref="MaterialShaderNames.Register"/>).</summary>
+    private static IEnumerable<(string Name, string Kind, string Value)> RegisteredInputs => MaterialShaderNames.Registered.SelectMany(shader => shader.Inputs);
     private static readonly HashSet<string> AnyShaderInput = Common.Concat(Specific.Values.SelectMany(inputs => inputs)).Select(input => input.Name).ToHashSet(StringComparer.Ordinal);
     /// <summary>Whether the material already has every input of <paramref name="shader"/> with its current kind, no
     /// older property is waiting to be carried into one, and no unused property is left over.</summary>
@@ -104,7 +99,7 @@ internal static class MaterialShaderProperties
     private static bool Unused(AssetNode material, AssetNode property, string shader)
     {
         var name = (string?)property.Property("name") ?? "";
-        if (name.Length == 0 || AnyShaderInput.Contains(name) || name.StartsWith("_AO", StringComparison.Ordinal))
+        if (name.Length == 0 || AnyShaderInput.Contains(name) || RegisteredInputs.Any(input => input.Name == name) || name.StartsWith("_AO", StringComparison.Ordinal))
             return false;
         if (!ReadByRuntime.Contains(name))
             return true;
@@ -126,8 +121,9 @@ internal static class MaterialShaderProperties
         yield return ("_Color", "_TintColor");
         yield return ("_MainTex", "_BaseMap");
         yield return ("_CullMode", "_Cull");
-        if (shader is "Native/SH_RiftEdge" or "Native/SH_RiftOpening")
-            yield return ("_PortalColor", "_Color");
+        // A registered shader reading its colour from another property takes the ordinary colour.
+        if (MaterialShaderNames.Find(shader)?.ColorProperty is { } colour)
+            yield return (colour, "_Color");
         if (shader == "Native/Retro")
         {
             yield return ("_RetroEmissionColor", "_EmissionColor");
@@ -179,13 +175,13 @@ internal static class MaterialShaderProperties
     /// <summary>The declared kind of a shader input, for material properties saved without a "kind" (for example
     /// extracted materials' _Color and _EmissionColor); empty when the property is not a known input.</summary>
     internal static string Kind(string property)
-        => Common.Concat(Specific.Values.SelectMany(inputs => inputs)).FirstOrDefault(input => input.Name == property).Kind ?? "";
+        => Common.Concat(Specific.Values.SelectMany(inputs => inputs)).Concat(RegisteredInputs).FirstOrDefault(input => input.Name == property).Kind ?? "";
     internal static bool Visible(string shader, string property)
     {
         // Retro draws _RetroEmissionColor/_RetroEmissionMap instead; the common emission slots stay saved for shader switches.
         if (property is "_EmissionColor" or "_EmissionMap" && MaterialShaderNames.Normalize(shader) == "Native/Retro")
             return false;
-        return !Specific.Values.SelectMany(inputs => inputs).Any(input => input.Name == property)
+        return !Specific.Values.SelectMany(inputs => inputs).Concat(RegisteredInputs).Any(input => input.Name == property)
             || Inputs(shader).Any(input => input.Name == property);
     }
 }

@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using BrutalForge.Editor.Contracts;
 using Brutal.ImGuiApi;
 using BrutalForge.Runtime.Player;
 using BrutalForge.Runtime.Projects;
@@ -97,9 +98,10 @@ public sealed partial class EditorApp
             {
                 if (ImGui.BeginMenu("Play Mode"u8))
                 {
-                    if (ImGui.MenuItem("Standalone"u8, selected: playLaunchMode == PlayLaunchMode.Standalone)) playLaunchMode = PlayLaunchMode.Standalone;
-                    if (ImGui.MenuItem("Two Players: Connected"u8, selected: playLaunchMode == PlayLaunchMode.ConnectedPair)) playLaunchMode = PlayLaunchMode.ConnectedPair;
-                    if (ImGui.MenuItem("Two Players: Independent"u8, selected: playLaunchMode == PlayLaunchMode.IndependentPair)) playLaunchMode = PlayLaunchMode.IndependentPair;
+                    if (ImGui.MenuItem("Standalone"u8, selected: playLaunchMode == PlayLaunch.Standalone)) playLaunchMode = PlayLaunch.Standalone;
+                    // Further modes (e.g. two connected players) come from plugins such as Multiplayer.
+                    foreach (var mode in playLaunchExtensions.SelectMany(extension => extension.Modes))
+                        if (ImGui.MenuItem(U8.Get(mode), selected: playLaunchMode == mode)) playLaunchMode = mode;
                     ImGui.EndMenu();
                 }
                 if (ImGui.MenuItem("Post Processing..."u8))
@@ -207,8 +209,10 @@ public sealed partial class EditorApp
         if (!wrapped)
             ImGui.EndMenuBar();
     }
-    private PlayLaunchMode playLaunchMode;
-    public void SetMultiplayerPlayMode(bool connected) => playLaunchMode = connected ? PlayLaunchMode.ConnectedPair : PlayLaunchMode.IndependentPair;
+    private string playLaunchMode = PlayLaunch.Standalone;
+    private readonly List<IPlayLaunchExtension> playLaunchExtensions = [];
+    /// <summary>Chooses the Play mode by name: <see cref="PlayLaunch.Standalone"/> or one a plugin registered.</summary>
+    public void SetPlayMode(string mode) => playLaunchMode = mode;
     private void StartPlay() => StartPlay(alreadyBuilt: false);
     private void StartPlay(bool alreadyBuilt)
     {
@@ -231,7 +235,8 @@ public sealed partial class EditorApp
         buildProgressKeepOpen = false;
         focusConsoleAfterPlay = !prefabMode;
         play = new(project, document);
-        play.Start(buildProject: !alreadyBuilt, launchMode: playLaunchMode);
+        play.Start(buildProject: !alreadyBuilt, launchMode: playLaunchExtensions.Any(extension => extension.Modes.Contains(playLaunchMode)) ? playLaunchMode : PlayLaunch.Standalone,
+            launchExtensions: playLaunchExtensions);
         play.SetPhysicsDebugGizmos(debugGizmosEnabled);
         foreach (var (id, enabled) in preferences.DebugFilterEnabled)
             play.SetDebugFilter(id, enabled);

@@ -95,13 +95,13 @@ public sealed partial class SceneRenderer
     internal bool BatchEligible(SceneGeometry scene, MapSurface surface, Dictionary<string, bool> entities)
     {
         var material = scene.Materials.GetValueOrDefault(surface.Material);
-        if (!StaticBatching || surface.Chunks != null || surface.Billboard != null || surface.RiftMorph != null || material?.ObjectCubemap == true || material?.Transparent == true)
+        if (!StaticBatching || surface.Chunks != null || surface.Billboard != null || surface.Morph != null || material?.ObjectCubemap == true || material?.Transparent == true)
             return false;
         if (surface.Entity is not { } id)
             return false;
         if (!entities.TryGetValue(id, out var result))
         {
-            result = scene.RuntimeState?.Resolve(id) is { } entity && StaticEntity(entity) && scene.RuntimeState.RiftFor(id) == null;
+            result = scene.RuntimeState?.Resolve(id) is { } entity && StaticEntity(entity) && scene.RuntimeState.SurfaceMorph(id) == null;
             entities.Add(id, result);
         }
         return result;
@@ -121,9 +121,10 @@ public sealed partial class SceneRenderer
         return true;
     }
     internal GpuMesh[] Unbatch(GpuMesh mesh, SceneGeometry scene)
+        => mesh.Unbatched ?? BuildUnbatched(mesh, scene);
+
+    private GpuMesh[] BuildUnbatched(GpuMesh mesh, SceneGeometry scene)
     {
-        if (mesh.Unbatched != null)
-            return mesh.Unbatched;
         var entities = mesh.BatchEntities!.ToHashSet(StringComparer.Ordinal);
         var result = new List<GpuMesh>();
         try

@@ -63,6 +63,8 @@ public sealed class EditorSceneToolContext
     /// <summary>The project's assets of one type (e.g. "Engine.Material"), including read-only game assets in the in-game editor.
     /// Empty while the content index is loading.</summary>
     public Func<string,IReadOnlyList<EditorAssetEntry>> Assets { get; init; } = _ => [];
+    /// <summary>Loads an assignable prefab and returns a factory for fresh, detached editor instances.</summary>
+    public Func<string,Func<AssetNode>>? PreparePrefabInstances { get; init; }
     /// <summary>Draws an asset's content-browser thumbnail at a screen rectangle (origin, size); false while it is not ready.</summary>
     public Func<string,float2,float2,bool> DrawAssetThumbnail { get; init; } = (_,_,_) => false;
     /// <summary>Creates a material asset in the project's Materials folder: name and optional Texture2D ID for its main texture.

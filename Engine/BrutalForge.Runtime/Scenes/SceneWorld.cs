@@ -6,6 +6,7 @@ using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Player;
 using System.Globalization;
 using System.Reflection;
+using System.Buffers;
 
 namespace BrutalForge.Runtime.Scenes;
 
@@ -175,11 +176,11 @@ public sealed class ComponentRegistry
     private readonly Dictionary<string, Func<SceneBehaviourContext, ISceneBehaviour>> injected = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Type> authoredTypes = new(StringComparer.Ordinal);
     private readonly Dictionary<System.Reflection.Assembly, string[]> moduleNamespaces = [];
+    private readonly Dictionary<Type, string> namesByType = [];
+    private readonly Dictionary<string, string?> aliases = new(StringComparer.Ordinal);
     public ComponentRegistry()
     {
         Register<Physics.Rigidbody>("Engine.Rigidbody");
-        Register<PortalRift>(typeof(PortalRift).FullName!);
-        Register<PortalReturnToEntry>(typeof(PortalReturnToEntry).FullName!);
         Register<Fog>(typeof(Fog).FullName!);
         Register<PixelOutline>(typeof(PixelOutline).FullName!);
         Register<Physics.HingeJoint>("Engine.HingeJoint");
@@ -188,7 +189,7 @@ public sealed class ComponentRegistry
     public IReadOnlyCollection<string> Types => factories.Keys.Concat(injected.Keys).ToArray();
     /// <summary>The CLR type registered for each component type name.</summary>
     public IReadOnlyDictionary<string, Type> AuthoredTypes => authoredTypes;
-    internal string? TypeFor(Type behaviour) => authoredTypes.FirstOrDefault(p => p.Value == behaviour).Key;
+    internal string? TypeFor(Type behaviour) => namesByType.GetValueOrDefault(behaviour);
     /// <summary>Registers a component type under a custom name using a factory that receives the entity and component nodes.</summary>
     public void Register(string type, Func<AssetNode, AssetNode, ISceneBehaviour> factory)
     {
@@ -202,8 +203,18 @@ public sealed class ComponentRegistry
         if (factories.ContainsKey(type))
             throw new ArgumentException("Component is already registered: " + type);
         var contextual = typeof(T).GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(SceneBehaviourContext)));
-        injected.Add(type, context => contextual ? context.Services.Create<T>(context) : context.Services.CreateSceneBehaviour<T>(context));
+        injected.Add(type, context => context.Services.CreateSceneBehaviour<T>(context, contextual));
         authoredTypes.Add(type, typeof(T));
+        namesByType.TryAdd(typeof(T), type);
+        AddAlias(typeof(T).Name, type);
+        if (typeof(T).FullName is { } fullName && fullName != typeof(T).Name)
+            AddAlias(fullName, type);
+    }
+
+    private void AddAlias(string alias, string type)
+    {
+        if (!aliases.TryAdd(alias, type))
+            aliases[alias] = null;
     }
     /// <summary>Registers <typeparamref name="T"/> under its class name, the most common registration.</summary>
     public void Register<T>() where T : class, ISceneBehaviour => Register<T>(typeof(T).Name);
@@ -284,16 +295,24 @@ public sealed class ComponentRegistry
         return identity.FullName ?? identity.Name;
     }
     internal ISceneBehaviour? Create(AssetNode entity, AssetNode component) => factories.TryGetValue((string?)component.Property("type") ?? "", out var factory) ? factory(entity, component) : null;
+    internal bool CanCreate(AssetNode component)
+    {
+        var name = (string?)component.Property("type") ?? "";
+        return injected.ContainsKey(name) || aliases.ContainsKey(name) || factories.ContainsKey(name)
+            || BuiltinComponents.Normalize(name) == "Engine.AudioSource";
+    }
+
     internal ISceneBehaviour? Create(SceneBehaviourContext context)
     {
         var name = (string?)context.Component.Property("type") ?? "";
         if (injected.TryGetValue(name, out var factory))
             return factory(context);
-        var aliases = authoredTypes.Where(pair => pair.Value.FullName == name || pair.Value.Name == name).Select(pair => pair.Key).ToArray();
-        if (aliases.Length > 1)
-            throw new InvalidDataException($"Component name '{name}' is ambiguous; store its full C# name.");
-        if (aliases.Length == 1)
-            return injected[aliases[0]](context);
+        if (aliases.TryGetValue(name, out var alias))
+        {
+            if (alias == null)
+                throw new InvalidDataException($"Component name '{name}' is ambiguous; store its full C# name.");
+            return injected[alias](context);
+        }
         var behaviour = Create(context.Entity, context.Component)
             ?? (BuiltinComponents.Normalize(name) == "Engine.AudioSource" ? new Audio.AudioSourcePlayback(context) : null);
         if (behaviour is SceneBehaviour script)
@@ -302,7 +321,7 @@ public sealed class ComponentRegistry
         {
             if (behaviour is IDisposable disposable)
                 context.Services.Own(disposable);
-            context.Services.Inject(behaviour, context);
+            context.Services.InjectSceneBehaviour(behaviour, context);
         }
         return behaviour;
     }
@@ -330,10 +349,47 @@ public sealed class SceneWorld : IDisposable
     }
     private readonly List<Entry> behaviours = [];
     private readonly Dictionary<ISceneBehaviour, Entry> byBehaviour = new(ReferenceEqualityComparer.Instance);
-    private Entry[]? behaviourSnapshot;
-    private Entry[] Snapshot() => behaviourSnapshot ??= behaviours.ToArray();
+    private readonly HashSet<AssetNode> attachedComponents = [];
+    private int behaviourIterations;
+    private bool removedDuringIteration;
+
+    // Lifecycle callbacks may add or remove behaviours. Capture the original range,
+    // and keep removed entries in place until the outermost callback loop finishes.
+    private readonly struct BehaviourIteration : IDisposable
+    {
+        private readonly SceneWorld world;
+        public int Count { get; }
+
+        public BehaviourIteration(SceneWorld world)
+        {
+            this.world = world;
+            Count = world.behaviours.Count;
+            world.behaviourIterations++;
+        }
+
+        public void Dispose()
+        {
+            if (--world.behaviourIterations == 0 && world.removedDuringIteration)
+            {
+                world.behaviours.RemoveAll(static entry => !entry.Registered);
+                world.removedDuringIteration = false;
+            }
+        }
+    }
+
+    private void RemoveEntry(Entry entry)
+    {
+        entry.Registered = false;
+        byBehaviour.Remove(entry.Behaviour);
+        attachedComponents.Remove(entry.Component);
+        if (behaviourIterations == 0)
+            behaviours.Remove(entry);
+        else
+            removedDuringIteration = true;
+    }
     private static readonly HashSet<string> hiddenMethods = [nameof(ISceneBehaviour.Construct), nameof(ISceneBehaviour.Start), nameof(ISceneBehaviour.Update), nameof(ISceneBehaviour.Stop), nameof(ISceneBehaviour.OnTriggerEnter), nameof(ISceneBehaviour.OnTriggerStay), nameof(ISceneBehaviour.OnTriggerExit), nameof(ISceneBehaviour.OnCollisionEnter), nameof(ISceneBehaviour.OnCollisionStay), nameof(ISceneBehaviour.OnCollisionExit)];
     private readonly ComponentRegistry components;
+    private readonly Func<string, Type, object?> resolveAuthoringReference;
     private readonly List<ISceneSystem> systems = [];
 
     /// <summary>Adds callable public methods to component nodes in an inspection selection.</summary>
@@ -417,6 +473,7 @@ public sealed class SceneWorld : IDisposable
     /// <summary>Returns the local scene object bound to a physics hit, when the body has a scene binding.</summary>
     public AssetNode? EntityForBody(PhysicsBodyId3D body) => physicsEntities.GetValueOrDefault(body);
     private IPhysicsWorld3D? physics;
+    private readonly Action<PhysicsWorldContact3D> physicsContactHandler;
     /// <summary>Services scoped to this scene, resolved by behaviour dependencies and behaviour code.</summary>
     public GameServiceScope Services
     {
@@ -432,7 +489,7 @@ public sealed class SceneWorld : IDisposable
         if (typeof(ISceneBehaviour).IsAssignableFrom(type) || type == typeof(AssetNode))
         {
             object? value = typeof(ISceneBehaviour).IsAssignableFrom(type)
-                ? behaviours.FirstOrDefault(entry => (string?)entry.Component.Property("id") == id)?.Behaviour
+                ? behaviours.FirstOrDefault(entry => entry.Registered && (string?)entry.Component.Property("id") == id)?.Behaviour
                 : Scene.Root.Descendants().FirstOrDefault(node => node.Name is "entity" or "component" && (string?)node.Property("id") == id);
             if (value == null)
             {
@@ -493,11 +550,12 @@ public sealed class SceneWorld : IDisposable
             if (!float.IsFinite(length) || length <= 0)
                 throw new ArgumentOutOfRangeException(nameof(rotation), "Entity rotation must be finite and nonzero.");
         }
-        var entity = Scene.CreateEntity(name, parent);
-        entity.Child("transform")!.SetProperty("native", true);
-        entity.Transform.Position = position;
+        var entity = Scene.CreateEntityWithId(Guid.NewGuid().ToString("N"), name, parent, runtimePose: true);
+        entity.Child("transform")!.SetProperty("native", "true");
+        var transform = entity.Transform;
+        transform.Position = position;
         if (rotation is { } value)
-            entity.Transform.Rotation = value;
+            transform.Rotation = value;
         return entity;
     }
     /// <summary>Adds and binds a sphere trigger to an entity. The scene world owns its lifetime.</summary>
@@ -544,6 +602,8 @@ public sealed class SceneWorld : IDisposable
     private SceneWorld(SceneDocument source, ComponentRegistry components, GameServices services, bool own, bool cloneSource = true)
     {
         this.components = components;
+        resolveAuthoringReference = ResolveAuthoringReference;
+        physicsContactHandler = DispatchPhysicsContact;
         ownedServices = own ? services : null;
         try
         {
@@ -568,6 +628,8 @@ public sealed class SceneWorld : IDisposable
             foreach (var entity in Scene.Entities)
                 foreach (var c in entity.Children("component"))
                 {
+                    if (!components.CanCreate(c))
+                        continue;
                     var context = new SceneBehaviourContext(entity, c, Scene, Services, this);
                     if (components.Create(context) is not { } behaviour)
                         continue;
@@ -576,7 +638,7 @@ public sealed class SceneWorld : IDisposable
                     var entry = new Entry(entity, c, behaviour);
                     behaviours.Add(entry);
                     byBehaviour.Add(behaviour, entry);
-                    behaviourSnapshot = null;
+                    attachedComponents.Add(c);
                     if (!byEntity.TryGetValue(entity, out var entries))
                         byEntity.Add(entity, entries = []);
                     entries.Add(entry);
@@ -584,9 +646,11 @@ public sealed class SceneWorld : IDisposable
                         Events.RegisterTarget(id.Value, behaviour, () => Enabled(entry));
                 }
             foreach (var b in behaviours)
-                ComponentAuthoring.Apply(b.Behaviour, b.Component, ResolveAuthoringReference);
-            foreach (var rigidbody in Snapshot().Where(entry => entry.Registered).Select(entry => entry.Behaviour).OfType<Physics.Rigidbody>())
-                rigidbody.PrepareBody();
+                ComponentAuthoring.Apply(b.Behaviour, b.Component, resolveAuthoringReference);
+            using (var iteration = new BehaviourIteration(this))
+                for (var i = 0; i < iteration.Count; i++)
+                    if (behaviours[i] is { Registered: true, Behaviour: Physics.Rigidbody rigidbody })
+                        rigidbody.PrepareBody();
             if (Services.Services.GetService<ISceneColliderSource>() is { } colliderSource)
                 foreach (var entity in Scene.Entities.Where(e => e.AncestorsAndSelf("entity").Any(a => byEntity.TryGetValue(a, out var entries) && entries.Any(b => b.Behaviour is SceneBehaviour))))
                     foreach (var definition in entity.Children("collider").Where(d => colliderSource.CanBind(entity, d)))
@@ -595,9 +659,10 @@ public sealed class SceneWorld : IDisposable
                         colliders.Add(collider);
                         collider.Bind(colliderSource);
                     }
-            foreach (var b in Snapshot())
-            if (b.Registered)
-                b.Behaviour.Construct();
+            using (var iteration = new BehaviourIteration(this))
+                for (var i = 0; i < iteration.Count; i++)
+                    if (behaviours[i] is { Registered: true } entry)
+                        entry.Behaviour.Construct();
             initializing = false;
             if (activation != null)
                 activation.Changed += RefreshLifecycle;
@@ -630,12 +695,18 @@ public sealed class SceneWorld : IDisposable
             entity.Add(component);
         try
         {
-            return AttachBehaviour(entity, CreateRegistered<T>(entity, component), component);
+            var context = new SceneBehaviourContext(entity, component, Scene, Services, this);
+            var behaviour = components.Create(context) as T
+                ?? throw new InvalidOperationException($"Component '{(string?)component.Property("type")}' did not create {typeof(T).Name}.");
+            return AttachBehaviour(entity, behaviour, component, context);
         }
         catch { if (addedXml) component.Remove(); throw; }
     }
     /// <summary>Attaches an existing runtime behaviour. Its XML component is added to the entity when needed and supplies authoring values and an optional event target ID.</summary>
     public T AttachBehaviour<T>(AssetNode entity, T behaviour, AssetNode? component = null) where T : class, ISceneBehaviour
+        => AttachBehaviour(entity, behaviour, component, null);
+
+    private T AttachBehaviour<T>(AssetNode entity, T behaviour, AssetNode? component, SceneBehaviourContext? context) where T : class, ISceneBehaviour
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ValidateEntity(entity);
@@ -648,28 +719,30 @@ public sealed class SceneWorld : IDisposable
             component.SetProperty("type", type);
         if (component.Parent != null && component.Parent != entity)
             throw new ArgumentException("The component must be detached or belong to the target entity.", nameof(component));
-        if (behaviours.Any(e => ReferenceEquals(e.Component, component)))
+        if (attachedComponents.Contains(component))
             throw new ArgumentException("This XML component already has an attached behaviour.", nameof(component));
-        if (component.Property("id") is { Value.Length: > 0 } componentId && behaviours.Any(e => (string?)e.Component.Property("id") == componentId.Value))
-            throw new ArgumentException($"An event target with ID '{componentId.Value}' is already attached to this scene.", nameof(component));
+        if (component.Property("id") is { Value.Length: > 0 } componentId)
+            foreach (var entry in behaviours)
+                if (entry.Registered && (string?)entry.Component.Property("id") == componentId.Value)
+                    throw new ArgumentException($"An event target with ID '{componentId.Value}' is already attached to this scene.", nameof(component));
         var addedXml = component.Parent == null;
         if (addedXml)
             entity.Add(component);
-        var context = new SceneBehaviourContext(entity, component, Scene, Services, this);
+        context ??= new SceneBehaviourContext(entity, component, Scene, Services, this);
         var targetRegistered = false;
-        var addedColliders = new List<Collider>();
+        List<Collider>? addedColliders = null;
         try
         {
             if (behaviour is SceneBehaviour script)
                 script.Attach(context);
-            Services.Inject(behaviour, context);
+            Services.InjectSceneBehaviour(behaviour, context);
             if (behaviour is IDisposable disposable)
                 Services.Own(disposable);
-            ComponentAuthoring.Apply(behaviour, component, ResolveAuthoringReference);
+            ComponentAuthoring.Apply(behaviour, component, resolveAuthoringReference);
             var entry = new Entry(entity, component, behaviour);
             behaviours.Add(entry);
             byBehaviour.Add(behaviour, entry);
-            behaviourSnapshot = null;
+            attachedComponents.Add(component);
             if (!byEntity.TryGetValue(entity, out var entries))
                 byEntity.Add(entity, entries = []);
             entries.Add(entry);
@@ -680,12 +753,14 @@ public sealed class SceneWorld : IDisposable
             }
             if (behaviour is Physics.Rigidbody rigidbody)
                 rigidbody.PrepareBody();
-            if (!colliders.Any(c => c.Entity == entity) && Services.Services.GetService<ISceneColliderSource>() is { } source)
-                foreach (var definition in entity.Children("collider").Where(d => source.CanBind(entity, d)))
+            if (entity.Child("collider") != null && !HasCollider(entity) && Services.Services.GetService<ISceneColliderSource>() is { } source)
+                for (var definition = entity.FirstChild; definition != null; definition = definition.NextSibling)
                 {
+                    if (definition.Name != "collider" || !source.CanBind(entity, definition))
+                        continue;
                     var collider = new Collider(this, entity, definition);
                     colliders.Add(collider);
-                    addedColliders.Add(collider);
+                    (addedColliders ??= []).Add(collider);
                     collider.Bind(source);
                 }
             behaviour.Construct();
@@ -705,10 +780,7 @@ public sealed class SceneWorld : IDisposable
                     }
                     catch { }
                 }
-                behaviours.Remove(failed);
-                failed.Registered = false;
-                byBehaviour.Remove(behaviour);
-                behaviourSnapshot = null;
+                RemoveEntry(failed);
                 if (byEntity.TryGetValue(entity, out var entries))
                 {
                     entries.Remove(failed);
@@ -718,8 +790,9 @@ public sealed class SceneWorld : IDisposable
                 if (targetRegistered && failed.Component.Property("id") is { Value.Length: > 0 } id)
                     Events.RemoveTarget(id.Value);
             }
-            foreach (var collider in addedColliders.AsEnumerable().Reverse())
+            for (var i = (addedColliders?.Count ?? 0) - 1; i >= 0; i--)
             {
+                var collider = addedColliders![i];
                 colliders.Remove(collider);
                 try
                 {
@@ -732,11 +805,12 @@ public sealed class SceneWorld : IDisposable
             throw;
         }
     }
-    private T CreateRegistered<T>(AssetNode entity, AssetNode component) where T : class, ISceneBehaviour
+    private bool HasCollider(AssetNode entity)
     {
-        var context = new SceneBehaviourContext(entity, component, Scene, Services, this);
-        var behaviour = components.Create(context);
-        return behaviour as T ?? throw new InvalidOperationException($"Component '{(string?)component.Property("type")}' did not create {typeof(T).Name}.");
+        foreach (var collider in colliders)
+            if (collider.Entity == entity)
+                return true;
+        return false;
     }
     /// <summary>Stops and detaches a runtime behaviour and its event target.</summary>
     public bool RemoveBehaviour(ISceneBehaviour behaviour)
@@ -755,10 +829,7 @@ public sealed class SceneWorld : IDisposable
             }
             catch (Exception error) { stopError = error; }
         }
-        behaviours.Remove(entry);
-        entry.Registered = false;
-        byBehaviour.Remove(behaviour);
-        behaviourSnapshot = null;
+        RemoveEntry(entry);
         if (byEntity.TryGetValue(entry.Entity, out var entries))
         {
             entries.Remove(entry);
@@ -768,10 +839,13 @@ public sealed class SceneWorld : IDisposable
         if (entry.Component.Property("id") is { Value.Length: > 0 } id)
             Events.RemoveTarget(id.Value);
         entry.Component.Remove();
-        foreach (var call in scheduled.Where(c => ReferenceEquals(c.Owner, behaviour)).ToArray())
+        for (var i = scheduled.Count - 1; i >= 0; i--)
         {
+            var call = scheduled[i];
+            if (!ReferenceEquals(call.Owner, behaviour))
+                continue;
             call.Dispose();
-            scheduled.Remove(call);
+            scheduled.RemoveAt(i);
         }
         RefreshLifecycle();
         if (stopError != null)
@@ -791,17 +865,35 @@ public sealed class SceneWorld : IDisposable
         RefreshLifecycle();
         return true;
     }
+    /// <summary>Sets local entity activity and refreshes behaviours and colliders. Use this to reuse entities already attached to the scene.</summary>
+    /// <remarks>An installed scene activation provider remains authoritative. Runtime entities using document activity should be created and attached before reuse.</remarks>
+    public void SetEntityActive(AssetNode entity, bool active)
+    {
+        ValidateEntity(entity);
+        entity.SetProperty("active", active ? "true" : "false");
+        RefreshLifecycle();
+    }
     /// <summary>Changes the enabled state of a registered authored component by its scene event-target ID.</summary>
     public bool SetComponentEnabled(string componentId, bool enabled)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(componentId);
-        var entry = behaviours.FirstOrDefault(e => (string?)e.Component.Property("id") == componentId);
+        var entry = behaviours.FirstOrDefault(e => e.Registered && (string?)e.Component.Property("id") == componentId);
         return entry != null && SetEnabled(entry.Behaviour, enabled);
     }
     private bool Enabled(Entry b) => Attached(b) && (bool?)b.Component.Property("enabled") != false && ActiveInHierarchy(b.Entity);
     /// <summary>Gets the scene collider for an entity, walking up the ancestor chain when the entity itself has no collider.</summary>
-    public Collider? GetCollider(AssetNode entity) => colliders.FirstOrDefault(c => c.Entity == entity)
-        ?? colliders.FirstOrDefault(c => c.Entity?.Ancestors("entity").Contains(entity) == true);
+    public Collider? GetCollider(AssetNode entity)
+    {
+        foreach (var collider in colliders)
+            if (collider.Entity == entity)
+                return collider;
+        if (entity.Name == "entity")
+            foreach (var collider in colliders)
+                for (var parent = collider.Entity?.Parent; parent != null; parent = parent.Parent)
+                    if (parent == entity)
+                        return collider;
+        return null;
+    }
     internal T? GetScriptComponent<T>(AssetNode entity) where T : class
     {
         if (typeof(T) == typeof(Collider))
@@ -812,9 +904,16 @@ public sealed class SceneWorld : IDisposable
                 return found;
         return null;
     }
+    private Collider? ColliderForContact(PhysicsBodyId3D body, bool enabledOnly = false)
+    {
+        if (body.Backend == PhysicsBackend3D.Jolt && body.Value <= uint.MaxValue)
+            foreach (var collider in colliders)
+                if (collider.BodyId == (uint)body.Value && (!enabledOnly || collider.Enabled))
+                    return collider;
+        return null;
+    }
     internal Collider OtherCollider(SceneContact contact) =>
-        (contact.OtherBodyId.Backend == PhysicsBackend3D.Jolt && contact.OtherBodyId.Value <= uint.MaxValue
-            ? colliders.FirstOrDefault(c => c.BodyId == (uint)contact.OtherBodyId.Value) : null)
+        ColliderForContact(contact.OtherBodyId)
         ?? (contact.OtherEntity != null ? GetCollider(contact.OtherEntity) ?? new Collider(this, contact.OtherEntity, new AssetNode("collider")) : null)
         ?? Collider.External();
     internal void DispatchScriptTrigger(Collider source, Collider other, PhysicsContactPhase phase)
@@ -825,37 +924,54 @@ public sealed class SceneWorld : IDisposable
     {
         if (!source.Enabled || source.Entity == null)
             return;
-        foreach (var entity in source.Entity.AncestorsAndSelf("entity"))
+        for (var entity = source.Entity; entity != null; entity = entity.Parent)
         {
-            if (!byEntity.TryGetValue(entity, out var entries))
+            if (entity.Name != "entity" || !byEntity.TryGetValue(entity, out var entries))
                 continue;
-            var scripts = entries.Where(e => e.Running && Enabled(e)).Select(e => e.Behaviour).OfType<SceneBehaviour>().ToArray();
-            if (scripts.Length == 0)
-                continue;
-            foreach (var script in scripts)
+            SceneBehaviour[]? scripts = null;
+            var count = 0;
+            try
             {
-                if (!source.Enabled)
-                    break;
-                switch (phase)
+                foreach (var entry in entries)
+                    if (entry.Running && Enabled(entry) && entry.Behaviour is SceneBehaviour script)
+                    {
+                        scripts ??= ArrayPool<SceneBehaviour>.Shared.Rent(entries.Count);
+                        scripts[count++] = script;
+                    }
+                if (scripts == null)
+                    continue;
+                for (var i = 0; i < count && source.Enabled; i++)
                 {
-                    case PhysicsContactPhase.Enter:
-                        if (trigger)
-                            script.OnTriggerEnter(other);
-                        else
-                            script.OnCollisionEnter(other);
-                        break;
-                    case PhysicsContactPhase.Stay:
-                        if (trigger)
-                            script.OnTriggerStay(other);
-                        else
-                            script.OnCollisionStay(other);
-                        break;
-                    case PhysicsContactPhase.Exit:
-                        if (trigger)
-                            script.OnTriggerExit(other);
-                        else
-                            script.OnCollisionExit(other);
-                        break;
+                    var script = scripts[i];
+                    switch (phase)
+                    {
+                        case PhysicsContactPhase.Enter:
+                            if (trigger)
+                                script.OnTriggerEnter(other);
+                            else
+                                script.OnCollisionEnter(other);
+                            break;
+                        case PhysicsContactPhase.Stay:
+                            if (trigger)
+                                script.OnTriggerStay(other);
+                            else
+                                script.OnCollisionStay(other);
+                            break;
+                        case PhysicsContactPhase.Exit:
+                            if (trigger)
+                                script.OnTriggerExit(other);
+                            else
+                                script.OnCollisionExit(other);
+                            break;
+                    }
+                }
+            }
+            finally
+            {
+                if (scripts != null)
+                {
+                    Array.Clear(scripts, 0, count);
+                    ArrayPool<SceneBehaviour>.Shared.Return(scripts);
                 }
             }
             break;
@@ -874,8 +990,10 @@ public sealed class SceneWorld : IDisposable
     {
         if (initializing)
             return;
-        foreach (var b in Snapshot())
+        using var iteration = new BehaviourIteration(this);
+        for (var i = 0; i < iteration.Count; i++)
         {
+            var b = behaviours[i];
             if (!b.Registered)
                 continue;
             var enabled = Enabled(b);
@@ -910,7 +1028,7 @@ public sealed class SceneWorld : IDisposable
             return true;
         return false;
     }
-    private bool Attached(Entry entry) => entry.Component.Parent == entry.Entity && InScene(entry.Entity);
+    private bool Attached(Entry entry) => entry.Registered && entry.Component.Parent == entry.Entity && InScene(entry.Entity);
     internal bool IsActive(AssetNode entity, AssetNode component) => !disposed && component.Parent == entity && InScene(entity)
         && (bool?)component.Property("enabled") != false && ActiveInHierarchy(entity);
     // A live activation provider is authoritative; imported XML is a snapshot and
@@ -928,7 +1046,7 @@ public sealed class SceneWorld : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(entity);
-        if (entity.Name != "entity" || !ReferenceEquals(entity.AncestorsAndSelf().LastOrDefault(), Scene.Root))
+        if (entity.Name != "entity" || entity.Root != Scene.Root)
             throw new ArgumentException("The entity must belong to this scene world.", nameof(entity));
     }
     /// <summary>Queries return instantiated registered behaviours; use GameComponentData for authored XML component data.</summary>
@@ -1037,14 +1155,14 @@ public sealed class SceneWorld : IDisposable
         if (attach)
         {
             physics = world;
-            world.ContactChanged += DispatchPhysicsContact;
+            world.ContactChanged += physicsContactHandler;
         }
         try
         {
             world.RegisterContactBody(bodyId, isTrigger);
             physicsEntities.Add(bodyId, entity);
         }
-        catch { if (attach) { world.ContactChanged -= DispatchPhysicsContact; physics = null; } throw; }
+        catch { if (attach) { world.ContactChanged -= physicsContactHandler; physics = null; } throw; }
     }
     public void UnbindPhysicsBody(uint bodyId)
         => UnbindPhysicsBody(new PhysicsBodyId3D(PhysicsBackend3D.Jolt, bodyId));
@@ -1056,7 +1174,7 @@ public sealed class SceneWorld : IDisposable
         physicsEntities.Remove(bodyId);
         if (physicsEntities.Count == 0 && physics is not null)
         {
-            physics.ContactChanged -= DispatchPhysicsContact;
+            physics.ContactChanged -= physicsContactHandler;
             physics = null;
         }
     }
@@ -1083,15 +1201,15 @@ public sealed class SceneWorld : IDisposable
     private void DispatchPhysicsContact(AssetNode entity, AssetNode? other, PhysicsBodyId3D selfBody, PhysicsBodyId3D otherBody, PhysicsWorldContact3D contact, float3 normal)
     {
         var sceneContact = new SceneContact(contact.Phase, selfBody, otherBody, other, contact.Point, normal, contact.PenetrationDepth);
-        var self = selfBody.Backend == PhysicsBackend3D.Jolt && selfBody.Value <= uint.MaxValue
-            ? colliders.FirstOrDefault(c => c.BodyId == (uint)selfBody.Value && c.Enabled)
-            : null;
+        var self = ColliderForContact(selfBody, enabledOnly: true);
         if (self != null)
             DispatchScriptContact(self, OtherCollider(sceneContact), contact.Phase, contact.IsTrigger);
         if (!byEntity.TryGetValue(entity, out var entries))
             return;
-        foreach (var entry in entries.Where(entry => (self == null || entry.Behaviour is not SceneBehaviour) && Enabled(entry) && entry.Running))
+        foreach (var entry in entries)
         {
+            if (self != null && entry.Behaviour is SceneBehaviour || !Enabled(entry) || !entry.Running)
+                continue;
             if (contact.IsTrigger)
             {
                 switch (contact.Phase)
@@ -1132,27 +1250,39 @@ public sealed class SceneWorld : IDisposable
             throw new ArgumentOutOfRangeException(nameof(dt));
         RefreshLifecycle();
         foreach (var system in systems) system.FrameUpdate(dt);
-        foreach (var b in Snapshot())
+        using var iteration = new BehaviourIteration(this);
+        for (var i = 0; i < iteration.Count; i++)
+        {
+            var b = behaviours[i];
             if (b.Registered && b.Running && Enabled(b) && b.Behaviour is ISceneFrameBehaviour frame
-                && (systems.Count == 0 || systems.All(system => system.ShouldFrameUpdate(b.Behaviour))))
+                && CanUpdate(b.Behaviour, frame: true))
                 frame.FrameUpdate(dt);
+        }
     }
     /// <summary>Runs the optional after-physics callbacks on active behaviours. The host calls this after each physics step.</summary>
     public void AfterPhysics(float dt)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        foreach (var b in Snapshot())
+        using var iteration = new BehaviourIteration(this);
+        for (var i = 0; i < iteration.Count; i++)
+        {
+            var b = behaviours[i];
             if (b.Registered && b.Running && b.Behaviour is ISceneAfterPhysics after && Enabled(b)
-                && (systems.Count == 0 || systems.All(system => system.ShouldUpdate(b.Behaviour))))
+                && CanUpdate(b.Behaviour))
                 after.AfterPhysics(dt);
+        }
     }
     /// <summary>Draws active, enabled render behaviours in the current ImGui window in logical pixels.</summary>
     public void Draw(float2 origin, float2 size)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        foreach (var b in Snapshot())
-            if (b.Registered && b.Running && Enabled(b) && b.Behaviour is ISceneRenderBehaviour render)
-                render.Draw(origin, size);
+        using (var iteration = new BehaviourIteration(this))
+            for (var i = 0; i < iteration.Count; i++)
+            {
+                var b = behaviours[i];
+                if (b.Registered && b.Running && Enabled(b) && b.Behaviour is ISceneRenderBehaviour render)
+                    render.Draw(origin, size);
+            }
         foreach (var system in systems) system.Draw(origin, size);
     }
     /// <summary>Advances scheduled calls, runs the optional input phase, then runs <see cref="ISceneBehaviour.Update">Update</see> on active behaviours once per simulation step.</summary>
@@ -1163,25 +1293,58 @@ public sealed class SceneWorld : IDisposable
             throw new ArgumentOutOfRangeException(nameof(dt));
         RefreshLifecycle();
         foreach (var system in systems) system.Update(dt);
-        foreach (var call in scheduled.ToArray())
+        AdvanceScheduledCalls(dt);
+        using var iteration = new BehaviourIteration(this);
+        for (var i = 0; i < iteration.Count; i++)
         {
-            if (call.Callback == null || !byBehaviour.TryGetValue(call.Owner, out var owner) || !owner.Running || !Enabled(owner))
-                continue;
-            call.Remaining = Math.Max(0, call.Remaining - dt);
-            if (call.Remaining > 0)
-                continue;
-            var callback = call.Callback;
-            call.Dispose();
-            callback();
-        }
-        scheduled.RemoveAll(c => c.Callback == null);
-        var snapshot = Snapshot();
-        foreach (var b in snapshot)
+            var b = behaviours[i];
             if (b.Registered && b.Running && Enabled(b) && b.Behaviour is ISceneInputBehaviour input)
                 input.UpdateInput(dt);
-        foreach (var b in snapshot)
-        if (b.Registered && b.Running && Enabled(b) && (systems.Count == 0 || systems.All(system => system.ShouldUpdate(b.Behaviour))))
-            b.Behaviour.Update(dt);
+        }
+        for (var i = 0; i < iteration.Count; i++)
+        {
+            var b = behaviours[i];
+            if (b.Registered && b.Running && Enabled(b) && CanUpdate(b.Behaviour))
+                b.Behaviour.Update(dt);
+        }
+    }
+
+    private bool CanUpdate(ISceneBehaviour behaviour, bool frame = false)
+    {
+        foreach (var system in systems)
+            if (!(frame ? system.ShouldFrameUpdate(behaviour) : system.ShouldUpdate(behaviour)))
+                return false;
+        return true;
+    }
+
+    private void AdvanceScheduledCalls(float dt)
+    {
+        var count = scheduled.Count;
+        if (count == 0)
+            return;
+        var snapshot = ArrayPool<ScheduledCall>.Shared.Rent(count);
+        try
+        {
+            scheduled.CopyTo(snapshot);
+            for (var i = 0; i < count; i++)
+            {
+                var call = snapshot[i];
+                if (call.Callback == null || !byBehaviour.TryGetValue(call.Owner, out var owner) || !owner.Running || !Enabled(owner))
+                    continue;
+                call.Remaining = Math.Max(0, call.Remaining - dt);
+                if (call.Remaining > 0)
+                    continue;
+                var callback = call.Callback;
+                call.Dispose();
+                callback();
+            }
+            scheduled.RemoveAll(static c => c.Callback == null);
+        }
+        finally
+        {
+            Array.Clear(snapshot, 0, count);
+            ArrayPool<ScheduledCall>.Shared.Return(snapshot);
+        }
     }
     public void Dispose()
     {
@@ -1221,7 +1384,7 @@ public sealed class SceneWorld : IDisposable
         colliders.Clear();
         if (physics is not null)
         {
-            physics.ContactChanged -= DispatchPhysicsContact;
+            physics.ContactChanged -= physicsContactHandler;
             foreach (var bodyId in physicsEntities.Keys.ToArray())
                 physics.UnregisterContactBody(bodyId);
             physicsEntities.Clear();

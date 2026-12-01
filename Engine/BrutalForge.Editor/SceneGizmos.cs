@@ -108,6 +108,11 @@ public sealed partial class EditorApp
         {
             Line(-1,0,1,0); Line(0,-1,0,1); Line(1,0,.5f,-.5f); Line(0,-1,.5f,-.5f);
         }
+        else if (icon == "2d")
+        {
+            var label = "2D"u8;
+            draw.AddText(center - ImGui.CalcTextSize(label) * .5f, color, label);
+        }
         else if (icon == "grid")
         {
             for (var i=-1;i<=1;i++) { Line(i,-1,i,1); Line(-1,i,1,i); }
@@ -120,9 +125,7 @@ public sealed partial class EditorApp
         {
             Line(-1,-1,1,-1); Line(1,-1,1,1); Line(1,1,-1,1); Line(-1,1,-1,-1);
             if (icon == "scale") Line(-1,1,1,-1);
-            if (icon == "collision") { Line(0,-1,0,1); Line(-.5f,0,.5f,0); }
-            if (icon == "ui") { Line(-1,-.4f,1,-.4f); Line(-.3f,-.4f,-.3f,1); }
-        }
+            if (icon == "collision") { Line(0,-1,0,1); Line(-.5f,0,.5f,0); }        }
         return clicked;
     }
 

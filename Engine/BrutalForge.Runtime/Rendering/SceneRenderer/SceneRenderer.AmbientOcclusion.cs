@@ -178,9 +178,9 @@ public sealed partial class SceneRenderer
     }
 
     /// <summary>Surfaces that can take baked occlusion: plain opaque triangle lists (not chunked, billboards, morphing
-    /// rifts or blended overlays, which build their meshes another way).</summary>
+    /// surfaces or blended overlays, which build their meshes another way).</summary>
     internal static bool Participates(MapSurface surface, IReadOnlyDictionary<string, GameMaterial> materials)
-        => surface.Chunks == null && surface.Billboard == null && surface.RiftMorph == null && !surface.VertexOpacity && surface.Indices.Length >= 3
+        => surface.Chunks == null && surface.Billboard == null && surface.Morph == null && !surface.VertexOpacity && surface.Indices.Length >= 3
             && materials.GetValueOrDefault(surface.Material)?.Transparent != true;
 
     internal static VertexOcclusionSettings? OcclusionTarget(MapSurface surface, IReadOnlyDictionary<string, GameMaterial> materials)

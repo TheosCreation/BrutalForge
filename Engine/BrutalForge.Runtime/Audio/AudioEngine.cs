@@ -234,10 +234,16 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
     }
     private void RemoveFinished()
     {
-        foreach (var voice in voices.Where(voice => !voice.Playing).ToArray())
+        for (var i = 0; i < voices.Count;)
         {
+            var voice = voices[i];
+            if (voice.Playing)
+            {
+                i++;
+                continue;
+            }
             voice.Dispose();
-            voices.Remove(voice);
+            voices.RemoveAt(i);
             voiceLifetimes.Remove(voice);
             voicePositions.Remove(voice);
         }
@@ -356,12 +362,14 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
     /// <param name="maxPreloads">The maximum queued assets to decode this update; defaults to draining the queue.</param>
     public void Update(AudioEvents events, float3 position, float3 forward, bool paused, int maxPreloads = int.MaxValue)
     {
-        foreach (var pair in voiceLifetimes.Where(p => p.Value.IsCancellationRequested).ToArray())
+        foreach (var (voice, lifetime) in voiceLifetimes)
         {
-            pair.Key.Dispose();
-            voices.Remove(pair.Key);
-            voiceLifetimes.Remove(pair.Key);
-            voicePositions.Remove(pair.Key);
+            if (!lifetime.IsCancellationRequested)
+                continue;
+            voice.Dispose();
+            voices.Remove(voice);
+            voiceLifetimes.Remove(voice);
+            voicePositions.Remove(voice);
         }
         listenerPosition = position;
         if (revision != events.Revision)
@@ -394,9 +402,11 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
                 }
                 (backend as IAudioEnvironmentBackend)?.SetEnvironment(events.Environment);
                 backend.Update(position, orientation.Forward, orientation.Up, Muted ? 0 : Math.Clamp(MasterVolume, 0, 1), Math.Clamp(EffectsVolume, 0, 1), MusicGain, paused);
-                foreach (var key in loopVoices.Keys.Where(key => !events.Loops.ContainsKey(key)).ToArray())
+                foreach (var (key, existing) in loopVoices)
                 {
-                    loopVoices[key].Voice.Dispose();
+                    if (events.Loops.ContainsKey(key))
+                        continue;
+                    existing.Voice.Dispose();
                     loopVoices.Remove(key);
                 }
                 foreach (var (key, loop) in events.Loops)

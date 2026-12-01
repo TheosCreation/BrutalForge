@@ -24,7 +24,7 @@ namespace BrutalForge.Runtime.Rendering;
 /// its slice, packed in a 2x2 atlas. Near cascades cover little ground at full resolution, far ones a lot, so shadow
 /// detail falls off with distance instead of stopping. The world shader uses the sharpest cascade containing a
 /// fragment (blending into the next near its edge), compares depths with bias and PCF, and fades shadows out towards
-/// the shadow distance. Each portal or mirror view renders its own cascades, so the player's body shadows appear there.
+/// the shadow distance. Each view into a texture (portal, mirror) renders its own cascades, so the player's body shadows appear there.
 /// </summary>
 public sealed partial class SceneRenderer
 {
@@ -43,7 +43,7 @@ public sealed partial class SceneRenderer
     /// Renders the sun's shadow map for this view and binds it for the world shader; turns shadows off when the level has
     /// no sun or shadows are disabled. Casters are drawn with the world shader in its depth-only mode, so level geometry,
     /// sprites (by their alpha), enemies, physics props and editor previews cast the silhouettes they draw. The player's
-    /// own body and weapon cast only where that view draws them (portal and mirror views, a detached editor camera), not
+    /// own body and weapon cast only where that view draws them (views into textures, a detached editor camera), not
     /// in the first-person view. Leaves the world program in use with the camera's view-projection and clip plane.
     /// </summary>
     internal void RenderSunShadows(IRenderWorld world, float alpha, float3 eye, float3 forward, float4x4 view, float4x4 projection, float4 clip, int2 size)
@@ -66,11 +66,11 @@ public sealed partial class SceneRenderer
         GetIntegerv(GL_VIEWPORT, viewport);
         var cull = IsEnabled(GL_CULL_FACE);
         var scissor = IsEnabled(GL_SCISSOR_TEST);
-        // Portal and mirror views draw one cascade over the whole shadow distance: each such view re-renders the casters,
+        // Views into textures (portals, mirrors) draw one cascade over the whole shadow distance: each re-renders the casters,
         // and a full cascade set per opening (three openings in view = four times the main view's shadow work) halved
         // the frame rate. Their images are smaller than the screen, so they need less shadow detail. The atlas keeps
         // the main view's size so switching between views never reallocates it.
-        var cascades = currentPortalView != null ? 1 : settings.Cascades;
+        var cascades = offscreenOrigin != null ? 1 : settings.Cascades;
         EnsureShadowMap(settings.Resolution, settings.Cascades);
         var towards = float3.Normalize(sun.Direction);
         var up = MathF.Abs(towards.Y) > .99f ? float3.UnitZ : float3.UnitY;
@@ -93,7 +93,7 @@ public sealed partial class SceneRenderer
             shadowCascades[i] = lightView * float4x4.CreateOrthographicOffCenter(-radius, radius, -radius, radius, 0, depthReach + radius);
             // Normal offset in world units of this cascade's texels, a small constant depth bias (depth spans the box's
             // length), the edge margin the PCF kernel needs to stay inside the cascade's tile, and the atlas's tiles per
-            // side (portal views draw one cascade into the main view's 2x2 atlas).
+            // side (offscreen views draw one cascade into the main view's 2x2 atlas).
             shadowCascadeParams[i] = new(settings.Bias * texel, .5f * texel / (depthReach + radius), (pcf + 1.5f) / shadowSize, shadowAtlasTiles);
         }
 
@@ -102,7 +102,7 @@ public sealed partial class SceneRenderer
         BindTexture(GL_TEXTURE_2D, 0);
         ActiveTexture(GL_TEXTURE0);
         BindFramebuffer(GL_FRAMEBUFFER, shadowFramebuffer);
-        // The portal scissor belongs to the color target's viewport, not the shadow atlas.
+        // An offscreen view's scissor belongs to the color target's viewport, not the shadow atlas.
         Disable(GlCapability.ScissorTest);
         Enable(GlCapability.DepthTest);
         Disable(GlCapability.Blend);
@@ -134,7 +134,7 @@ public sealed partial class SceneRenderer
             WorldUniform(Uniform("uTrail"), 0);
             WorldUniform(Uniform("uUnlit"), 0);
             WorldUniform(Uniform("uWeatherParticles"), 0);
-            WorldUniform(Uniform("uPickupHologram"), 0f);
+            WorldUniform(Uniform("uHologram"), 0f);
             WorldUniform(Uniform("uViewmodel"), 0);
             WorldUniform(Uniform("uTint"), float3.One);
             WorldUniform(Uniform("uClipPlane"), clip);
@@ -240,10 +240,10 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uShadowCaster"), 1);
         // The camera's eye keeps vertex snapping identical to the view's, so shadows line up with what is drawn.
         WorldUniform(Uniform("uEye"), (eye));
-        WorldUniform(Uniform("uFabricationProgress"), 1f);
+        WorldUniform(Uniform("uRevealProgress"), 1f);
         WorldUniform(Uniform("uTint"), float3.One);
         Matrix("uModel", float4x4.Identity);
-        // Portal views clip what lies behind their opening; casters there still shade what the view sees.
+        // Offscreen views clip what lies behind their plane; casters there still shade what the view sees.
         WorldUniform(Uniform("uClipPlane"), float4.Zero);
         var frustum = new ViewFrustum(lightSpace);
         WorldUniform(Uniform("uBlendMode"), 0);

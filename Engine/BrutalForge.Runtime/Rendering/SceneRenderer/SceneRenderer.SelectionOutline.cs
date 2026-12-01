@@ -21,21 +21,28 @@ public sealed partial class SceneRenderer
     }
     internal readonly record struct SelectionEdgeKey(SelectionPoint A, SelectionPoint B);
 
+    private static readonly HashSet<string> selfOutlinedComponents = new(StringComparer.Ordinal);
+    /// <summary>
+    /// Leaves objects holding a component of <paramref name="componentType"/> out of the selection outline, for components
+    /// whose editor tool draws its own (e.g. sculpted terrain, whose silhouette would rebuild over every triangle each
+    /// sculpted frame). Plugins call this when they register the component.
+    /// </summary>
+    public static void ExcludeFromSelectionOutline(string componentType) => selfOutlinedComponents.Add(componentType);
+
     internal List<SelectionEdge> EdgesForSelection(string entityId)
     {
         if (selectionEdges.TryGetValue(entityId, out var cached))
             return cached;
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var root = selectionMap?.GameData?.Descendants("entity").FirstOrDefault(e => (string?)e.Property("id") == entityId);
-        if (root == null || !Terrain(root))
+        if (root == null || !OwnOutline(root))
             ids.Add(entityId);
         if (root != null)
         foreach (var child in root.Descendants("entity"))
-            if (!Terrain(child) && child.AncestorsAndSelf("entity").All(e => (bool?)e.Property("active") != false) && child.Property("id") is { } id)
+            if (!OwnOutline(child) && child.AncestorsAndSelf("entity").All(e => (bool?)e.Property("active") != false) && child.Property("id") is { } id)
                 ids.Add(id.Value);
-        // Terrain is outlined by its sculpt tool. Its silhouette would rebuild over every triangle each sculpted frame.
-        static bool Terrain(BrutalForge.Runtime.Documents.AssetNode entity)
-            => entity.Children("component").Any(c => (string?)c.Property("type") == "Engine.Terrain");
+        static bool OwnOutline(BrutalForge.Runtime.Documents.AssetNode entity)
+            => selfOutlinedComponents.Count > 0 && entity.Children("component").Any(c => (string?)c.Property("type") is { } type && selfOutlinedComponents.Contains(type));
         var edges = new Dictionary<SelectionEdgeKey, SelectionEdge>();
         static SelectionPoint Point(float3 p) => new((int)MathF.Round(p.X * 1000), (int)MathF.Round(p.Y * 1000), (int)MathF.Round(p.Z * 1000));
         void Add(float3 a, float3 b, float3 normal)

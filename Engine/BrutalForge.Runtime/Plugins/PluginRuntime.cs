@@ -44,7 +44,8 @@ public static class PluginRuntime
         lock (loaded)
             if (!lockFiles.Contains(Path.GetFullPath(lockPath), StringComparer.OrdinalIgnoreCase))
                 lockFiles.Add(Path.GetFullPath(lockPath));
-        foreach (var installed in manifestLock.Plugins.Where(plugin => plugin.Enabled))
+        var enabled = manifestLock.Plugins.Where(plugin => plugin.Enabled).ToArray();
+        foreach (var installed in DependencyOrder(Path.GetDirectoryName(lockPath)!, enabled))
         {
             lock (loaded)
             {
@@ -79,6 +80,38 @@ public static class PluginRuntime
                 catch (Exception error) { DebugConsole.Runtime.Warning($"Plugin {installed.Id}: {error.GetBaseException().Message}"); }
             }
         }
+    }
+    /// <summary>
+    /// Orders enabled plugins so each loads after the plugins its manifest lists in <see cref="PluginManifest.Dependencies"/>,
+    /// warning about dependencies that are not installed and enabled. Lock order is kept otherwise.
+    /// </summary>
+    private static IEnumerable<InstalledPlugin> DependencyOrder(string lockDirectory, InstalledPlugin[] enabled)
+    {
+        var byId = enabled.ToDictionary(plugin => plugin.Id, StringComparer.OrdinalIgnoreCase);
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ordered = new List<InstalledPlugin>();
+        void Visit(InstalledPlugin plugin)
+        {
+            if (!visited.Add(plugin.Id))
+                return;
+            string[] dependencies = [];
+            try
+            {
+                var manifestPath = Path.Combine(PluginManager.Inside(Path.Combine(lockDirectory, "Installed"), plugin.Id, plugin.Version), "plugin.json");
+                if (File.Exists(manifestPath))
+                    dependencies = PluginJson.Read<PluginManifest>(manifestPath).Dependencies ?? [];
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
+            foreach (var dependency in dependencies)
+                if (byId.TryGetValue(dependency, out var required))
+                    Visit(required);
+                else
+                    DebugConsole.Runtime.Warning($"Plugin {plugin.Id} needs plugin {dependency}; install and enable it in the Package Manager.");
+            ordered.Add(plugin);
+        }
+        foreach (var plugin in enabled)
+            Visit(plugin);
+        return ordered;
     }
     /// <summary>
     /// Loads a plugin entry assembly the application itself references (for example one bundled in a single-file player)
@@ -254,7 +287,10 @@ public static class PluginRuntime
         {
             if (name.Name == typeof(IEnginePlugin).Assembly.GetName().Name)
                 return typeof(IEnginePlugin).Assembly;
-            var shared = Default.Assemblies.FirstOrDefault(assembly => AssemblyName.ReferenceMatchesDefinition(assembly.GetName(), name));
+            // An assembly the application or another plugin already loaded is shared, so plugins that build on one another
+            // (a transport on the Multiplayer plugin) see one copy of its types and static registries.
+            var shared = Default.Assemblies.FirstOrDefault(assembly => AssemblyName.ReferenceMatchesDefinition(assembly.GetName(), name))
+                ?? AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => !assembly.IsDynamic && AssemblyName.ReferenceMatchesDefinition(assembly.GetName(), name));
             if (shared != null) return shared;
             var path = PluginManager.Inside(root, name.Name + ".dll");
             return File.Exists(path) ? LoadUnlocked(path) : null;

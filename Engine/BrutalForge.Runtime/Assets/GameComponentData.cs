@@ -13,7 +13,8 @@ public sealed class GameComponentData(AssetNode element)
     public string Type => (string?)Element.Property("type") ?? "";
     public bool IsType(string type) => MatchesType(Type, type);
     public static bool MatchesType(string actual, string expected) => actual == expected
-        || !expected.Contains('.') && actual.EndsWith("." + expected, StringComparison.Ordinal);
+        || !expected.Contains('.') && actual.Length > expected.Length && actual[^(expected.Length + 1)] == '.'
+        && actual.AsSpan().EndsWith(expected, StringComparison.Ordinal);
     private readonly Dictionary<string, AssetNode> fields = element.Children("field").ToDictionary(f => (string)f.Property("name")!, StringComparer.Ordinal);
     private AssetNode? FindField(string name)
     {
@@ -32,7 +33,13 @@ public sealed class GameComponentData(AssetNode element)
     public int Integer(string name, int fallback = 0) => int.TryParse(Text(name), out var value) ? value : fallback;
     public bool Boolean(string name, bool fallback = false) => bool.TryParse(Text(name), out var value) ? value : fallback;
     public float3 Vector(string name, float3 fallback) => fields.TryGetValue(name, out var f) ? GameAssetCatalog.Vector(f.Value) : fallback;
-    public static GameComponentData? Find(AssetNode? entity, string type) => entity?.Children("component").Where(c => MatchesType((string?)c.Property("type") ?? "", type)).Select(c => new GameComponentData(c)).FirstOrDefault();
+    public static GameComponentData? Find(AssetNode? entity, string type)
+    {
+        for (var child = entity?.FirstChild; child != null; child = child.NextSibling)
+            if (child.Name == "component" && MatchesType((string?)child.Property("type") ?? "", type))
+                return new(child);
+        return null;
+    }
     public static GameComponentData? FindInChildren(AssetNode? entity, string type, bool includeInactive = false)
     {
         if (entity == null)

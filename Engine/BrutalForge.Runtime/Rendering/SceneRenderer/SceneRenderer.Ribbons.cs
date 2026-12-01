@@ -8,8 +8,9 @@ namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
 {
-    internal sealed record KeyChainVisual(GpuMesh Mesh, GameMaterial Material, uint Texture, SceneVertex[] Vertices);
-    internal readonly Dictionary<string, KeyChainVisual> keyChains = [];
+    /// <summary>One camera-facing quad per ribbon material, rewritten for each ribbon drawn with it.</summary>
+    internal sealed record RibbonMesh(GpuMesh Mesh, GameMaterial Material, uint Texture, SceneVertex[] Vertices);
+    internal readonly Dictionary<string, RibbonMesh> ribbonMeshes = [];
 
     internal void DrawRibbon(RibbonVisual ribbon, float3 eye)
     {
@@ -18,13 +19,13 @@ public sealed partial class SceneRenderer
         var materialId = ribbon.Material;
         if (!gameAssets.Assets.ContainsKey(materialId))
             return;
-        if (!keyChains.TryGetValue(materialId, out var visual))
+        if (!ribbonMeshes.TryGetValue(materialId, out var visual))
         {
             var material = RuntimeMaterial(materialId);
             var texture = material.Diffuse is { } path ? Upload(TextureImage.Decode(File.ReadAllBytes(gameAssets.ResolveExisting(path)))) : 0;
             var vertices = new SceneVertex[6];
-            visual = new(new(this, vertices, "runtime-key-chain", false), material, texture, vertices);
-            keyChains[materialId] = visual;
+            visual = new(new(this, vertices, "runtime-ribbon", false), material, texture, vertices);
+            ribbonMeshes[materialId] = visual;
         }
         float3 from = ribbon.From;
         float3 to = ribbon.To;

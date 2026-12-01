@@ -79,15 +79,15 @@ public sealed partial class SceneRenderer
         bulletTrails.Clear();
     }
 
-    internal void ClearKeyChains()
+    internal void ClearRibbons()
     {
         ClearTubes();
-        foreach (var visual in keyChains.Values)
+        foreach (var visual in ribbonMeshes.Values)
         {
             visual.Mesh.Dispose();
             if (visual.Texture != 0)
                 DeleteTextures([new GlTexture(visual.Texture)]);
         }
-        keyChains.Clear();
+        ribbonMeshes.Clear();
     }
 }

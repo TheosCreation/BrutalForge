@@ -7,6 +7,7 @@ namespace BrutalForge.Runtime.Rendering;
 public sealed partial class SceneRenderer
 {
     internal static readonly float4 ViewClearColor = new(0.035f, 0.045f, 0.065f, 1);
+    private bool renderingWorldView;
 
     /// <summary>A perspective (or orthographic, when <paramref name="orthographicHeight"/> is positive) projection with OpenGL's [-1,1] clip depth.</summary>
     internal static float4x4 ViewProjection(float fov, float orthographicHeight, int2 size)
@@ -22,12 +23,13 @@ public sealed partial class SceneRenderer
 
     /// <summary>
     /// Renders the world from one camera into <paramref name="output"/>: settles ambient occlusion and reflection probes,
-    /// draws the portal views (<paramref name="portalView"/> picks their target set), the scene and post-processing.
+    /// draws the render features' views into textures (<paramref name="viewKey"/> picks their target set, see
+    /// <see cref="SceneRenderFeature.RenderViews"/>), the scene and post-processing.
     /// <paramref name="beforePost"/> draws extra world geometry that post-processing should treat as part of the world.
     /// The caller has set up GL state and cleared <paramref name="output"/>; overlays are drawn by the caller afterwards.
     /// </summary>
     internal void RenderWorldView(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 projection, int2 size,
-        GlFramebuffer output, float alpha, int portalView, bool grid, bool history, Action? beforePost = null)
+        GlFramebuffer output, float alpha, int viewKey, bool grid, bool history, Action? beforePost = null)
     {
         ApplyFinishedAmbientOcclusion();
         // Probes bake before an Unlit or Wireframe view turns lighting off: they are cached and shared with Lit views.
@@ -35,9 +37,13 @@ public sealed partial class SceneRenderer
         var lighting = Lighting;
         if (activeViewMode != SceneViewMode.Lit)
             Lighting = false;
+        var wasRenderingWorldView = renderingWorldView;
+        renderingWorldView = true;
         try
         {
-            RenderPortals(world, eye, forward, up, projection, size, alpha, portalView);
+            viewFrame++;
+            foreach (var feature in features)
+                feature.RenderViews(world, eye, forward, up, projection, size, alpha, viewKey);
             worldPostTarget.Resize(size.X, size.Y);
             BindFramebuffer(GL_FRAMEBUFFER, worldPostTarget.Framebuffer);
             Viewport(0, 0, size.X, size.Y);
@@ -55,6 +61,7 @@ public sealed partial class SceneRenderer
         }
         finally
         {
+            renderingWorldView = wasRenderingWorldView;
             renderingPostWorld = false;
             WireframeEdges(false);
             Lighting = lighting;
@@ -89,7 +96,6 @@ public sealed partial class SceneRenderer
         RenderWorldView(world, camera.Eye, camera.Forward, camera.Up, ViewProjection(camera.Fov, camera.OrthographicHeight, size), size,
             scaled ? qualityTarget.Framebuffer : default, alpha, 0, grid: false, history: true, () => DrawGameFrameWorld(world, alpha));
         DrawGameFrameOverlay(world, camera, size);
-        DrawVoidConsumption(camera.Eye, world.Time);
         if (!scaled)
             return;
         Disable(GlCapability.ScissorTest);
@@ -137,7 +143,6 @@ public sealed partial class SceneRenderer
             WireframeEdges(true);
             DrawGameViewActors(world, camera, size);
             WireframeEdges(false);
-            DrawVoidConsumption(camera.Eye, world.Time);
             if (readback is { } pixels && pixels.Length >= width * height * 4)
                 fixed (byte* data = pixels)
                     ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, data);

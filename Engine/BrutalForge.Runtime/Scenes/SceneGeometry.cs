@@ -32,6 +32,9 @@ public class SceneGeometry
     }
     public List<MapSurface> Surfaces { get; } = [];
     public List<CollisionTriangle> Collision { get; } = [];
+    /// <summary>Range of static collision emitted by the combined brush geometry.</summary>
+    public (int Start, int Count)? BrushCollision { get; set; }
+    internal bool ReplaceableBrushPreview { get; set; }
     public List<DynamicColliderGeometry> DynamicColliders { get; } = [];
     public List<(string Entity, string? Owner, CollisionTriangle Triangle)> CollisionOrigins { get; } = [];
     public List<string> Warnings { get; } = [];

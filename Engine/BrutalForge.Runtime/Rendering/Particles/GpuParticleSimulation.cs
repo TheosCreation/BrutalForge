@@ -82,7 +82,7 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
     private GpuParticleSimulation()
     {
         using var shader = CreateShader(GlShaderType.Compute);
-        shader.SetSource(ShaderSourceLoader.ReadFile(Path.Combine(SceneRenderer.ShaderDirectory(), "particle-simulation.glsl"), ShaderStage.Compute)).Compile();
+        shader.SetSource(ShaderSourceLoader.ReadFile(SceneRenderer.ShaderFile("particle-simulation.glsl"), ShaderStage.Compute, SceneRenderer.GameShaderIncludes(null))).Compile();
         program = CreateProgram();
         try
         {

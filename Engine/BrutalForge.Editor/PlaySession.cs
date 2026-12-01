@@ -16,8 +16,6 @@ using System.Security.Cryptography;
 
 namespace BrutalForge.Editor;
 
-internal enum PlayLaunchMode { Standalone, ConnectedPair, IndependentPair }
-
 internal sealed class PlaySession : IDisposable
 {
     private readonly GameProject project;
@@ -41,9 +39,12 @@ internal sealed class PlaySession : IDisposable
     private readonly CancellationTokenSource cancellation = new();
     private readonly NamedPipeServerStream pipe;
     private Process? process;
-    private Process? secondPlayer;
-    private Process? serverProcess;
-    public bool SecondPlayerRunning => secondPlayer is { HasExited: false };
+    // Extra player windows and helper processes (servers) from Play launch extensions, stopped with Play.
+    private readonly List<Process> extraPlayers = [];
+    private readonly List<Process> helpers = [];
+    private IReadOnlyList<IPlayLaunchExtension> extensions = [];
+    /// <summary>True while every extra player window this Play started is still open (false when there are none).</summary>
+    public bool ExtraPlayersRunning { get { lock (processGate) return extraPlayers.Count > 0 && extraPlayers.All(p => !p.HasExited); } }
     private readonly object processGate = new();
     private volatile bool building;
     private bool disposed;
@@ -303,8 +304,9 @@ internal sealed class PlaySession : IDisposable
             assemblyName = Path.GetFileNameWithoutExtension(projectFile);
         return Path.Combine(project.BuildOutputDirectory(projectFile), assemblyName + ".exe");
     }
-    public void Start(bool buildProject = true, PlayLaunchMode launchMode = PlayLaunchMode.Standalone)
+    public void Start(bool buildProject = true, string launchMode = PlayLaunch.Standalone, IReadOnlyList<IPlayLaunchExtension>? launchExtensions = null)
     {
+        extensions = launchExtensions ?? [];
         // Commit an isolated snapshot before starting any background work.
         var directory = source.Scene.Root.Name == "level" ? Path.Combine(project.AssetRoot, ".editor", "play-" + Guid.NewGuid().ToString("N")) : Path.Combine(Path.GetTempPath(), "BrutalForge-play-" + Guid.NewGuid().ToString("N"));
         snapshot = Path.Combine(directory, source.Scene.Root.Name == "level" ? "level.json" : "scene.json");
@@ -374,57 +376,24 @@ internal sealed class PlaySession : IDisposable
                     info.ArgumentList.Add(snapshot);
                 }
                 info.ArgumentList.Add("--background-simulation");
-                info.ArgumentList.Add("--network-mode");
-                info.ArgumentList.Add(launchMode == PlayLaunchMode.ConnectedPair ? project.ServerProject == null ? "host" : "join"
-                    : launchMode == PlayLaunchMode.Standalone && project.ServerProject != null ? "menu" : "standalone");
-                var networkPort = Random.Shared.Next(30000, 60000).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                info.ArgumentList.Add("--network-port");
-                info.ArgumentList.Add(networkPort);
-                if (project.ServerProject != null)
+                var launch = new PlayLaunch
                 {
-                    var serverExecutable = PlayerExecutablePath(project, project.ServerProject);
-                    info.ArgumentList.Add("--server-executable"); info.ArgumentList.Add(serverExecutable);
-                    info.ArgumentList.Add("--server-project-file"); info.ArgumentList.Add(project.FilePath);
-                    if (launchMode == PlayLaunchMode.ConnectedPair)
-                    {
-                        var serverInfo = Info(serverExecutable);
-                        foreach (var argument in new[] { "--project", project.FilePath, "--scene", snapshot, "--port", networkPort, "--parent-pid", Environment.ProcessId.ToString() }) serverInfo.ArgumentList.Add(argument);
-                        foreach (var variable in info.Environment) serverInfo.Environment[variable.Key] = variable.Value;
-                        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                        lock (processGate)
-                        {
-                            cancellation.Token.ThrowIfCancellationRequested();
-                            serverProcess = new Process { StartInfo = serverInfo, EnableRaisingEvents = true };
-                            serverProcess.OutputDataReceived += (_, e) =>
-                            {
-                                if (e.Data?.StartsWith("WALKINGSIM_SERVER_READY ", StringComparison.Ordinal) == true) ready.TrySetResult();
-                                if (e.Data != null) messages.Enqueue("Server: " + e.Data);
-                            };
-                            serverProcess.ErrorDataReceived += (_, e) => { if (e.Data != null) messages.Enqueue("Server: " + e.Data); };
-                            serverProcess.Exited += (_, _) => ready.TrySetException(new IOException("Dedicated server exited."));
-                            serverProcess.Start(); serverProcess.BeginOutputReadLine(); serverProcess.BeginErrorReadLine();
-                        }
-                        await ready.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellation.Token);
-                    }
-                }
-                if (launchMode != PlayLaunchMode.Standalone)
-                {
-                    var second = Info(exe);
-                    foreach (var argument in info.ArgumentList) second.ArgumentList.Add(argument);
-                    foreach (var variable in info.Environment) second.Environment[variable.Key] = variable.Value;
-                    var modeIndex = second.ArgumentList.IndexOf("--network-mode") + 1;
-                    second.ArgumentList[modeIndex] = launchMode == PlayLaunchMode.ConnectedPair ? "join" : "standalone";
-                    // No editor pipe: this player owns its visible window and input.
-                    lock (processGate)
-                    {
-                        cancellation.Token.ThrowIfCancellationRequested();
-                        secondPlayer = new Process { StartInfo = second };
-                        secondPlayer.OutputDataReceived += (_, e) => { if (e.Data != null) messages.Enqueue("Player 2: " + e.Data); };
-                        secondPlayer.ErrorDataReceived += (_, e) => { if (e.Data != null) messages.Enqueue("Player 2: " + e.Data); };
-                        secondPlayer.Start();
-                        secondPlayer.BeginOutputReadLine(); secondPlayer.BeginErrorReadLine();
-                    }
-                }
+                    Mode = launchMode,
+                    ProjectFile = project.FilePath,
+                    ScenePath = snapshot,
+                    PlayerExecutable = exe,
+                    ServerExecutable = project.ServerProject == null ? null : PlayerExecutablePath(project, project.ServerProject),
+                    PlayerArguments = [.. info.ArgumentList]
+                };
+                foreach (var extension in extensions)
+                    extension.Configure(launch);
+                info.ArgumentList.Clear();
+                foreach (var argument in launch.PlayerArguments)
+                    info.ArgumentList.Add(argument);
+                foreach (var helper in launch.Processes)
+                    await StartHelper(helper, info, players: false);
+                foreach (var player in launch.Players)
+                    await StartHelper(player, info, players: true);
                 info.ArgumentList.Add("--player-connection");
                 info.ArgumentList.Add(pipeName);
                 process = Start(info);
@@ -435,6 +404,40 @@ internal sealed class PlaySession : IDisposable
             catch (OperationCanceledException) { building = false; }
             catch (Exception error) { building = false; Status = error.Message; messages.Enqueue(error.ToString()); }
         });
+    }
+    /// <summary>
+    /// Starts a Play launch process with the player's environment and forwards its output to the Console. Extra players
+    /// own their window and input (no editor pipe); helpers are stopped when Play ends and may be awaited until ready.
+    /// </summary>
+    private async Task StartHelper(PlayLaunchProcess launch, ProcessStartInfo player, bool players)
+    {
+        var info = Info(launch.Executable);
+        foreach (var argument in launch.Arguments)
+            info.ArgumentList.Add(argument);
+        foreach (var variable in player.Environment)
+            info.Environment[variable.Key] = variable.Value;
+        var ready = launch.ReadyLine == null ? null : new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (processGate)
+        {
+            cancellation.Token.ThrowIfCancellationRequested();
+            var started = new Process { StartInfo = info, EnableRaisingEvents = true };
+            started.OutputDataReceived += (_, e) =>
+            {
+                if (e.Data == null)
+                    return;
+                if (ready != null && e.Data.StartsWith(launch.ReadyLine!, StringComparison.Ordinal))
+                    ready.TrySetResult();
+                messages.Enqueue(launch.Label + ": " + e.Data);
+            };
+            started.ErrorDataReceived += (_, e) => { if (e.Data != null) messages.Enqueue(launch.Label + ": " + e.Data); };
+            started.Exited += (_, _) => ready?.TrySetException(new IOException(launch.Label + " exited."));
+            (players ? extraPlayers : helpers).Add(started);
+            started.Start();
+            started.BeginOutputReadLine();
+            started.BeginErrorReadLine();
+        }
+        if (ready != null)
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellation.Token);
     }
     internal async Task SendCommandsAsync(Task playerExited, Task inspectionEnded)
     {
@@ -574,20 +577,27 @@ internal sealed class PlaySession : IDisposable
             catch (InvalidOperationException) { }
             process?.Dispose();
             process = null;
-            try
+            foreach (var player in extraPlayers)
             {
-                if (secondPlayer is { HasExited: false }
-                    && (!secondPlayer.CloseMainWindow() || !secondPlayer.WaitForExit(1500)))
+                try
                 {
-                    secondPlayer.Kill(true);
-                    secondPlayer.WaitForExit(250);
+                    if (!player.HasExited && (!player.CloseMainWindow() || !player.WaitForExit(1500)))
+                    {
+                        player.Kill(true);
+                        player.WaitForExit(250);
+                    }
                 }
+                catch (InvalidOperationException) { }
+                player.Dispose();
             }
-            catch (InvalidOperationException) { }
-            secondPlayer?.Dispose(); secondPlayer = null;
-            try { if (serverProcess is { HasExited: false }) { serverProcess.Kill(true); serverProcess.WaitForExit(500); } }
-            catch (InvalidOperationException) { }
-            serverProcess?.Dispose(); serverProcess = null;
+            extraPlayers.Clear();
+            foreach (var helper in helpers)
+            {
+                try { if (!helper.HasExited) { helper.Kill(true); helper.WaitForExit(500); } }
+                catch (InvalidOperationException) { }
+                helper.Dispose();
+            }
+            helpers.Clear();
         }
         if (snapshot != null && File.Exists(snapshot))
         {

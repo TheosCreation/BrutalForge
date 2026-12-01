@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using BrutalForge.Runtime.Scenes;
 
 namespace BrutalForge.Runtime.DependencyInjection;
@@ -31,6 +33,8 @@ public sealed class GameServices : IDisposable
     }
     private void InjectOnce(object instance)
     {
+        if (injected.TryGetValue(instance, out _))
+            return;
         lock (injected)
         {
             if (injected.TryGetValue(instance, out _))
@@ -102,33 +106,118 @@ public sealed class GameServiceScope : IDisposable
     }
     public T Create<T>(params object[] arguments) where T : class
     {
-        var instance = ActivatorUtilities.CreateInstance<T>(Services, arguments);
+        var services = Services;
+        var instance = arguments is { Length: 0 }
+            ? ConstructorFactory<T>.Create(services)
+            : ActivatorUtilities.CreateInstance<T>(services, arguments!);
         try
         {
-            Inject(instance, arguments);
+            InjectCore(instance, arguments, arguments, trackEmpty: false);
         }
         catch { if (instance is IDisposable failed) failed.Dispose(); throw; }
         if (instance is IDisposable disposable)
             Own(disposable);
         return instance;
     }
-    internal T CreateSceneBehaviour<T>(SceneBehaviourContext context) where T : class
+    internal T CreateSceneBehaviour<T>(SceneBehaviourContext context, bool contextual) where T : class
     {
-        var instance = ActivatorUtilities.CreateInstance<T>(Services);
-        if (instance is SceneBehaviour script)
+        var services = Services;
+        var instance = contextual
+            ? CreateWithContext<T>(services, context)
+            : ConstructorFactory<T>.Create(services);
+        if (!contextual && instance is SceneBehaviour script)
             script.Attach(context);
         try
         {
-            Inject(instance, context);
+            InjectSceneBehaviour(instance, context);
         }
         catch { if (instance is IDisposable failed) failed.Dispose(); throw; }
         if (instance is IDisposable disposable)
             Own(disposable);
         return instance;
     }
+
+    // ActivatorUtilities factories accept arrays. Keep one slot per thread, lending
+    // it until the constructor returns so reentrant construction gets its own slot.
+    [ThreadStatic]
+    private static object[]? contextArguments;
+
+    private static T CreateWithContext<T>(IServiceProvider services, SceneBehaviourContext context) where T : class
+    {
+        if (ConstructorFactory<T>.Contextual.Invoker is { } invoker)
+            return (T)invoker.Invoke(context);
+
+        var arguments = contextArguments ?? new object[1];
+        contextArguments = null;
+        arguments[0] = context;
+        try
+        {
+            return ConstructorFactory<T>.Contextual.Factory is { } factory
+                ? (T)factory(services, arguments)
+                : ActivatorUtilities.CreateInstance<T>(services, arguments);
+        }
+        finally
+        {
+            arguments[0] = null!;
+            contextArguments = arguments;
+        }
+    }
+
+    private static class ConstructorFactory<T> where T : class
+    {
+        private static readonly ConstructorInfo? constructor = FindSingleConstructor();
+        private static readonly ParameterInfo[] parameters = constructor?.GetParameters() ?? [];
+
+        internal static T Create(IServiceProvider services)
+        {
+            if (Parameterless.Invoker is { } invoker)
+                return (T)invoker.Invoke();
+            if (Parameterless.Factory is { } factory)
+                return (T)factory(services, null);
+            return ActivatorUtilities.CreateInstance<T>(services);
+        }
+
+        private static class Parameterless
+        {
+            internal static readonly ConstructorInvoker? Invoker = constructor != null && parameters.Length == 0
+                ? ConstructorInvoker.Create(constructor) : null;
+            internal static readonly ObjectFactory? Factory = constructor != null && Invoker == null
+                ? ActivatorUtilities.CreateFactory(typeof(T), Type.EmptyTypes) : null;
+        }
+
+        internal static class Contextual
+        {
+            internal static readonly ConstructorInvoker? Invoker = constructor != null && parameters.Length == 1
+                && parameters[0].ParameterType == typeof(SceneBehaviourContext) ? ConstructorInvoker.Create(constructor) : null;
+            internal static readonly ObjectFactory? Factory = constructor != null && Invoker == null
+                && parameters.Any(static parameter => parameter.ParameterType == typeof(SceneBehaviourContext))
+                ? ActivatorUtilities.CreateFactory(typeof(T), [typeof(SceneBehaviourContext)]) : null;
+        }
+
+        // With competing constructors, DI must select based on the current provider's registrations.
+        private static ConstructorInfo? FindSingleConstructor()
+        {
+            if (typeof(T).IsAbstract)
+                return null;
+            var constructors = typeof(T).GetConstructors();
+            return constructors.Length == 1 ? constructors[0] : null;
+        }
+    }
+
+    internal void InjectSceneBehaviour(object instance, SceneBehaviourContext context)
+    {
+        object value = context;
+        InjectCore(instance, MemoryMarshal.CreateReadOnlySpan(ref value, 1), null, trackEmpty: false);
+    }
+
     public void Inject(object instance, params object[] overrides)
+        => InjectCore(instance, overrides, overrides, trackEmpty: true);
+
+    private void InjectCore(object instance, ReadOnlySpan<object> overrides, object[]? originalOverrides, bool trackEmpty)
     {
         if (injected.TryGetValue(instance, out _))
+            return;
+        if (!trackEmpty && instance is not IInjectionAware && !MemberInjection.HasMembers(instance.GetType()))
             return;
         lock (injected)
         {
@@ -138,7 +227,7 @@ public sealed class GameServiceScope : IDisposable
         }
         try
         {
-            MemberInjection.Apply(instance, Services, overrides);
+            MemberInjection.Apply(instance, Services, overrides, originalOverrides);
         }
         catch { lock (injected) injected.Remove(instance); throw; }
     }

@@ -17,31 +17,62 @@ public static class SceneObjects
     /// <summary>Clones a prefab with fresh identities while preserving source IDs for instance overrides and refresh.</summary>
     public static AssetNode ClonePrefab(AssetNode source)
     {
-        var instance = CloneHierarchy([source])[0];
-        var originals = source.DescendantsAndSelf("entity").ToArray();
-        var copies = instance.DescendantsAndSelf("entity").ToArray();
-        for (var i = 0; i < copies.Length; i++)
+        var instance = CloneHierarchy(source);
+        var original = source;
+        for (var copy = instance; copy != null; copy = copy.NextInSubtree(instance), original = original!.NextInSubtree(source))
         {
-            copies[i].SetProperty("prefabSource", (string?)originals[i].Property("id"));
-            copies[i].Property("activeInHierarchy")?.Remove();
-            if (copies[i].Child("transform") is { } transform && transform.Property("world") == null) transform.SetProperty("native", true);
+            if (copy.Name != "entity")
+                continue;
+            copy.SetProperty("prefabSource", (string?)original!.Property("id"));
+            copy.Property("activeInHierarchy")?.Remove();
+            if (copy.Child("transform") is { } transform && transform.Property("world") == null) transform.SetProperty("native", "true");
         }
         return instance;
     }
+    internal static AssetNode CloneHierarchy(AssetNode source)
+    {
+        var copy = new AssetNode(source);
+        Dictionary<string, string>? ids = null;
+        CollectCloneIds(copy, ref ids);
+        if (ids != null)
+            RemapCloneIds(copy, ids);
+        return copy;
+    }
+
     /// <summary>Clones complete hierarchies with fresh identities and remapped internal references.</summary>
     public static AssetNode[] CloneHierarchy(IEnumerable<AssetNode> nodes)
     {
         var copies = nodes.Select(node => new AssetNode(node)).ToArray();
-        var ids = copies.SelectMany(node => node.DescendantsAndSelf().Properties("id")).Select(attribute => attribute.Value).Distinct()
-            .ToDictionary(value => value, _ => Guid.NewGuid().ToString("N"), StringComparer.Ordinal);
+        Dictionary<string, string>? ids = null;
         foreach (var copy in copies)
-        foreach (var element in copy.DescendantsAndSelf())
+            CollectCloneIds(copy, ref ids);
+        if (ids != null)
+            foreach (var copy in copies)
+                RemapCloneIds(copy, ids);
+        return copies;
+    }
+
+    private static void CollectCloneIds(AssetNode root, ref Dictionary<string, string>? ids)
+    {
+        for (var node = root; node != null; node = node.NextInSubtree(root))
         {
-            foreach (var attribute in element.Properties())
+            if (node.Property("id") is not { } id)
+                continue;
+            ids ??= new(StringComparer.Ordinal);
+            ref var replacement = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(ids, id.Value, out var exists);
+            if (!exists)
+                replacement = Guid.NewGuid().ToString("N");
+        }
+    }
+
+    private static void RemapCloneIds(AssetNode root, Dictionary<string, string> ids)
+    {
+        for (var element = root; element != null; element = element.NextInSubtree(root))
+        {
+            foreach (var attribute in element.PropertySpan)
                 if (ids.TryGetValue(attribute.Value, out var replacement)) attribute.Value = replacement;
             if (!element.HasChildren && ids.TryGetValue(element.Value, out var reference)) element.Value = reference;
         }
-        return copies;
     }
     public static bool Has(AssetNode entity, string type) => entity.Children("component").Any(c => BuiltinComponents.Normalize((string?)c.Property("type") ?? "") == BuiltinComponents.Normalize(type));
     public static bool Canvas(AssetNode entity) => Has(entity, "Engine.Canvas") || Has(entity, "Engine.UI.Canvas");
@@ -70,7 +101,7 @@ public static class SceneObjects
         {
             if (RectData(entity) != null)
                 return;
-            float3 position = SceneDocument.Vector((string?)transform.Property("position"));
+            float3 position = SceneTransform.ReadPosition(transform);
             var value = new RectTransform { AnchorMin = new(.5f), AnchorMax = new(.5f), SizeDelta = Canvas(entity) ? new(1920, 1080) : new(160, 30), Position = new(position.X, position.Y), Rotation = Euler(ReadRotation(transform)), Scale = SceneDocument.Vector((string?)transform.Property("scale"), float3.One) };
             if (entity.Ancestors("entity").FirstOrDefault(e => RectData(e) != null) is { } parent)
                 value.Position -= ResolveRect(parent).Size * (new float2(.5f) - RectTransform.From(RectData(parent)!).Pivot);
@@ -98,10 +129,7 @@ public static class SceneObjects
         }
     }
     public static floatQuat ReadRotation(AssetNode? transform)
-    {
-        var values = ((string?)transform?.Property("rotation") ?? "0 0 0 1").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
-        return floatQuat.Normalize(new(values[0], values[1], values[2], values[3]));
-    }
+        => floatQuat.Normalize(SceneTransform.ReadLocalRotation(transform));
     public static float3 Euler(floatQuat rotation) => new float3(MathF.Asin(Math.Clamp(2 * (rotation.W * rotation.X - rotation.Y * rotation.Z), -1, 1)), MathF.Atan2(2 * (rotation.W * rotation.Y + rotation.X * rotation.Z), 1 - 2 * (rotation.X * rotation.X + rotation.Y * rotation.Y)), MathF.Atan2(2 * (rotation.W * rotation.Z + rotation.X * rotation.Y), 1 - 2 * (rotation.X * rotation.X + rotation.Z * rotation.Z))) * 180 / MathF.PI;
     public static Rect ResolveRect(AssetNode entity)
         => UiLayoutSystem.Resolve(entity);
@@ -113,7 +141,7 @@ public static class SceneObjects
     }
     public static float3 LocalPosition(AssetNode entity)
     {
-        float3 position = SceneDocument.Vector((string?)entity.Child("transform")?.Property("position"));
+        float3 position = SceneTransform.ReadPosition(entity.Child("transform"));
         if (entity.Child("rect-transform") is not { } data || Canvas(entity))
             return position;
         var rect = RectTransform.From(data);

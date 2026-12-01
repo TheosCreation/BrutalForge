@@ -440,7 +440,13 @@ components. Gravity and the fixed timestep are project settings (**Project Setti
 `ProjectSettings/Physics.json`; default -9.81 and 1/60 s).
 
 A game draws its own content with `SceneRenderFeature` classes passed to `new SceneRenderer([...])`.
-Game rules, actors and presentation stay in the game; the engine holds the generic systems.
+Game rules, actors and presentation stay in the game; the engine holds the generic systems. Features can
+draw views into textures before the camera pass (`RenderViews` with `DrawOffscreenView`: portals, mirrors,
+security cameras), bind surfaces whose material uses a registered shader (`DrawsSurface`, `BindSurface`,
+`SurfaceDrawn`), add lights that shine through an aperture (`AddLights`, `AddApertureLight`) and finish a
+view (`SceneDrawn`). Surfaces can morph with a registered blend shape (`SurfaceMorphs.Register`) weighted by
+`SceneRuntimeState.SurfaceMorph`, and a `SceneSimulation` can move bodies right after each physics step
+(`AfterPhysicsStep`, `DynamicBodies`).
 
 **Numerics.** Use `Brutal.Numerics` (`float2/3/4`, `floatQuat`, `float4x4`) everywhere. Serialize
 values with `AssetReferenceSerialization.Options` or `CodeAsset.JsonOptions`.
@@ -652,7 +658,16 @@ string array on the same target.
 
 **Shaders.** Materials select one of the modes in `MaterialShaderNames.Supported` (lit, unlit,
 retro, sprites, particles, parallax and others); `MaterialShaderNames.Normalize` maps older
-labels. GLSL files can hold every stage in one file with `#stage vertex` / `#stage fragment`
+labels. Games and plugins add their own with `MaterialShaderNames.Register` (surface mode, unlit,
+colour property and inspector inputs) and read their inputs with `MaterialShaderNames.RegisterReader`
+into `GameMaterial.Extensions`; a render feature binds them in `ApplyMaterial`.
+
+**Renderer shaders.** The engine ships the 3D renderer's shaders (`world`, `post`, `sky`, `bloom`, `outline`,
+`reflection-probe`, `particle-simulation`, `hud` and their lighting includes) in `Engine/BrutalForge.Runtime/Shaders`.
+A game points `SceneRenderer.ShaderDirectory` at its own folder: a file there replaces the engine's file or include
+of the same name. The world shader calls hooks in `surface-effects.glsl` / `surface-effects-vertex.glsl` and the post
+shader calls `postEffects` in `post-effects.glsl`; the engine's versions add nothing, so a game adds its own surface
+modes and full-screen effects by overriding just those includes. GLSL files can hold every stage in one file with `#stage vertex` / `#stage fragment`
 sections and share code with `#include "BrutalForge/3d/lighting.glsl"`; includes resolve relative
 to the file, then the engine shader root.
 

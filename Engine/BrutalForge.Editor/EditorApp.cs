@@ -159,6 +159,7 @@ public sealed partial class EditorApp : IDisposable
             RegisterPlayerSettings = standalone ? section => pluginPlayerSettings.Add(section) : null,
             BuildWindowsAndPublish = standalone ? RequestPluginPublish : null,
             BuildAndPublish = standalone ? RequestPluginBuildPublish : null,
+            RegisterPlayLaunch = standalone ? playLaunchExtensions.Add : null,
             RegisterSceneTool = RegisterSceneTool,
             Scene = () => document.Scene,
             Selection = () => selectedNode,
@@ -1198,7 +1199,7 @@ public sealed partial class EditorApp : IDisposable
                 frames++;
                 if (playSmoke)
                 {
-                    if (pairSmoke && play?.Ready == true && play.SecondPlayerRunning && ++readyFrames >= 60)
+                    if (pairSmoke && play?.Ready == true && play.ExtraPlayersRunning && ++readyFrames >= 60)
                     {
                         Console.WriteLine("Editor pair smoke passed: embedded player presented a frame; separate player running.");
                         break;
@@ -1291,7 +1292,7 @@ public sealed partial class EditorApp : IDisposable
             if (smoke && !playSmoke)
                 Console.WriteLine($"Editor smoke passed: {project.Name}; {document.Scene.Name}; no game player instantiated in edit mode.");
         }
-        finally { WaitForContentOperations(); Try(() => CompletePrefabPropagation(wait: true)); codeWatcher?.Dispose(); codeWatcher = null; Try(FlushContentAsset); FlushLockedContentInspectors(); DisposeRuntimeSceneTexture(); DisposeGameViewSnapshot(); DisposePlayerGameTexture(); contentTexturePreview?.Dispose(); playerIconPreview?.Dispose(); playerCursorPreview?.Dispose(); contentThumbnails?.Dispose(); contentThumbnails = null; if (persistPreferences) { if (cameraDocumentPath != null) preferences.RememberCamera(cameraDocumentPath, camera); CaptureWindowPreferences(); preferences.Maximized = window.GetAttribute(GlfwWindowAttribute.Maximized) != 0; preferences.Save(document.Path); if (!prefabMode) { userPreferences.ShowGrid = showGrid; userPreferences.SceneViewMode = sceneViewMode.ToString(); userPreferences.Save(); } } splashPreview?.Dispose(); if (layoutPin.IsAllocated) layoutPin.Free(); play?.ReleaseEditorPointerCapture(window); play?.Dispose(); viewport?.Dispose(); viewport = null; dialogs?.Dispose(); dialogs = null; if (fileDropCallback != null) { window.OnDrop -= fileDropCallback; fileDropCallback = null; } window.Dispose(); Glfw.Terminate(); }
+        finally { WaitForContentOperations(); Try(() => CompletePrefabPropagation(wait: true)); codeWatcher?.Dispose(); codeWatcher = null; Try(FlushContentAsset); FlushLockedContentInspectors(); DisposeRuntimeSceneTexture(); DisposeGameViewSnapshot(); DisposePlayerGameTexture(); DisposeCanvasPreview(); contentTexturePreview?.Dispose(); playerIconPreview?.Dispose(); playerCursorPreview?.Dispose(); contentThumbnails?.Dispose(); contentThumbnails = null; if (persistPreferences) { if (cameraDocumentPath != null) preferences.RememberCamera(cameraDocumentPath, camera); CaptureWindowPreferences(); preferences.Maximized = window.GetAttribute(GlfwWindowAttribute.Maximized) != 0; preferences.Save(document.Path); if (!prefabMode) { userPreferences.ShowGrid = showGrid; userPreferences.SceneViewMode = sceneViewMode.ToString(); userPreferences.Save(); } } splashPreview?.Dispose(); if (layoutPin.IsAllocated) layoutPin.Free(); play?.ReleaseEditorPointerCapture(window); play?.Dispose(); viewport?.Dispose(); viewport = null; dialogs?.Dispose(); dialogs = null; if (fileDropCallback != null) { window.OnDrop -= fileDropCallback; fileDropCallback = null; } window.Dispose(); Glfw.Terminate(); }
     }
     private static string editorCapturePath = Path.Combine(Path.GetTempPath(), "BrutalForge-editor.ppm");
     private static unsafe void Capture(int2 size)
@@ -1512,7 +1513,7 @@ public sealed partial class EditorApp : IDisposable
         if (embeddedInitialized)
         {
             BrutalForge.Runtime.Diagnostics.DebugGizmos.Enabled = embeddedPriorDebug;
-            DisposeRuntimeSceneTexture(); DisposeGameViewSnapshot(); DisposePlayerGameTexture();
+            DisposeRuntimeSceneTexture(); DisposeGameViewSnapshot(); DisposePlayerGameTexture(); DisposeCanvasPreview();
             contentTexturePreview?.Dispose(); dialogs?.Dispose(); dialogs = null;
         }
         buffers.Clear();
