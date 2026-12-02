@@ -163,6 +163,8 @@ uniform float uExposure;
 uniform bool uRetroLighting;
 uniform float uAffineSharpness;
 uniform float uTextureResolution;
+// RenderPipelineAsset.LodDistance; 0 = off.
+uniform float uLodDistance;
 uniform float uLightingSteps;
 uniform float uTriplanarTiling;
 uniform vec4 uMaterialColor;
@@ -260,6 +262,13 @@ vec4 sampleAlbedo(vec2 uv) {
         return textureGrad(uParticleTrailAlbedo,uv,uvDx,uvDy);
     }
     if (uRetroLighting) {
+        // Beyond the LOD distance: point-sample the mip level matching the texel footprint (fewer texels fetched, no
+        // shimmering). Textures without mips have a non-mipmapped filter, so they keep sampling level 0.
+        if (uLodDistance > 0.0 && distance(vPosition, uEye) > uLodDistance) {
+            vec2 texels = vec2(textureSize(uAlbedo, 0));
+            vec2 dx = uvDx * texels, dy = uvDy * texels;
+            return textureLod(uAlbedo, uv, max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))));
+        }
         ivec2 dimensions = textureSize(uAlbedo, 0);
         ivec2 cell = ivec2(floor(fract(uv) * vec2(dimensions)));
         return texelFetch(uAlbedo, clamp(cell, ivec2(0), dimensions-1), 0);

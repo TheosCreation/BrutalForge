@@ -21,8 +21,8 @@ public sealed unsafe class TextShader : IDisposable
         using var vertex = CreateShader(GlShaderType.Vertex);
         using var fragment = CreateShader(GlShaderType.Fragment);
         var source = Path.Combine(BrutalForge.Runtime.EnginePaths.Shaders, "ui-text.glsl");
-        vertex.SetSource(ShaderSourceLoader.ReadFile(source, ShaderStage.Vertex)).Compile();
-        fragment.SetSource(ShaderSourceLoader.ReadFile(source, ShaderStage.Fragment)).Compile();
+        ShaderSourceLoader.Compile(vertex, source, ShaderStage.Vertex);
+        ShaderSourceLoader.Compile(fragment, source, ShaderStage.Fragment);
         program = CreateProgram();
         try
         {

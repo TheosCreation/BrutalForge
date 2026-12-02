@@ -74,6 +74,7 @@ public class SceneGeometryLoader
                 }
                 var normalMatrix = float4x4.Transpose(inverse);
                 var materialIds = render.Children("material").Select(m => (string?)m.Property("ref") ?? "").ToArray();
+                var castShadows = ShadowCasting(entity);
                 var vertices = mesh.Vertices.Select(v => v with { Position = Position(v.Position, world), Normal = Normal(v.Normal, normalMatrix), UV = new(v.UV.X, 1 - v.UV.Y), LightUV = new(-1) }).ToArray();
                 if (Visible(scene, entity))
                 foreach (var vertex in vertices)
@@ -89,6 +90,7 @@ public class SceneGeometryLoader
                     {
                         Entity = entityId,
                         Clockwise = world.GetDeterminant() > 0,
+                        CastShadows = castShadows,
                         Morph = SurfaceMorphs.Names.Select(name => mesh.BlendShapes.GetValueOrDefault(name)).FirstOrDefault(shape => shape != null) is { } morph
                             ? morph.Select(value => { var delta = float3.TransformNormal(value, world); delta.Z = -delta.Z; return delta; }).ToArray() : null
                     });
@@ -250,5 +252,18 @@ public class SceneGeometryLoader
             triangle(Point(y, x), Point(y + 1, x), Point(y, x + 1), world);
             triangle(Point(y, x + 1), Point(y + 1, x), Point(y + 1, x + 1), world);
         }
+    }
+    /// <summary>The entity's renderer Cast Shadows setting (m_CastShadows); On when it has none.</summary>
+    internal static RendererShadowCasting ShadowCasting(AssetNode entity)
+    {
+        foreach (var component in entity.Children("component"))
+        {
+            if ((string?)component.Property("type") is not ("Engine.Renderer" or "Engine.MeshRenderer"))
+                continue;
+            foreach (var field in component.Children("field"))
+                if ((string?)field.Property("name") == "m_CastShadows")
+                    return int.TryParse(field.Value, out var value) && value is >= 0 and <= 3 ? (RendererShadowCasting)value : RendererShadowCasting.On;
+        }
+        return RendererShadowCasting.On;
     }
 }

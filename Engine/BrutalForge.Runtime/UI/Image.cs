@@ -24,7 +24,7 @@ public sealed class Image : UiComponent
     {
         if (FileBinding.Length > 0)
         {
-            if (context.Model.Get(FileBinding) is string path && path.Length > 0 && File.Exists(path))
+            if (context.Model.Get(FileBinding) is string path && path.Length > 0 && (context.Canvas.FileImageLoaded(path) || File.Exists(path)))
                 try { context.Canvas.FileImage(path, context.Rect.X, context.Rect.Y, context.Rect.Width, context.Rect.Height); }
                 catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException) { }
             return;

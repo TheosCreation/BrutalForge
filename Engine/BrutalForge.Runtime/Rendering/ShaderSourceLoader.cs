@@ -1,10 +1,50 @@
 using System.Text;
+using Brutal.OpenGlApi;
 
 namespace BrutalForge.Runtime.Rendering;
 
-/// <summary>Loads GLSL files with optional stage sections and relative includes.</summary>
+/// <summary>
+/// Loads GLSL files with optional stage sections and relative includes. Each stage's <c>#version</c> is raised to the
+/// current OpenGL context's GLSL version (<see cref="ContextVersion"/>, e.g. 460 on OpenGL 4.6), so one source can use
+/// newer features behind <c>#if __VERSION__ &gt;= 430</c> and still compile, without them, on older contexts (410, 330).
+/// </summary>
 public static class ShaderSourceLoader
 {
+    private static int contextVersion;
+
+    /// <summary>
+    /// The GLSL version of the current OpenGL context (330, 400, 410, 420, 430, 440, 450 or 460), or 0 when no context is
+    /// loaded; shaders are compiled at this version.
+    /// </summary>
+    public static unsafe int ContextVersion
+    {
+        get
+        {
+            if (contextVersion != 0 || OpenGl.Native.glGetIntegerv == null)
+                return contextVersion;
+            int major = 0, minor = 0;
+            OpenGl.Native.glGetIntegerv((GlEnum)0x821B, &major);
+            OpenGl.Native.glGetIntegerv((GlEnum)0x821C, &minor);
+            return contextVersion = major > 3 || major == 3 && minor >= 3 ? major * 100 + minor * 10 : 0;
+        }
+    }
+
+    /// <summary>
+    /// Compiles one stage of a GLSL file into <paramref name="shader"/> at <see cref="ContextVersion"/>; if that fails, at
+    /// the version the file declares, so a shader written for an older version keeps working.
+    /// </summary>
+    public static void Compile(GlShader shader, string path, ShaderStage stage, IReadOnlyDictionary<string, string>? includeOverrides = null)
+    {
+        try
+        {
+            shader.SetSource(ReadFile(path, stage, includeOverrides)).Compile();
+        }
+        catch (Exception exception) when (ContextVersion != 0)
+        {
+            Logging.DebugConsole.Renderer.Warning($"{Path.GetFileName(path)} ({stage}) did not compile as GLSL {ContextVersion}; using its declared version. {exception.Message}");
+            shader.SetSource(ReadFile(path, stage, includeOverrides, upgradeVersion: false)).Compile();
+        }
+    }
     /// <summary>Reads one stage, expanding quoted includes relative to each including file.</summary>
     public static byte[] ReadFile(string path, ShaderStage stage) => ReadFile(path, stage, null);
 
@@ -13,10 +53,46 @@ public static class ShaderSourceLoader
     /// to the file used instead, so one shader can be built with interchangeable parts such as a shading model.
     /// </summary>
     public static byte[] ReadFile(string path, ShaderStage stage, IReadOnlyDictionary<string, string>? includeOverrides)
+        => ReadFile(path, stage, includeOverrides, upgradeVersion: true);
+
+    /// <summary>Reads one stage; <paramref name="upgradeVersion"/> false keeps the file's own <c>#version</c> (offline compilers).</summary>
+    public static byte[] ReadFile(string path, ShaderStage stage, IReadOnlyDictionary<string, string>? includeOverrides, bool upgradeVersion)
     {
         var fullPath = Path.GetFullPath(path);
         var source = File.ReadAllText(fullPath);
-        return Encoding.UTF8.GetBytes(Expand(SelectStage(source, stage), fullPath, new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal), includeOverrides));
+        var expanded = Expand(SelectStage(source, stage), fullPath, new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal), includeOverrides);
+        return Encoding.UTF8.GetBytes(upgradeVersion ? UpgradeVersion(expanded, ContextVersion) : expanded);
+    }
+
+    /// <summary>Raises the first <c>#version N</c> line to <paramref name="version"/> (core profile) when that is newer.</summary>
+    internal static string UpgradeVersion(string source, int version)
+    {
+        if (version == 0)
+            return source;
+        var start = 0;
+        while (start < source.Length)
+        {
+            var end = source.IndexOf('\n', start);
+            if (end < 0)
+                end = source.Length;
+            var line = source.AsSpan(start, end - start).Trim();
+            if (line.StartsWith("#version", StringComparison.Ordinal))
+            {
+                var rest = line["#version".Length..].Trim();
+                var digits = 0;
+                while (digits < rest.Length && char.IsAsciiDigit(rest[digits]))
+                    digits++;
+                if (!int.TryParse(rest[..digits], out var declared) || declared >= version)
+                    return source;
+                // Everything after the version line (its line break included) stays as it was.
+                var lineEnd = end > start && source[end - 1] == '\r' ? end - 1 : end;
+                return string.Concat(source.AsSpan(0, start), $"#version {version} core", source.AsSpan(lineEnd));
+            }
+            if (!line.IsEmpty && !line.StartsWith("//", StringComparison.Ordinal))
+                return source;
+            start = end + 1;
+        }
+        return source;
     }
 
     internal static string SelectStage(string source, ShaderStage stage)

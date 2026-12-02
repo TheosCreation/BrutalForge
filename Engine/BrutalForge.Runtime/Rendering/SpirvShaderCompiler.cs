@@ -47,5 +47,5 @@ public static unsafe class SpirvShaderCompiler
         return new ReadOnlySpan<byte>(result.GetBytes(), checked((int)result.GetLength().Value)).ToArray();
     }
     public static byte[] CompileFile(string path, ShaderStage stage, ShaderTarget target = ShaderTarget.Vulkan, bool debug = false)
-        => Compile(ShaderSourceLoader.ReadFile(path, stage), Path.GetFullPath(path), stage, target, debug);
+        => Compile(ShaderSourceLoader.ReadFile(path, stage, null, upgradeVersion: false), Path.GetFullPath(path), stage, target, debug);
 }

@@ -82,7 +82,7 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
     private GpuParticleSimulation()
     {
         using var shader = CreateShader(GlShaderType.Compute);
-        shader.SetSource(ShaderSourceLoader.ReadFile(SceneRenderer.ShaderFile("particle-simulation.glsl"), ShaderStage.Compute, SceneRenderer.GameShaderIncludes(null))).Compile();
+        ShaderSourceLoader.Compile(shader, SceneRenderer.ShaderFile("particle-simulation.glsl"), ShaderStage.Compute, SceneRenderer.GameShaderIncludes(null));
         program = CreateProgram();
         try
         {
@@ -135,7 +135,8 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
             Native.glBufferSubData((GlEnum)StorageTarget, slot * SpawnStride, SpawnStride, data);
         SpawnUploads++;
     }
-    internal void EndFrame()
+    /// <summary>Uploads this frame's spawns, runs the simulation, then makes <paramref name="restore"/> (the caller's draw program) current when given.</summary>
+    internal void EndFrame(GlProgram restore = default)
     {
         expired.Clear();
         foreach (var pair in slots)
@@ -154,8 +155,6 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
             Native.glBindBuffer((GlEnum)StorageTarget, default);
             return;
         }
-        Span<int> previous = stackalloc int[1];
-        GetIntegerv(GL_CURRENT_PROGRAM, previous);
         program.Use();
         program.Uniform("uCount"u8, (uint)highWater);
         program.Uniform("uTime"u8, time);
@@ -168,7 +167,8 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
         Native.glBindBufferBase((GlEnum)StorageTarget, 0, default);
         Native.glBindBufferBase((GlEnum)StorageTarget, 1, default);
         Native.glBindBuffer((GlEnum)StorageTarget, default);
-        Native.glUseProgram(new GlProgram((uint)previous[0]));
+        if (restore.Id != 0)
+            restore.Use();
     }
     internal void Clear()
     {

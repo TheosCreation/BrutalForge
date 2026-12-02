@@ -43,8 +43,8 @@ internal static class PrimitiveScenePresentation
         {
             if(program.Id!=0) return;
             using var vs=CreateShader(GlShaderType.Vertex);using var fs=CreateShader(GlShaderType.Fragment);
-            vs.SetSource(ShaderSourceLoader.ReadFile(Path.Combine(EnginePaths.Shaders,"primitive-scene.glsl"),ShaderStage.Vertex)).Compile();
-            fs.SetSource(ShaderSourceLoader.ReadFile(Path.Combine(EnginePaths.Shaders,"primitive-scene.glsl"),ShaderStage.Fragment)).Compile();
+            ShaderSourceLoader.Compile(vs, Path.Combine(EnginePaths.Shaders, "primitive-scene.glsl"), ShaderStage.Vertex);
+            ShaderSourceLoader.Compile(fs, Path.Combine(EnginePaths.Shaders, "primitive-scene.glsl"), ShaderStage.Fragment);
             program=CreateProgram();program.Attach(vs).Attach(fs).Link();
             vao=GenVertexArray().Bind();environmentBuffer=GenBuffer();buffer=GenBuffer().Bind(GlBindTarget.ArrayBuffer);
             uint[] widths=[3,3,3,1,3,1,1,3,2,3,2,1];int[] offsets=[0,12,24,36,40,52,56,60,72,80,92,100];

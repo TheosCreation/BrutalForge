@@ -62,7 +62,7 @@ public sealed partial class SceneRenderer
             }
             entry!.Hash = hash;
             entry.Used = ++clock;
-            kernel.Dispatch(part, storage, entry.Mesh);
+            kernel.Dispatch(part, storage, entry.Mesh, renderer.worldProgram);
             part.Matrices.CopyTo(entry.Matrices, 0);
             entries[hash] = entry;
             return entry.Mesh;

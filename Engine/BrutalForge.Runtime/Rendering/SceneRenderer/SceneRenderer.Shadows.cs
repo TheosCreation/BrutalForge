@@ -38,6 +38,20 @@ public sealed partial class SceneRenderer
     internal int shadowAtlasTiles;
     internal readonly float4x4[] shadowCascades = new float4x4[MaxShadowCascades];
     internal readonly float4[] shadowCascadeParams = new float4[MaxShadowCascades];
+    /// <summary>
+    /// Far cascades are reused between frames: cascade 2 is redrawn every <see cref="FarCascadePeriods"/>[2] main-view frames,
+    /// cascade 3 every [3], each keeping its own matrix meanwhile, so shadows stay exactly as sharp. A cascade is redrawn at
+    /// once when the sun, the settings or the map change, or when the view's slice has moved more than
+    /// <see cref="FarCascadeDrift"/> of its radius since it was drawn. Only moving objects' far shadows can lag, by a few frames.
+    /// </summary>
+    internal static readonly int[] FarCascadePeriods = [1, 1, 2, 4];
+    internal const float FarCascadeDrift = .05f;
+    private readonly float3[] cascadeDrawnCenter = new float3[MaxShadowCascades];
+    private readonly bool[] cascadeDrawn = new bool[MaxShadowCascades];
+    private (float3 Sun, ShadowSettings Settings, SceneGeometry? Map) cascadeDrawnFor;
+    private int shadowFrame;
+    /// <summary>Redraw every cascade next frame (tests and editor edits that change static casters can call it).</summary>
+    internal void InvalidateShadowCascades() => Array.Clear(cascadeDrawn);
 
     /// <summary>
     /// Renders the sun's shadow map for this view and binds it for the world shader; turns shadows off when the level has
@@ -59,13 +73,12 @@ public sealed partial class SceneRenderer
             WorldUniform(Uniform("uShadows"), 0);
             return;
         }
-        // Saved first: creating the map rebinds the framebuffer.
-        Span<int> binding = stackalloc int[1];
-        GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, binding);
-        Span<int> viewport = stackalloc int[4];
-        GetIntegerv(GL_VIEWPORT, viewport);
-        var cull = IsEnabled(GL_CULL_FACE);
-        var scissor = IsEnabled(GL_SCISSOR_TEST);
+        // Restored afterwards: the scene draw's target as its caller set it (not queried; see sceneTarget).
+        var target = sceneTarget;
+        Span<int> binding = [(int)target.Framebuffer];
+        Span<int> viewport = [target.Viewport.X, target.Viewport.Y, target.Viewport.Z, target.Viewport.W];
+        var cull = target.CullFace;
+        var scissor = target.Scissor;
         // Views into textures (portals, mirrors) draw one cascade over the whole shadow distance: each re-renders the casters,
         // and a full cascade set per opening (three openings in view = four times the main view's shadow work) halved
         // the frame rate. Their images are smaller than the screen, so they need less shadow detail. The atlas keeps
@@ -78,10 +91,30 @@ public sealed partial class SceneRenderer
         float4x4.Invert(lightRotation, out var inverseLightRotation);
         float4x4.Invert(view, out var inverseView);
         var pcf = settings.Softness;
+        // Which cascades this view draws (see FarCascadePeriods); views into textures draw their one cascade every time.
+        var mainView = offscreenOrigin == null;
+        if (mainView && cascadeDrawnFor != (towards, settings, world.Scene))
+        {
+            cascadeDrawnFor = (towards, settings, world.Scene);
+            InvalidateShadowCascades();
+        }
+        if (mainView)
+            shadowFrame++;
+        Span<bool> draw = stackalloc bool[MaxShadowCascades];
         for (var i = 0; i < cascades; i++)
         {
             var (center, radius) = CascadeSphere(inverseView, projection,
                 ShadowCascadeSplit(i, cascades, settings.Distance, settings.Split), ShadowCascadeSplit(i + 1, cascades, settings.Distance, settings.Split));
+            var period = mainView ? FarCascadePeriods[i] : 1;
+            draw[i] = period <= 1 || !cascadeDrawn[i] || (shadowFrame + i) % period == 0
+                || float3.Distance(center, cascadeDrawnCenter[i]) > radius * FarCascadeDrift;
+            if (!draw[i])
+                continue;
+            if (mainView)
+            {
+                cascadeDrawn[i] = true;
+                cascadeDrawnCenter[i] = center;
+            }
             // Casters up to this far behind the box towards the sun (tall walls, cliffs) still shadow it.
             var depthReach = radius + 200;
             // Move the box in whole shadow-map texels so shadow edges do not shimmer as the camera moves.
@@ -107,9 +140,7 @@ public sealed partial class SceneRenderer
         Enable(GlCapability.DepthTest);
         Disable(GlCapability.Blend);
         DepthMask(true);
-        // Clears the whole atlas; each cascade then draws into its own tile.
-        Viewport(0, 0, shadowSize * shadowAtlasTiles, shadowSize * shadowAtlasTiles);
-        Clear(GlClearBit.Depth);
+        // Each drawn cascade clears only its own tile: the others keep the far cascades reused from earlier frames.
         // Shadow work is not part of the view: keep it out of the frame's draw and upload statistics.
         var (viewDrawCalls, viewUniformUploads) = (drawCalls, UniformUploads);
         renderingShadowMap = true;
@@ -117,8 +148,17 @@ public sealed partial class SceneRenderer
         {
             for (var i = 0; i < cascades; i++)
             {
+                if (!draw[i])
+                    continue;
                 Viewport(i % 2 * shadowSize, i / 2 * shadowSize, shadowSize, shadowSize);
+                Enable(GlCapability.ScissorTest);
+                Scissor(i % 2 * shadowSize, i / 2 * shadowSize, shadowSize, shadowSize);
+                Clear(GlClearBit.Depth);
+                Disable(GlCapability.ScissorTest);
                 DrawShadowCasters(world, alpha, eye, forward, shadowCascades[i], size);
+                // A view into a texture draws its cascade into tile 0: the main view's cascade 0 is redrawn every frame anyway.
+                if (!mainView)
+                    cascadeDrawn[i] = false;
             }
         }
         finally
@@ -247,13 +287,12 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uClipPlane"), float4.Zero);
         var frustum = new ViewFrustum(lightSpace);
         WorldUniform(Uniform("uBlendMode"), 0);
-        foreach (var mesh in opaqueDrawOrder)
-            DrawOpaqueMapMesh(mesh, world, alpha, eye, forward, frustum);
+        // Shadow maps draw both faces, so no cluster is skipped for facing away from the light.
+        DrawOpaqueMapMeshes(world, alpha, eye, eye, forward, frustum, lightSpace, size, cones: false, mainView: false, shadowPass: true);
         // Alpha-blended surfaces (sprites, cut-outs) cast where mostly opaque (world.glsl); additive glows and painted
         // overlays never do.
         WorldUniform(Uniform("uBlendMode"), 1);
-        foreach (var mesh in blendedShadowCasters)
-            DrawOpaqueMapMesh(mesh, world, alpha, eye, forward, frustum);
+        DrawBlendedShadowCasters(world, alpha, eye, forward, frustum);
         WorldUniform(Uniform("uBlendMode"), 0);
         DrawGameShadowCasters(world, eye, forward, alpha, lightSpace, size, frustum);
         Matrix("uViewProjection", lightSpace);
@@ -295,6 +334,7 @@ public sealed partial class SceneRenderer
         BindFramebuffer(GL_FRAMEBUFFER, default);
         shadowSize = size;
         shadowAtlasTiles = tiles;
+        InvalidateShadowCascades();
     }
 
     // glDrawBuffer/glReadBuffer(GL_NONE): a depth-only framebuffer. The bindings do not expose them.

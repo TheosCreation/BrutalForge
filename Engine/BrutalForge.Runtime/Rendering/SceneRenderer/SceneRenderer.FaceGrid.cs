@@ -38,6 +38,7 @@ public sealed partial class SceneRenderer
     {
         selectionEdges.Clear();
         faceGridDirty = true;
+        shadowCasterBatchesDirty = true;
     }
 
     /// <summary>
@@ -147,9 +148,9 @@ public sealed partial class SceneRenderer
         {
             var source = Path.Combine(EnginePaths.Shaders, "editor-face-grid.glsl");
             using var vertex = CreateShader(GlShaderType.Vertex);
-            vertex.SetSource(ShaderSourceLoader.ReadFile(source, ShaderStage.Vertex)).Compile();
+            ShaderSourceLoader.Compile(vertex, source, ShaderStage.Vertex);
             using var fragment = CreateShader(GlShaderType.Fragment);
-            fragment.SetSource(ShaderSourceLoader.ReadFile(source, ShaderStage.Fragment)).Compile();
+            ShaderSourceLoader.Compile(fragment, source, ShaderStage.Fragment);
             var program = CreateProgram();
             try
             {

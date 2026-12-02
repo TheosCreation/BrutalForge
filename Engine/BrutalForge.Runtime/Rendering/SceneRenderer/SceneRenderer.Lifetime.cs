@@ -71,6 +71,10 @@ public sealed partial class SceneRenderer : IDisposable
         ClearSourceVisuals();
         foreach (var mesh in mapMeshes)
             mesh.Dispose();
+        DisposeShadowCasterBatches();
+        DisposeBillboardLodCells();
+        DisposeGpuDriven();
+        DisposeLightClusters();
         cube.Dispose();
         ClearFakeShadow();
         ClearMaterialTextures();

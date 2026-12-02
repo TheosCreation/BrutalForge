@@ -222,6 +222,38 @@ public class SceneRuntimeState
     /// </summary>
     public virtual float? SurfaceMorph(string id) => null;
 
+    /// <summary>
+    /// Adds every entity drawn differently from its authored, unmoved self: inactive or hidden ones with their descendants
+    /// (not <see cref="Visible"/>), moved ones (<see cref="RenderTransform"/> not identity), material swaps and fading ones.
+    /// Renderers test static batches against this small set instead of checking each member.
+    /// </summary>
+    public void CollectChangedEntities(ISet<string> into)
+    {
+        foreach (var (id, isActive) in active)
+            if (!isActive)
+                AddWithDescendants(id);
+        foreach (var id in Scene.HiddenEntities)
+            AddWithDescendants(id);
+        foreach (var (id, transform) in transformOverrides)
+            if (transform != float4x4.Identity)
+                into.Add(id);
+        foreach (var (id, transform) in previewTransforms)
+            if (!transformOverrides.ContainsKey(id) && transform != float4x4.Identity)
+                into.Add(id);
+        foreach (var id in MaterialOverrides.Keys)
+            into.Add(id);
+        foreach (var (id, opacity) in EntityOpacity)
+            if (opacity < 1)
+                into.Add(id);
+        void AddWithDescendants(string id)
+        {
+            into.Add(id);
+            if (descendants.TryGetValue(id, out var below))
+                foreach (var descendant in below)
+                    into.Add(descendant);
+        }
+    }
+
     /// <summary>Whether the entity and every ancestor are active and not hidden.</summary>
     public bool Visible(string id)
     {

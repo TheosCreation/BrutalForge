@@ -50,6 +50,24 @@ public sealed class RenderPipelineAsset : CodeAsset
     public int ShadowSoftness { get; set; } = 1;
     /// <summary>How dark shadows are, 0–1.</summary>
     public float ShadowStrength { get; set; } = 1;
+    /// <summary>
+    /// Level of detail distance in world units; 0 turns it off. Beyond it, camera-facing billboards stop turning every frame
+    /// (they re-face the camera when the view onto them has turned a few degrees) and are merged into one draw per material
+    /// and area, and Retro textures sample the smaller mip level that matches how many texels a pixel covers.
+    /// </summary>
+    public float LodDistance { get; set; } = 40;
+    /// <summary>
+    /// Static level geometry is drawn GPU-driven: it is held in one buffer as small clusters of triangles that a compute pass
+    /// culls (view and shadow frustums, back-facing clusters) before one indirect draw per material. Cuts the CPU cost of
+    /// many static objects and shadow cascades. Needs OpenGL 4.3; otherwise geometry draws batch by batch.
+    /// </summary>
+    public bool GpuDrivenRendering { get; set; } = true;
+    /// <summary>
+    /// Two-pass occlusion culling for GPU-driven static geometry in the main view: clusters visible last frame are drawn,
+    /// a depth pyramid is built from them, and the rest are tested against it so only newly uncovered clusters are added.
+    /// Saves GPU work where geometry hides other geometry (interiors, dense levels); costs a little GPU time otherwise.
+    /// </summary>
+    public bool OcclusionCulling { get; set; } = true;
 
     /// <summary>The real-time light limit the shaders support.</summary>
     public const int LightLimit = 32;

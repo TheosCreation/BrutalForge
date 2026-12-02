@@ -20,8 +20,8 @@ internal sealed unsafe class UiDrawRenderer : IDisposable
             return;
         using var vertex = CreateShader(GlShaderType.Vertex);
         using var fragment = CreateShader(GlShaderType.Fragment);
-        vertex.SetSource(ShaderSourceLoader.ReadFile(Path.Combine(EnginePaths.Shaders, "ui-text.glsl"), ShaderStage.Vertex)).Compile();
-        fragment.SetSource(ShaderSourceLoader.ReadFile(Path.Combine(EnginePaths.Shaders, "ui-plain.frag"), ShaderStage.Fragment)).Compile();
+        ShaderSourceLoader.Compile(vertex, Path.Combine(EnginePaths.Shaders, "ui-text.glsl"), ShaderStage.Vertex);
+        ShaderSourceLoader.Compile(fragment, Path.Combine(EnginePaths.Shaders, "ui-plain.frag"), ShaderStage.Fragment);
         program = CreateProgram();
         program.Attach(vertex).Attach(fragment).Link();
         vao = GenVertexArray().Bind();
@@ -43,13 +43,18 @@ internal sealed unsafe class UiDrawRenderer : IDisposable
         Initialize();
         // A zero-list submission still processes the backend's pending texture
         // creates/updates/deletes. It emits no triangles and retains the scene.
+        // Only when a texture needs work: the backend saves and restores GL state
+        // with glGet* queries, which make threaded drivers wait for queued work.
         var count = data.CmdListsCount;
-        data.CmdListsCount = 0;
-        try
+        if (TexturesPending(data))
         {
-            backend.RenderDrawData(data);
+            data.CmdListsCount = 0;
+            try
+            {
+                backend.RenderDrawData(data);
+            }
+            finally { data.CmdListsCount = count; }
         }
-        finally { data.CmdListsCount = count; }
         void Setup()
         {
             Enable(GlCapability.Blend);
@@ -105,6 +110,17 @@ internal sealed unsafe class UiDrawRenderer : IDisposable
             }
         }
         Disable(GlCapability.ScissorTest);
+    }
+    private static bool TexturesPending(ImDrawDataPtr data)
+    {
+        var textures = data.Textures;
+        if (textures.IsNull())
+            return false;
+        var list = textures.Value;
+        for (var i = 0; i < list.Count; i++)
+            if (list.Data[i].Status != ImTextureStatus.OK)
+                return true;
+        return false;
     }
     public void Dispose()
     {

@@ -56,7 +56,7 @@ public sealed partial class SceneRenderer
             source.Matrices.CopyTo(entry.Data.Matrices, offset);
             offset += source.Matrices.Length;
         }
-        skinningKernel!.Dispatch(entry.Data, entry.Buffers, mesh);
+        skinningKernel!.Dispatch(entry.Data, entry.Buffers, mesh, worldProgram);
         return true;
     }
     internal void ClearPreviewSkins()

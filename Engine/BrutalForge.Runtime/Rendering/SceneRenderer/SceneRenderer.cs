@@ -54,11 +54,17 @@ public sealed partial class SceneRenderer
     }
     internal int Uniform(string name)
     {
-        if (!uniformLocations.TryGetValue(name, out var location))
+        // Most names are literals (interned): found by reference without hashing the text, several dozen times per draw.
+        if (literalUniformLocations.TryGetValue(name, out var location))
+            return location;
+        if (!uniformLocations.TryGetValue(name, out location))
             uniformLocations[name] = location = worldProgram.GetUniformLocation(U8.Get(name, stackalloc byte[256]));
+        if (ReferenceEquals(string.IsInterned(name), name))
+            literalUniformLocations[name] = location;
         return location;
     }
     internal readonly Dictionary<string, int> uniformLocations = new(StringComparer.Ordinal);
+    internal readonly Dictionary<string, int> literalUniformLocations = new(ReferenceEqualityComparer.Instance);
     internal bool mirroredModel;
     internal float4x4 currentModel = float4x4.Identity;
     /// <summary>
@@ -100,9 +106,9 @@ public sealed partial class SceneRenderer
         using var vertex = CreateShader(GlShaderType.Vertex);
         var source = ShaderFile(stem + ".glsl");
         includes = GameShaderIncludes(includes);
-        vertex.SetSource(ShaderSourceLoader.ReadFile(source, ShaderStage.Vertex, includes)).Compile();
+        ShaderSourceLoader.Compile(vertex, source, ShaderStage.Vertex, includes);
         using var fragment = CreateShader(GlShaderType.Fragment);
-        fragment.SetSource(ShaderSourceLoader.ReadFile(source, ShaderStage.Fragment, includes)).Compile();
+        ShaderSourceLoader.Compile(fragment, source, ShaderStage.Fragment, includes);
         var program = CreateProgram();
         try
         {
@@ -138,10 +144,26 @@ public sealed partial class SceneRenderer
             get; init;
         }
         public GpuMesh[]? Unbatched;
+        /// <summary><see cref="BatchUnchanged"/>'s answer for <see cref="changedEntitiesVersion"/> <see cref="UnchangedVersion"/>.</summary>
+        internal bool Unchanged;
+        internal int UnchangedVersion = -1;
+        /// <summary>The billboard LOD cell this billboard is merged into while the cell is far (<see cref="BillboardLodCell"/>).</summary>
+        internal BillboardLodCell? LodCell;
+        /// <summary>The merged mesh that casts this billboard's shadow while active (<see cref="billboardShadowGroups"/>).</summary>
+        internal BillboardLodCell? ShadowGroup;
+        /// <summary>Drawn instead of this mesh's own buffer: a GPU-driven group's indirect draw (<see cref="StaticGeometryPool"/>).</summary>
+        internal Action? DrawOverride;
+        /// <summary>Part of the GPU-driven static pool, which draws it while its batch is unchanged.</summary>
+        internal int PoolBatch = -1;
         public SourceBillboard? Billboard
         {
             get; init;
         }
+        /// <summary>Its renderer's Cast Shadows (see <see cref="MapSurface.CastShadows"/>).</summary>
+        public RendererShadowCasting CastShadows
+        {
+            get; init;
+        } = RendererShadowCasting.On;
         /// <summary>Ignore the material's cull mode (see <see cref="MapSurface.DoubleSided"/>).</summary>
         public bool DoubleSided
         {
@@ -230,6 +252,11 @@ public sealed partial class SceneRenderer
         public override void Draw()
         {
             renderer.drawCalls += PendingDraws;
+            if (DrawOverride != null)
+            {
+                DrawOverride();
+                return;
+            }
             base.Draw();
         }
         public new void Dispose()
@@ -566,7 +593,8 @@ public sealed partial class SceneRenderer
                         Entity = surface.Entity,
                         Clockwise = surface.Clockwise,
                         DoubleSided = surface.DoubleSided,
-                        VertexOpacity = surface.VertexOpacity
+                        VertexOpacity = surface.VertexOpacity,
+                        CastShadows = surface.CastShadows
                     });
                 foreach (var group in surfaces.Where(s => s.Chunks == null).GroupBy(s =>
                 {
@@ -575,7 +603,7 @@ public sealed partial class SceneRenderer
                     if (batch && !staticCells.TryGetValue(s.Entity!, out cell))
                         staticCells.Add(s.Entity!, cell = BatchCell(s));
                     return (Material: s.Material.ToLowerInvariant(), Entity: batch ? null : s.Entity, s.Clockwise, s.DoubleSided,
-                        Cell: cell, Batched: batch);
+                        Cell: cell, Batched: batch, s.CastShadows);
                 }))
                 {
                     var vertices = Flatten(group.ToArray());
@@ -590,6 +618,7 @@ public sealed partial class SceneRenderer
                         MorphDeltas = morph,
                         Clockwise = group.Key.Clockwise,
                         DoubleSided = group.Key.DoubleSided,
+                        CastShadows = group.Key.CastShadows,
                         BatchEntities = group.Key.Batched ? group.Select(s => s.Entity).OfType<string>().Distinct(StringComparer.Ordinal).ToArray() : null
                     });
                 }
@@ -604,6 +633,7 @@ public sealed partial class SceneRenderer
     internal void DrawScene(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 projection, float alpha, int2 size, float4 clip, bool grid = false, ScenePass? pass = null)
     {
         UpdateMapDrawLists();
+        batchStateStamp++;
         sceneSpriteControllers.Clear();
         if (!ReferenceEquals(spriteControllerWorld, world) || spriteControllerGeneration != world.ScriptGeneration)
         {
@@ -614,6 +644,9 @@ public sealed partial class SceneRenderer
         foreach (var sprite in cachedSpriteControllers)
         if (sprite.IsActiveAndEnabled)
             sceneSpriteControllers[sprite.Id] = sprite;
+        float3 billboardEye = hasRuntimePreviewCamera ? runtimePreviewCameraEye : eye;
+        float3 billboardForward = hasRuntimePreviewCamera ? runtimePreviewCameraForward : forward;
+        UpdateBillboardLod(world, alpha, billboardEye, billboardForward, pass == null);
         EnsureShadingModel();
         float4x4 view = pass?.View ?? float4x4.CreateLookAt(eye, eye + forward, up);
         fog = Fog(world);
@@ -625,6 +658,7 @@ public sealed partial class SceneRenderer
         var viewOrigin = offscreenOrigin ?? int2.Zero;
         WorldUniform(Uniform("uViewOrigin"), new float2(viewOrigin.X, viewOrigin.Y));
         WorldUniform(Uniform("uTime"), (float)visualClock.Elapsed.TotalSeconds);
+        WorldUniform(Uniform("uLodDistance"), Math.Max(0, Pipeline.LodDistance));
         WorldUniform(Uniform("uCube"), 2);
         WorldUniform(Uniform("uViewmodel"), 0);
         WorldUniform(Uniform("uPostProcessHdr"), renderingPostWorld ? 1 : 0);
@@ -658,18 +692,18 @@ public sealed partial class SceneRenderer
         ApplyGameLighting(world);
         ApplySun(world);
         ApplyLights(world, eye);
+        ApplyLightClusters(view, pass?.SkyProjection ?? projection, enabled: pass == null && !bakingReflections);
         ApplyFog();
         ApplyShadingModel();
         ApplyReflections();
-        float3 billboardEye = hasRuntimePreviewCamera ? runtimePreviewCameraEye : eye;
-        float3 billboardForward = hasRuntimePreviewCamera ? runtimePreviewCameraForward : forward;
         BeginGameSurfaces(world);
         // Deferred shading: opaque level geometry goes to the G-buffer and is lit in one pass; the rest stays forward.
         var deferred = BeginDeferredGeometry(pass);
+        geometryFramebuffer = deferred != null ? gBuffer.Framebuffer.Id : sceneTarget.Framebuffer;
         // A wireframe view draws the world's geometry passes as triangle edges; full-screen passes stay filled.
         WireframeEdges(true);
-        foreach (var mesh in opaqueDrawOrder)
-            DrawOpaqueMapMesh(mesh, world, alpha, billboardEye, billboardForward, frustum);
+        DrawOpaqueMapMeshes(world, alpha, eye, billboardEye, billboardForward, frustum, viewProjection, size, cones: true,
+            mainView: pass == null && !bakingReflections);
         WireframeEdges(false);
         if (deferred is { } geometry)
             ResolveDeferred(geometry);
@@ -826,6 +860,7 @@ public sealed partial class SceneRenderer
         // Stable: keeps nearest-first order within each group.
         var count = uploadedLights.Count;
         var apertureStart = count - apertures;
+        uploadedLightCount = count;
         WorldUniform(Uniform("uLightCount"), count);
         WorldUniform(Uniform("uApertureLightStart"), apertureStart);
         var directIndex = 0;
@@ -833,6 +868,7 @@ public sealed partial class SceneRenderer
         foreach (var (placement, colour, spot, aperture) in uploadedLights)
         {
             var i = aperture < 0 ? directIndex++ : apertureIndex++;
+            uploadedLightSpheres[i] = placement;
             WorldUniform(Uniform(lightNames[i * 3]), new float4((placement.XYZ), placement.W));
             WorldUniform(Uniform(lightNames[i * 3 + 1]), colour);
             WorldUniform(Uniform(lightNames[i * 3 + 2]), new float4((spot.XYZ), spot.W));
@@ -1116,7 +1152,11 @@ public sealed partial class SceneRenderer
             worldProgram = nextWorld;
             hudProgram = nextHud;
             uniformLocations.Clear();
+            literalUniformLocations.Clear();
             ClearWorldUniforms();
+            // A sampler left on unit 0 would clash with the albedo sampler's type there and fail every draw.
+            worldProgram.Use();
+            WorldUniform(Uniform("uLightClusters"), LightClusterUnit);
             if (skyProgram.Id != 0)
             {
                 skyProgram.Dispose();
@@ -1348,7 +1388,7 @@ public sealed partial class SceneRenderer
                     else
                     {
                         if (updatePose)
-                            skinningKernel!.Dispatch(skinPart, skinBuffers, part.Mesh);
+                            skinningKernel!.Dispatch(skinPart, skinBuffers, part.Mesh, worldProgram);
                         outlineSkin = skinPart;
                         outlineSkinBuffers = skinBuffers;
                     }

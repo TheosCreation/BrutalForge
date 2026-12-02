@@ -34,6 +34,11 @@ public sealed record MapSurface(string Material, SceneVertex[] Vertices, uint[] 
     {
         get; init;
     }
+    /// <summary>Whether the surface casts sun shadows (its renderer's Cast Shadows); Shadows Only draws in shadow maps alone.</summary>
+    public Scenes.RendererShadowCasting CastShadows
+    {
+        get; init;
+    } = Scenes.RendererShadowCasting.On;
     /// <summary>Brush faces (CSG level geometry): editor scene views draw the snap grid on them, as TrenchBroom does.</summary>
     public bool Brush
     {

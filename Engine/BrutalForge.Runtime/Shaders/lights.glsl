@@ -35,6 +35,23 @@ float apertureLightReach(int aperture, vec3 position, vec3 lightPosition) {
     vec2 edge = clamp((halfSize - offset) / max(halfSize * 0.08, vec2(0.05)), 0.0, 1.0);
     return edge.x * edge.y;
 }
+// Clustered light culling (SceneRenderer.LightClusters): the main view is cut into 16x9 tiles and 24 exponential depth
+// slices; each cluster holds a bit mask of the lights that reach it. Off (views into textures, orthographic views): every
+// light is tested.
+uniform bool uClusteredLights;
+uniform usamplerBuffer uLightClusters;
+uniform mat4 uClusterViewProjection;
+// Nearest slice depth, slices per log(far / near).
+uniform vec2 uClusterDepth;
+const ivec3 lightClusterGrid = ivec3(16, 9, 24);
+uint lightClusterMask(vec3 position) {
+    if (!uClusteredLights) return 0xFFFFFFFFu;
+    vec4 clip = uClusterViewProjection * vec4(position, 1.0);
+    if (clip.w <= 0.0) return 0xFFFFFFFFu;
+    ivec2 tile = clamp(ivec2((clip.xy / clip.w * 0.5 + 0.5) * vec2(lightClusterGrid.xy)), ivec2(0), lightClusterGrid.xy - 1);
+    int slice = clamp(int(floor(log(max(clip.w, uClusterDepth.x) / uClusterDepth.x) * uClusterDepth.y)), 0, lightClusterGrid.z - 1);
+    return texelFetch(uLightClusters, (slice * lightClusterGrid.y + tile.y) * lightClusterGrid.x + tile.x).r;
+}
 // The shading model asset's specular settings.
 uniform float uShininess;
 uniform float uSpecularStrength;
@@ -56,6 +73,30 @@ struct DirectLight {
     vec3 localSpecular;
 };
 
+// Adds point or spot light `i` (an index into uLights) to `light`.
+void addLocalLight(int i, vec3 position, vec3 normal, vec3 toEye, inout DirectLight light) {
+    vec4 placement = uLights[i * 3];
+    vec4 colour = uLights[i * 3 + 1];
+    vec4 spot = uLights[i * 3 + 2];
+    vec3 toLight = placement.xyz - position;
+    float distanceSquared = dot(toLight, toLight);
+    float range = max(placement.w, 0.0001);
+    float ratio = distanceSquared / (range * range);
+    if (ratio >= 1.0) return;
+    toLight *= inversesqrt(max(distanceSquared, 1e-8));
+    // Smooth falloff that reaches exactly zero at the light's range.
+    float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
+    float attenuation = window * window / (1.0 + 25.0 * ratio);
+    if (colour.w > -1.5)
+        attenuation *= smoothstep(colour.w, spot.w, dot(-toLight, spot.xyz));
+    if (i >= uApertureLightStart && attenuation > 0.0)
+        attenuation *= apertureLightReach(min(i - uApertureLightStart, MAX_APERTURE_LIGHTS - 1), position, placement.xyz);
+    if (attenuation <= 0.0) return;
+    vec2 response = shadingDirect(normal, toEye, toLight);
+    light.local += colour.rgb * response.x * attenuation;
+    light.localSpecular += colour.rgb * response.y * attenuation;
+}
+
 DirectLight directLighting(vec3 position, vec3 normal, vec3 toEye) {
     DirectLight light;
     light.sun = vec3(0.0);
@@ -67,27 +108,20 @@ DirectLight directLighting(vec3 position, vec3 normal, vec3 toEye) {
     }
     light.local = vec3(0.0);
     light.localSpecular = vec3(0.0);
-    for (int i = 0; i < uLightCount && i < MAX_LIGHTS; i++) {
-        vec4 placement = uLights[i * 3];
-        vec4 colour = uLights[i * 3 + 1];
-        vec4 spot = uLights[i * 3 + 2];
-        vec3 toLight = placement.xyz - position;
-        float distanceSquared = dot(toLight, toLight);
-        float range = max(placement.w, 0.0001);
-        float ratio = distanceSquared / (range * range);
-        if (ratio >= 1.0) continue;
-        toLight *= inversesqrt(max(distanceSquared, 1e-8));
-        // Smooth falloff that reaches exactly zero at the light's range.
-        float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
-        float attenuation = window * window / (1.0 + 25.0 * ratio);
-        if (colour.w > -1.5)
-            attenuation *= smoothstep(colour.w, spot.w, dot(-toLight, spot.xyz));
-        if (i >= uApertureLightStart && attenuation > 0.0)
-            attenuation *= apertureLightReach(min(i - uApertureLightStart, MAX_APERTURE_LIGHTS - 1), position, placement.xyz);
-        if (attenuation <= 0.0) continue;
-        vec2 response = shadingDirect(normal, toEye, toLight);
-        light.local += colour.rgb * response.x * attenuation;
-        light.localSpecular += colour.rgb * response.y * attenuation;
+    int count = min(uLightCount, MAX_LIGHTS);
+    if (count <= 0) return light;
+    uint mask = lightClusterMask(position) & (count >= 32 ? 0xFFFFFFFFu : (1u << uint(count)) - 1u);
+#if __VERSION__ >= 400
+    // Only the lights whose bits are set: their indices straight from the mask.
+    while (mask != 0u) {
+        int i = findLSB(mask);
+        mask &= mask - 1u;
+        addLocalLight(i, position, normal, toEye, light);
     }
+#else
+    for (int i = 0; i < count; i++)
+        if ((mask & (1u << uint(i))) != 0u)
+            addLocalLight(i, position, normal, toEye, light);
+#endif
     return light;
 }

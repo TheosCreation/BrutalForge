@@ -116,7 +116,7 @@ public sealed partial class SceneRenderer
             source.Seen.Add(p);
         }
         foreach (var pool in source.Pools.Values)
-            pool.EndFrame();
+            pool.EndFrame(worldProgram);
         source.Removed.Clear();
         foreach (var p in source.Owned)
         if (!source.Seen.Contains(p))
@@ -194,7 +194,7 @@ public sealed partial class SceneRenderer
                 simpleComputeOwned.Add(p);
                 simpleComputeSeen.Add(p);
             }
-            simpleCompute.EndFrame();
+            simpleCompute.EndFrame(worldProgram);
             simpleComputeRemoved.Clear();
             foreach (var p in simpleComputeOwned)
             if (!simpleComputeSeen.Contains(p))

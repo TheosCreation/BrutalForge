@@ -37,6 +37,8 @@ public sealed partial class SceneRenderer
     internal GlVertexArray deferredVao;
     /// <summary>Target framebuffers whose depth could not take the G-buffer's depth; they render forward.</summary>
     internal readonly HashSet<uint> forwardOnlyTargets = [];
+    /// <summary>Targets whose depth took the G-buffer's copy once: they are not checked again (glGetError waits for the driver).</summary>
+    internal readonly HashSet<uint> deferredDepthChecked = [];
     internal const int GBufferUnit = 10;
 
     internal readonly record struct DeferredPass(uint Target, int X, int Y, int Width, int Height);
@@ -46,15 +48,12 @@ public sealed partial class SceneRenderer
     {
         if (!DeferredShading || pass != null)
             return null;
-        Span<int> binding = stackalloc int[1];
-        GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, binding);
-        var target = (uint)binding[0];
+        var target = sceneTarget.Framebuffer;
         // The default framebuffer's depth format is the window's; the G-buffer's depth cannot be copied into it reliably.
         if (target == 0 || forwardOnlyTargets.Contains(target))
             return null;
-        Span<int> viewport = stackalloc int[4];
-        GetIntegerv(GL_VIEWPORT, viewport);
-        var deferred = new DeferredPass(target, viewport[0], viewport[1], viewport[2], viewport[3]);
+        var viewport = sceneTarget.Viewport;
+        var deferred = new DeferredPass(target, viewport.X, viewport.Y, viewport.Z, viewport.W);
         // Same pixel coordinates as the target, so screen-space effects (retro dither, offscreen view lookups) match forward.
         gBuffer.Resize(deferred.X + deferred.Width, deferred.Y + deferred.Height);
         BindFramebuffer(GL_FRAMEBUFFER, gBuffer.Framebuffer);
@@ -103,7 +102,7 @@ public sealed partial class SceneRenderer
         BindFramebuffer(GL_DRAW_FRAMEBUFFER, new GlFramebuffer(deferred.Target));
         BlitFramebuffer(deferred.X, deferred.Y, deferred.X + deferred.Width, deferred.Y + deferred.Height,
             deferred.X, deferred.Y, deferred.X + deferred.Width, deferred.Y + deferred.Height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-        if (GetError() != GL_NO_ERROR)
+        if (deferredDepthChecked.Add(deferred.Target) && GetError() != GL_NO_ERROR)
         {
             // An incompatible depth format: this target renders forward from the next frame.
             forwardOnlyTargets.Add(deferred.Target);
@@ -181,6 +180,7 @@ public sealed partial class SceneRenderer
 
         public void Dispose()
         {
+            HiZPyramid.ForgetBoundDepth();
             if (Framebuffer.Id != 0)
                 DeleteFramebuffers([Framebuffer]);
             if (depth.Id != 0)

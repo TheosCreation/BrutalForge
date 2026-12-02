@@ -401,6 +401,33 @@ public class SceneMeshBuffer : IDisposable
         DeleteBuffers([buffer, indexBuffer]);
         DeleteVertexArrays([vao]);
     }
+    /// <summary>An indexed buffer uploaded as given (no welding or reordering), drawn by <see cref="MultiDrawIndirect"/>.</summary>
+    internal SceneMeshBuffer(SceneVertex[] vertices, uint[] indices)
+    {
+        InputVertexCount = VertexCount = vertices.Length;
+        count = indices.Length;
+        vao = GenVertexArray().Bind();
+        buffer = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
+        BufferData<SceneVertex>(GlBindTarget.ArrayBuffer, vertices, GlBufferUsage.StaticDraw);
+        indexBuffer = GenBuffer().Bind(GlBindTarget.ElementArrayBuffer);
+        BufferData<uint>(GlBindTarget.ElementArrayBuffer, indices, GlBufferUsage.StaticDraw);
+        BindAttributes();
+    }
+
+    /// <summary>
+    /// Draws <paramref name="drawCount"/> indexed commands (DrawElementsIndirectCommand, 20 bytes each) starting at command
+    /// <paramref name="firstCommand"/> of <paramref name="commands"/>, which a compute pass filled; culled commands have a
+    /// zero count.
+    /// </summary>
+    internal unsafe void MultiDrawIndirect(GlBuffer commands, int firstCommand, int drawCount, bool clockwise)
+    {
+        FrontFace(clockwise ? GlFrontFace.Clockwise : GlFrontFace.CounterClockwise);
+        vao.Bind();
+        Native.glBindBuffer((GlEnum)0x8F3F, commands);
+        Native.glMultiDrawElementsIndirect((GlEnum)GL_TRIANGLES, (GlEnum)GL_UNSIGNED_INT, (void*)(firstCommand * 20), drawCount, 20);
+        Native.glBindBuffer((GlEnum)0x8F3F, default);
+    }
+
     public virtual void Draw()
     {
         FrontFace(Clockwise ? GlFrontFace.Clockwise : GlFrontFace.CounterClockwise);

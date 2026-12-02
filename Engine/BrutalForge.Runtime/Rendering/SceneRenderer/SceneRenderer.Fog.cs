@@ -35,6 +35,10 @@ public sealed partial class SceneRenderer
     private static readonly ConditionalWeakTable<AssetNode, LightingValues<FogSettings?>> fogValues = new();
     internal FogSettings fog = FogSettings.None;
     internal long nextFogScan;
+    /// <summary>The scene document changed since the last scan (Fog objects may have been added in place).</summary>
+    private bool fogSceneEdited = true;
+    private AssetNode? fogWatchedRoot;
+    private void FogSceneEdited(object? sender, EventArgs e) => fogSceneEdited = true;
 
 
     internal static bool IsFogComponent(AssetNode component) => (string?)component.Property("type") is { } type
@@ -44,11 +48,22 @@ public sealed partial class SceneRenderer
     internal FogSettings Fog(IRenderWorld world)
     {
         var map = world.Scene;
-        // Rescan for a new map, for edited (replaced) Fog nodes, and a few times a second for Fog objects added in place.
+        // Rescan for a new map, for edited (replaced) Fog nodes, and, at most a few times a second, after the scene document
+        // changed (Fog objects added in place). An unedited scene is never scanned again.
         var root = map?.GameData;
-        if (!ReferenceEquals(map, fogMap) || Environment.TickCount64 >= nextFogScan || FogDetached(root))
+        if (!ReferenceEquals(root, fogWatchedRoot))
+        {
+            if (fogWatchedRoot != null)
+                fogWatchedRoot.Changed -= FogSceneEdited;
+            fogWatchedRoot = root;
+            if (root != null)
+                root.Changed += FogSceneEdited;
+            fogSceneEdited = true;
+        }
+        if (!ReferenceEquals(map, fogMap) || fogSceneEdited && Environment.TickCount64 >= nextFogScan || FogDetached(root))
         {
             fogMap = map;
+            fogSceneEdited = false;
             nextFogScan = Environment.TickCount64 + 250;
             fogCandidates.Clear();
             for (var node = root?.FirstChild; node != null; node = node.NextInSubtree(root!))

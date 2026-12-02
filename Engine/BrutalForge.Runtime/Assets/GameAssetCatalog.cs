@@ -570,6 +570,9 @@ public sealed record GameMaterial
         var offset = texture == null ? [0f, 0f] : GameAssetCatalog.Numbers((string?)texture.Property("offset") ?? "0 0", 2);
         float4 emission = Color("_RetroEmissionColor", Color("_EmissionColor", float4.Zero));
         var retro = shader == "Native/Retro";
+        // Retro cut-out: alpha-tested at _AlphaCutoff and drawn as opaque geometry (static batching, depth writes, no
+        // sorting). Overrides _EnableTransparency and a transparent render queue.
+        var cutout = retro && Enabled("_EnableCutout", false);
         var emissionTexture = properties.GetValueOrDefault(retro ? "_RetroEmissionMap" : "_EmissionMap");
         var emissionId = (string?)emissionTexture?.Property("ref");
         var emissionScale = GameAssetCatalog.Numbers((string?)emissionTexture?.Property("scale") ?? "1 1", 2);
@@ -595,8 +598,8 @@ public sealed record GameMaterial
             EmissionMap = (!retro || Enabled("_EnableEmissionMap", false)) && emissionId != null && catalog.Assets.TryGetValue(emissionId, out var emissionAsset) ? emissionAsset.Path : null,
             EmissionTextureST = new(emissionScale[0], emissionScale[1], emissionOffset[0], emissionOffset[1]),
             Smoothness = Math.Clamp(Float("_Smoothness", 0), 0, 1),
-            AlphaCutoff = sprite ? .001f : Enabled("_EnableTransparency", false) ? Float("_AlphaCutoff", .5f) : Enabled("_AlphaClip", false) ? Float("_Cutoff", .5f) : -1,
-            Transparent = sprite || particle || Enabled("_EnableTransparency", false) || Float("_Surface", 0) > .5f || renderQueue >= 3000,
+            AlphaCutoff = sprite ? .001f : cutout || Enabled("_EnableTransparency", false) ? Float("_AlphaCutoff", .5f) : Enabled("_AlphaClip", false) ? Float("_Cutoff", .5f) : -1,
+            Transparent = !cutout && (sprite || particle || Enabled("_EnableTransparency", false) || Float("_Surface", 0) > .5f || renderQueue >= 3000),
             Additive = additive,
             Retro = retro && Enabled("_EnablePS1Lighting", true),
             VertexResolution = retro && Enabled("_EnableVertexSnapping", true) ? Float("_VertexResolution", 200) : 0,

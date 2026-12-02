@@ -72,14 +72,13 @@ internal sealed unsafe class ComputeSkinning : IDisposable
                 DeleteBuffers([OutlineRest, OutlineOutput]);
         }
     }
-    internal void Dispatch(GameModel.SkinPart part, StorageBuffers storage, SceneMeshBuffer destination)
+    /// <summary>Skins <paramref name="part"/> into <paramref name="destination"/>, then makes <paramref name="restore"/> current (when given; otherwise the compute program stays in use).</summary>
+    internal void Dispatch(GameModel.SkinPart part, StorageBuffers storage, SceneMeshBuffer destination, GlProgram restore = default)
     {
         // Shared visuals can reuse the exact GPU result until a palette or CPU pose upload changes it.
         if (ReferenceEquals(storage.LastDestination, destination) && storage.LastPoseRevision == destination.PoseRevision
             && part.Matrices.AsSpan().SequenceEqual(storage.LastMatrices))
             return;
-        Span<int> previous = stackalloc int[1];
-        GetIntegerv(GL_CURRENT_PROGRAM, previous);
         Native.glBindBuffer((GlEnum)Storage, storage.Palette);
         fixed (GameModel.SkinMatrix* data = part.Matrices)
             Native.glBufferSubData((GlEnum)Storage, 0, part.Matrices.Length * Marshal.SizeOf<GameModel.SkinMatrix>(), data);
@@ -93,7 +92,8 @@ internal sealed unsafe class ComputeSkinning : IDisposable
         for (uint i = 0; i < 3; i++)
             Native.glBindBufferBase((GlEnum)Storage, i, default);
         Native.glBindBuffer((GlEnum)Storage, default);
-        Native.glUseProgram(new GlProgram((uint)previous[0]));
+        if (restore.Id != 0)
+            restore.Use();
         Dispatches++;
         part.Matrices.CopyTo(storage.LastMatrices, 0);
         storage.LastPoseRevision = destination.PoseRevision;
@@ -131,8 +131,7 @@ internal sealed unsafe class ComputeSkinning : IDisposable
             Native.glBufferData((GlEnum)Storage, length * OutputFloats * sizeof(float), null, (GlEnum)0x88EA);
             Native.glBindBuffer((GlEnum)Storage, default);
         }
-        Span<int> previous = stackalloc int[1];
-        GetIntegerv(GL_CURRENT_PROGRAM, previous);
+        // Leaves the compute program in use: the caller draws the outline with its own program next.
         program.Use();
         program.Uniform("uCount"u8, (uint)length);
         Native.glBindBufferBase((GlEnum)Storage, 0, storage.OutlineRest);
@@ -142,7 +141,6 @@ internal sealed unsafe class ComputeSkinning : IDisposable
         Native.glMemoryBarrier((GlBitfield)0x2001);
         for (uint i = 0; i < 3; i++)
             Native.glBindBufferBase((GlEnum)Storage, i, default);
-        Native.glUseProgram(new GlProgram((uint)previous[0]));
         Dispatches++;
         return storage.OutlineOutput;
     }

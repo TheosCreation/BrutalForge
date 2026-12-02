@@ -14,6 +14,17 @@ public readonly struct ViewFrustum(float4x4 viewProjection)
     private readonly float4 near = new(viewProjection.M14 + viewProjection.M13, viewProjection.M24 + viewProjection.M23, viewProjection.M34 + viewProjection.M33, viewProjection.M44 + viewProjection.M43);
     private readonly float4 far = new(viewProjection.M14 - viewProjection.M13, viewProjection.M24 - viewProjection.M23, viewProjection.M34 - viewProjection.M33, viewProjection.M44 - viewProjection.M43);
 
+    /// <summary>The six clip planes (left, right, bottom, top, near, far); a point is inside when dot(xyz, p) + w >= 0 for all.</summary>
+    internal void CopyPlanes(Span<float4> planes)
+    {
+        planes[0] = left;
+        planes[1] = right;
+        planes[2] = bottom;
+        planes[3] = top;
+        planes[4] = near;
+        planes[5] = far;
+    }
+
     public bool Intersects(float3 min, float3 max, float4x4 world)
     {
         float3 center = (min + max) * .5f;

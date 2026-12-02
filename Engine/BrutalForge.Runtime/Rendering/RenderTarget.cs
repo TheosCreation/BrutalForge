@@ -92,6 +92,7 @@ public sealed class RenderTarget : IDisposable
     }
     public void Dispose()
     {
+        HiZPyramid.ForgetBoundDepth();
         if (Framebuffer.Id != 0)
             DeleteFramebuffers([Framebuffer]);
         if (depth.Id != 0)

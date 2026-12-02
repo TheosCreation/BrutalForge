@@ -28,6 +28,8 @@ public sealed partial class SceneRenderer
         transparentMeshIndex = 0;
         foreach (var mesh in transparentMapMeshes)
         {
+            if (mesh.LodCell is { Far: true } || mesh.CastShadows == RendererShadowCasting.ShadowsOnly)
+                continue;
             if (mesh.Entity is { } entity && (world.Scene?.RuntimeState?.Visible(entity) == false
                 || world.Scene?.HiddenEntities.Contains(entity) == true))
                 continue;
@@ -39,6 +41,14 @@ public sealed partial class SceneRenderer
             // Chunked meshes keep this view's selection until drawn later in the same pass.
             mesh.SelectChunks(chunkLodView, FrustumCulling ? frustum : null, pose);
             transparentMeshes.Add((mesh, pose, Math.Max(0, float3.Dot(float3.Transform(mesh.Center, pose) - particleEye, particleForward)), transparentMeshes.Count));
+        }
+        foreach (var cell in billboardLodCells)
+        {
+            if (!cell.Far || !UseTextures && textures.GetValueOrDefault(cell.Mesh.Material) != 0)
+                continue;
+            if (FrustumCulling && !cell.Mesh.InView(frustum, float4x4.Identity))
+                continue;
+            transparentMeshes.Add((cell.Mesh, float4x4.Identity, Math.Max(0, float3.Dot(cell.Mesh.Center - particleEye, particleForward)), transparentMeshes.Count));
         }
         transparentMeshes.Sort((a, b) =>
         {

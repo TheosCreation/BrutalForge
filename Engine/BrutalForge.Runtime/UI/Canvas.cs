@@ -32,6 +32,35 @@ public sealed class Canvas : UiComponent, IDisposable
     private GameAssetCatalog assets = null!;
     private GameLocalization localization = null!;
     private readonly Dictionary<string, (uint Texture, int Width, int Height)> images = [];
+    /// <summary>
+    /// Asset paths already resolved to files (<see cref="GameAssetCatalog.Resolve"/> checks the disk on every call, and
+    /// images are drawn every frame). Cleared when the canvas is given another catalog.
+    /// </summary>
+    private readonly Dictionary<string, string> resolvedPaths = new(StringComparer.Ordinal);
+    private GameAssetCatalog? resolvedPathsCatalog;
+    private string ResolvedPath(string relative)
+    {
+        if (!ReferenceEquals(resolvedPathsCatalog, assets))
+        {
+            resolvedPaths.Clear();
+            resolvedPathsCatalog = assets;
+        }
+        if (!resolvedPaths.TryGetValue(relative, out var path))
+            resolvedPaths.Add(relative, path = assets.Resolve(relative));
+        return path;
+    }
+    private string ResolvedAssetPath(string id)
+    {
+        if (!ReferenceEquals(resolvedPathsCatalog, assets))
+        {
+            resolvedPaths.Clear();
+            resolvedPathsCatalog = assets;
+        }
+        var key = "id:" + id;
+        if (!resolvedPaths.TryGetValue(key, out var path))
+            resolvedPaths.Add(key, path = assets.PathFor(id));
+        return path;
+    }
     private readonly Dictionary<ulong, (uint Texture, byte[] Pixels)> avatars = [];
     private readonly Dictionary<string, ImInputString> inputBuffers = [];
     private readonly Dictionary<(string, float), float> widths = [];
@@ -352,7 +381,7 @@ public sealed class Canvas : UiComponent, IDisposable
         {
             if (run.Sprite && inputSprites?.TryGet(InputFamily, run.Text, out var sprite) == true)
             {
-                var image = Texture(assets.PathFor(sprite.Texture));
+                var image = Texture(ResolvedAssetPath(sprite.Texture));
                 var uv0 = new float2(sprite.X / image.Width, 1 - (sprite.Y + sprite.Height) / image.Height);
                 var uv1 = new float2((sprite.X + sprite.Width) / image.Width, 1 - sprite.Y / image.Height);
                 DrawList.AddImage(new ImTextureRef { _TexID = new ImTextureID((nint)image.Texture) }, Point(x, y - size * .12f), Point(x + size * 1.15f, y + size * 1.03f), uv0, uv1, tint ?? new ImColor8(255, 255, 255));
@@ -514,7 +543,7 @@ public sealed class Canvas : UiComponent, IDisposable
             return;
         if (!assets.Assets.TryGetValue(sprite.Texture, out var textureAsset))
             return;
-        var image = Texture(assets.Resolve(textureAsset.Path));
+        var image = Texture(ResolvedPath(textureAsset.Path));
         var textureWidth = sprite.TextureWidth > 0 ? sprite.TextureWidth : image.Width;
         var textureHeight = sprite.TextureHeight > 0 ? sprite.TextureHeight : image.Height;
         var rectX = sprite.RectX;
@@ -596,7 +625,7 @@ public sealed class Canvas : UiComponent, IDisposable
                 Image(spriteAsset, x, y, width, height, tint, preserveAspect);
             return;
         }
-        var image = Texture(assets.Resolve(asset.Path));
+        var image = Texture(ResolvedPath(asset.Path));
         DrawImage(image, new(0), new(1), image.Height > 0 ? (float)image.Width / image.Height : null, x, y, width, height, tint, preserveAspect);
     }
     public void Image(Sprite sprite, float x, float y, float width, float height, ImColor8? tint = null, bool preserveAspect = false)
@@ -605,7 +634,7 @@ public sealed class Canvas : UiComponent, IDisposable
             return;
         if (!assets.Assets.TryGetValue(sprite.Texture, out var textureAsset))
             return;
-        var image = Texture(assets.Resolve(textureAsset.Path));
+        var image = Texture(ResolvedPath(textureAsset.Path));
         var uv0 = new float2(sprite.RectX / (float)sprite.TextureWidth, 1 - (sprite.RectY + sprite.Height) / (float)sprite.TextureHeight);
         var uv1 = new float2((sprite.RectX + sprite.Width) / (float)sprite.TextureWidth, 1 - sprite.RectY / (float)sprite.TextureHeight);
         DrawImage(image, uv0, uv1, sprite.Width / (float)sprite.Height, x, y, width, height, tint, preserveAspect);
@@ -645,12 +674,12 @@ public sealed class Canvas : UiComponent, IDisposable
             if (assets.Load<Sprite>(assetId) is not { Width: > 0, Height: > 0, TextureWidth: > 0, TextureHeight: > 0 } sprite
                 || !assets.Assets.TryGetValue(sprite.Texture, out var textureAsset))
                 return;
-            image = Texture(assets.Resolve(textureAsset.Path));
+            image = Texture(ResolvedPath(textureAsset.Path));
             uv0 = new(sprite.RectX / (float)sprite.TextureWidth, 1 - (sprite.RectY + sprite.Height) / (float)sprite.TextureHeight);
             uv1 = new((sprite.RectX + sprite.Width) / (float)sprite.TextureWidth, 1 - sprite.RectY / (float)sprite.TextureHeight);
         }
         else
-            image = Texture(assets.Resolve(asset.Path));
+            image = Texture(ResolvedPath(asset.Path));
         float cos = MathF.Cos(radians), sin = MathF.Sin(radians);
         float2 Corner(float dx, float dy) => Point(centerX + dx * cos - dy * sin, centerY + dx * sin + dy * cos);
         float hw = width * .5f, hh = height * .5f;
@@ -658,6 +687,8 @@ public sealed class Canvas : UiComponent, IDisposable
             Corner(-hw, -hh), Corner(hw, -hh), Corner(hw, hh), Corner(-hw, hh),
             uv0, new float2(uv1.X, uv0.Y), uv1, new float2(uv0.X, uv1.Y), tint ?? new ImColor8(255, 255, 255));
     }
+    /// <summary>Whether a local image file is already loaded by <see cref="FileImage"/> (so drawing it again reads no file).</summary>
+    public bool FileImageLoaded(string path) => images.ContainsKey(path);
     public void FileImage(string path, float x, float y, float width, float height, ImColor8? tint = null)
     {
         var image = Texture(path);

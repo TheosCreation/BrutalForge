@@ -26,8 +26,8 @@ internal sealed unsafe class ScanlineShader : IDisposable
             return;
         using var vertex = CreateShader(GlShaderType.Vertex);
         using var fragment = CreateShader(GlShaderType.Fragment);
-        vertex.SetSource(ShaderSourceLoader.ReadFile(Path.Combine(BrutalForge.Runtime.EnginePaths.Shaders, "ui-text.glsl"), ShaderStage.Vertex)).Compile();
-        fragment.SetSource(ShaderSourceLoader.ReadFile(Path.Combine(BrutalForge.Runtime.EnginePaths.Shaders, "ui-scanlines.frag"), ShaderStage.Fragment)).Compile();
+        ShaderSourceLoader.Compile(vertex, Path.Combine(BrutalForge.Runtime.EnginePaths.Shaders, "ui-text.glsl"), ShaderStage.Vertex);
+        ShaderSourceLoader.Compile(fragment, Path.Combine(BrutalForge.Runtime.EnginePaths.Shaders, "ui-scanlines.frag"), ShaderStage.Fragment);
         program = CreateProgram();
         try
         {

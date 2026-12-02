@@ -34,13 +34,15 @@ public sealed partial class SceneRenderer
                     replaced.Add(mesh);
                     var keep = members.Where(member => !entities.Contains(member)).ToHashSet(StringComparer.Ordinal);
                     var remaining = scene.Surfaces.Where(s => s.Chunks == null && s.Entity != null && keep.Contains(s.Entity)
-                        && s.Material.Equals(mesh.Material, StringComparison.OrdinalIgnoreCase) && s.Clockwise == mesh.Clockwise && s.DoubleSided == mesh.DoubleSided).ToArray();
+                        && s.Material.Equals(mesh.Material, StringComparison.OrdinalIgnoreCase) && s.Clockwise == mesh.Clockwise && s.DoubleSided == mesh.DoubleSided
+                        && s.CastShadows == mesh.CastShadows).ToArray();
                     if (remaining.Length > 0)
                         added.Add(new(this, Flatten(remaining), mesh.Material, assets?.BlendFor(mesh.Material) is null or MaterialBlend.Opaque)
                         {
                             BakedLighting = mesh.BakedLighting,
                             Clockwise = mesh.Clockwise,
                             DoubleSided = mesh.DoubleSided,
+                            CastShadows = mesh.CastShadows,
                             BatchEntities = remaining.Select(s => s.Entity!).Distinct(StringComparer.Ordinal).ToArray()
                         });
                 }
@@ -57,17 +59,19 @@ public sealed partial class SceneRenderer
                     Entity = surface.Entity,
                     Clockwise = surface.Clockwise,
                     DoubleSided = surface.DoubleSided,
-                    VertexOpacity = surface.VertexOpacity
+                    VertexOpacity = surface.VertexOpacity,
+                    CastShadows = surface.CastShadows
                 });
             foreach (var group in changedSurfaces.Where(s => s.Chunks == null && s.Indices.Length > 0)
-                         .GroupBy(s => (Material: s.Material.ToLowerInvariant(), s.Entity, s.Clockwise, s.DoubleSided)))
+                         .GroupBy(s => (Material: s.Material.ToLowerInvariant(), s.Entity, s.Clockwise, s.DoubleSided, s.CastShadows)))
                 added.Add(new(this, Flatten(group.ToArray()), group.Key.Material, assets?.BlendFor(group.Key.Material) is null or MaterialBlend.Opaque)
                 {
                     BakedLighting = scene.BakedLighting && group.First().Billboard == null,
                     Entity = group.Key.Entity,
                     Billboard = group.First().Billboard,
                     Clockwise = group.Key.Clockwise,
-                    DoubleSided = group.Key.DoubleSided
+                    DoubleSided = group.Key.DoubleSided,
+                    CastShadows = group.Key.CastShadows
                 });
         }
         catch
