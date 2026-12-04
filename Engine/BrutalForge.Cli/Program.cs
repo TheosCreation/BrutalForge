@@ -3,6 +3,42 @@ using System.Security;
 using System.Xml.Linq;
 using BrutalForge.Runtime.Rendering;
 
+// Google Play: google-play-key <game.project.json> <service-account.json> stores the key for this Windows user;
+// google-play-version <game.project.json> prints the highest uploaded version code;
+// google-play-upload <game.project.json> <bundle.aab> [native-debug-symbols.zip] [--track <name>] releases a bundle
+// (track: --track, else ProjectSettings/Android.json "playTrack", else alpha = closed testing).
+if (args.Length >= 2 && args[0] is "google-play-key" or "google-play-version" or "google-play-upload")
+{
+    var projectFile = Path.GetFullPath(args[1]);
+    var gameRoot = Path.GetDirectoryName(projectFile)!;
+    var game = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(projectFile))!;
+    var projectId = game["attributes"]?["id"]?.GetValue<string>() is { Length: > 0 } id ? id : Path.GetFileName(gameRoot);
+    var androidPath = Path.Combine(gameRoot, "ProjectSettings", "Android.json");
+    var android = File.Exists(androidPath) ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(androidPath)) : null;
+    if (args[0] == "google-play-key" && args.Length == 3)
+    {
+        Console.WriteLine($"Saved the Google Play key for {BrutalForge.Editor.GooglePlayPublisher.StoreKey(projectId, args[2])} ({BrutalForge.Editor.GooglePlayPublisher.KeyPath(projectId)}).");
+        return;
+    }
+    var key = BrutalForge.Editor.GooglePlayPublisher.FindKey(projectId)
+        ?? throw new InvalidOperationException($"No Google Play service account key: run google-play-key, or set {BrutalForge.Editor.GooglePlayPublisher.KeyVariable}.");
+    var package = android?["applicationId"]?.GetValue<string>() is { Length: > 0 } applicationId ? applicationId
+        : throw new InvalidOperationException("Set \"applicationId\" in ProjectSettings/Android.json.");
+    if (args[0] == "google-play-version")
+    {
+        Console.WriteLine(await BrutalForge.Editor.GooglePlayPublisher.HighestVersionCode(key, package));
+        return;
+    }
+    var trackIndex = Array.IndexOf(args, "--track");
+    var track = trackIndex > 0 && trackIndex + 1 < args.Length ? args[trackIndex + 1] : android?["playTrack"]?.GetValue<string>() is { Length: > 0 } saved ? saved : "alpha";
+    var files = args.Skip(2).Where((arg, i) => arg != "--track" && (trackIndex < 0 || i + 2 != trackIndex + 1)).ToArray();
+    if (files.Length is < 1 or > 2)
+        throw new ArgumentException("usage: google-play-upload <game.project.json> <bundle.aab> [native-debug-symbols.zip] [--track <name>]");
+    Console.WriteLine(await BrutalForge.Editor.GooglePlayPublisher.UploadAsync(key, package, track, Path.GetFullPath(files[0]),
+        files.Length == 2 ? Path.GetFullPath(files[1]) : null, null, Console.WriteLine));
+    return;
+}
+
 if (args.Length == 3 && args[0] == "audit-assets")
 {
     BrutalForge.Runtime.Documents.AssetPipeline.AuditProject(args[1], args[2]);
@@ -27,6 +63,16 @@ if (args.Length is 3 or 4 && args[0] == "package-plugins")
 {
     var count = BrutalForge.Runtime.Plugins.PluginRuntime.Package(Path.GetDirectoryName(Path.GetFullPath(args[1]))!, args[2], args.Length == 4 && args[3].Length > 0 ? args[3] : null);
     Console.WriteLine($"Packaged {count} enabled project plugins.");
+    return;
+}
+
+if (args.Length is 3 or 4 && args[0] == "android-icons")
+{
+    // android-icons <game.project.json> <Android Resources folder> [fallback image]: the player icon as launcher icons.
+    var project = new BrutalForge.Runtime.Projects.GameProject(Path.GetFullPath(args[1]));
+    var settings = BrutalForge.Runtime.Projects.PlayerSettings.Load(project);
+    BrutalForge.Runtime.Projects.PlayerSettings.WriteAndroidIcons(project, settings.Icon, args[2], args.Length == 4 ? args[3] : null);
+    Console.WriteLine($"Wrote Android launcher icons to {args[2]}.");
     return;
 }
 

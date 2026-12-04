@@ -14,7 +14,8 @@ public sealed partial class EditorApp
 
     private void RequestTargetPlayerPublish(params string[] targets)
     {
-        ValidateBuildTargets(targets);
+        if (targets is not [BuildSupport.AndroidTarget])
+            ValidateBuildTargets(targets);
         RequestPlayerPublish();
         if (playerCompileRequested && playerBuildOutputDirectory != null) playerBuildTargets = targets.ToArray();
     }

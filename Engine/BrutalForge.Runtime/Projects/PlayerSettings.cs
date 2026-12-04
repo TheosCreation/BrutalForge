@@ -368,7 +368,84 @@ public sealed class PlayerSettings
                 Splashes.Select(s => new AssetNode("splash", new AssetProperty("name", s.Name), new AssetProperty("image", s.Image), new AssetProperty("background", SceneDocument.Text(s.Background)), new AssetProperty("seconds", s.Seconds.ToString("R", CultureInfo.InvariantCulture))))));
         Documents.AssetDocument.Save(path, xml);
     }
+    /// <summary>
+    /// Writes the game icon (or <paramref name="fallbackImagePath"/>) as Android launcher icons,
+    /// <c>mipmap-&lt;density&gt;/ic_launcher.png</c>, into <paramref name="resourcesDirectory"/> (an Android project's
+    /// Resources folder). The same image as the Windows icon, at each launcher density.
+    /// </summary>
+    public static void WriteAndroidIcons(GameProject project, string icon, string resourcesDirectory, string? fallbackImagePath = null)
+    {
+        var path = icon.Length > 0 ? ResolveImage(project.Root, icon) : fallbackImagePath ?? throw new InvalidDataException("A game icon or fallback image is required.");
+        var image = TextureImage.Decode(File.ReadAllBytes(path));
+        if (image.IsCompressed)
+            throw new InvalidDataException("The configured game icon must be an uncompressed PNG, JPEG, BMP or TGA image.");
+        foreach (var (density, size) in new[] { ("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192) })
+        {
+            var destination = Path.Combine(resourcesDirectory, "mipmap-" + density, "ic_launcher.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            var bytes = Png(SquareRgba(image, size), size, size);
+            if (!File.Exists(destination) || !File.ReadAllBytes(destination).AsSpan().SequenceEqual(bytes))
+                File.WriteAllBytes(destination, bytes);
+        }
+    }
+
+    /// <summary>Encodes 8-bit RGBA pixels as a PNG.</summary>
+    private static byte[] Png(byte[] rgba, int width, int height)
+    {
+        using var raw = new MemoryStream();
+        using (var zlib = new System.IO.Compression.ZLibStream(raw, System.IO.Compression.CompressionLevel.Optimal, true))
+            for (var y = 0; y < height; y++)
+            {
+                zlib.WriteByte(0); // filter: none
+                zlib.Write(rgba, y * width * 4, width * 4);
+            }
+        using var png = new MemoryStream();
+        png.Write([0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+        var header = new byte[13];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(header, width);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
+        header[8] = 8; // bit depth
+        header[9] = 6; // colour type: RGBA
+        Chunk(png, "IHDR", header);
+        Chunk(png, "IDAT", raw.ToArray());
+        Chunk(png, "IEND", []);
+        return png.ToArray();
+
+        static void Chunk(Stream output, string type, byte[] data)
+        {
+            Span<byte> length = stackalloc byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(length, data.Length);
+            output.Write(length);
+            var typeBytes = System.Text.Encoding.ASCII.GetBytes(type);
+            output.Write(typeBytes);
+            output.Write(data);
+            var crc = Crc32(Crc32(0xFFFFFFFFu, typeBytes), data) ^ 0xFFFFFFFFu;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(length, crc);
+            output.Write(length);
+        }
+
+        static uint Crc32(uint crc, byte[] data)
+        {
+            foreach (var value in data)
+            {
+                crc ^= value;
+                for (var bit = 0; bit < 8; bit++)
+                    crc = (crc & 1) != 0 ? 0xEDB88320u ^ (crc >> 1) : crc >> 1;
+            }
+            return crc;
+        }
+    }
+
     private static byte[] IconFrame(TextureImage image, int size)
+    {
+        var rgba = SquareRgba(image, size);
+        var maskStride = ((size + 31) / 32) * 4;
+        var pixelBytes = size * size * 4;
+        return IconFrameData(rgba, size, maskStride, pixelBytes);
+    }
+
+    /// <summary>The image scaled to fit a transparent <paramref name="size"/>-pixel square, centred (RGBA).</summary>
+    private static byte[] SquareRgba(TextureImage image, int size)
     {
         var scale = Math.Min((double)size / image.Width, (double)size / image.Height);
         var width = Math.Max(1, (int)Math.Round(image.Width * scale));
@@ -401,8 +478,11 @@ public sealed class PlayerSettings
                 }
             }
         }
-        var maskStride = ((size + 31) / 32) * 4;
-        var pixelBytes = size * size * 4;
+        return rgba;
+    }
+
+    private static byte[] IconFrameData(byte[] rgba, int size, int maskStride, int pixelBytes)
+    {
         using var frame = new MemoryStream(40 + pixelBytes + maskStride * size);
         using (var writer = new BinaryWriter(frame, System.Text.Encoding.UTF8, true))
         {

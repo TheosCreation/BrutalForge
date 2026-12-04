@@ -103,6 +103,8 @@ uniform int uReflectionProbeCount;
 uniform vec4 uReflectionProbes[MAX_REFLECTION_PROBES];
 uniform sampler2D uReflectionAtlas;
 uniform float uReflectionIntensity;
+// 0 (below High reflections): reflect only the nearest probe, skipping the hand-over blend's extra texture reads.
+uniform int uReflectionBlend;
 uniform float uSmoothness;
 // Set by the caller before shadeWorld: the material's smoothness (forward) or the G-buffer's (deferred).
 float surfaceSmoothness = 0.0;
@@ -139,7 +141,7 @@ vec3 probeReflection(vec3 position, vec3 normal, vec3 direction, float smoothnes
     int low = int(floor(level));
     int high = min(low + 1, 2);
     vec3 reflection = mix(sampleProbe(nearest, low, direction), sampleProbe(nearest, high, direction), level - float(low));
-    if (second < 0) return reflection;
+    if (second < 0 || uReflectionBlend == 0) return reflection;
     // 0 on the boundary between the two (equal distance), 1 well inside the nearest one's area.
     float d1 = sqrt(best), d2 = sqrt(next);
     float handover = smoothstep(0.0, 0.35, (d2 - d1) / max(d1 + d2, 1e-4));

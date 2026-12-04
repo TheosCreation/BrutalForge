@@ -65,6 +65,7 @@ public sealed partial class EditorApp
                         Try(RequestPlayerPublish);
                     if (ImGui.MenuItem("Build Linux..."u8)) Try(() => RequestTargetPlayerPublish("linux-x64"));
                     if (ImGui.MenuItem("Build Windows + Linux..."u8)) Try(() => RequestTargetPlayerPublish("win-x64", "linux-x64"));
+                    BuildSupportMenuItems();
                     foreach (var item in pluginBuildMenus)
                     {
                         ImGui.BeginDisabled(!item.Enabled);
@@ -102,6 +103,17 @@ public sealed partial class EditorApp
                     // Further modes (e.g. two connected players) come from plugins such as Multiplayer.
                     foreach (var mode in playLaunchExtensions.SelectMany(extension => extension.Modes))
                         if (ImGui.MenuItem(U8.Get(mode), selected: playLaunchMode == mode)) playLaunchMode = mode;
+                    ImGui.EndMenu();
+                }
+                if (ImGui.BeginMenu("Play Platform"u8))
+                {
+                    // Online services the Play player uses. Auto lets each platform decide (Epic only from its launcher).
+                    foreach (var name in (string[])[BrutalForge.Runtime.Plugins.PlatformServices.Automatic, BrutalForge.Runtime.Plugins.PlatformServices.NoPlatform, .. BrutalForge.Runtime.Plugins.PlatformServices.Names])
+                        if (ImGui.MenuItem(U8.Get(name), selected: userPreferences.PlayPlatform.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            userPreferences.PlayPlatform = name;
+                            Try(userPreferences.Save);
+                        }
                     ImGui.EndMenu();
                 }
                 if (ImGui.MenuItem("Post Processing..."u8))
@@ -234,7 +246,7 @@ public sealed partial class EditorApp
         buildProgressActive = false;
         buildProgressKeepOpen = false;
         focusConsoleAfterPlay = !prefabMode;
-        play = new(project, document);
+        play = new(project, document) { Platform = userPreferences.PlayPlatform };
         play.Start(buildProject: !alreadyBuilt, launchMode: playLaunchExtensions.Any(extension => extension.Modes.Contains(playLaunchMode)) ? playLaunchMode : PlayLaunch.Standalone,
             launchExtensions: playLaunchExtensions);
         play.SetPhysicsDebugGizmos(debugGizmosEnabled);

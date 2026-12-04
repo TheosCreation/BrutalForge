@@ -11,7 +11,9 @@ internal static class MaterialShaderProperties
     private static readonly Dictionary<string, (string Name, string Kind, string Value)[]> Specific = new()
     {
         ["Native/Retro"] = [("_EnablePS1Lighting","Boolean","true"), ("_EnableVertexSnapping","Boolean","true"), ("_VertexResolution","Float","200"), ("_EnableAffine","Boolean","true"), ("_AffineBlendSharpness","Float","5"), ("_LightingPixelation","Float","32"), ("_EnableTextureResolution","Boolean","false"), ("_TextureResolution","Float","256"), ("_EnableTriplanar","Boolean","false"), ("_TriplanarTiling","Float","1"), ("_EnableTransparency","Boolean","false"), ("_EnableCutout","Boolean","false"), ("_AlphaCutoff","Float","0.5"), ("_EnableEmissionMap","Boolean","false"), ("_RetroEmissionColor","Color","0 0 0 1"), ("_RetroEmissionMap","Texture","")],
-        ["Native/Parallax"] = [("_RoomInterior","Cubemap",""), ("_Tiling","Vector4","1 1 1 1")]
+        ["Native/Parallax"] = [("_RoomInterior","Cubemap",""), ("_Tiling","Vector4","1 1 1 1")],
+        // How far the level's Wind bends the surface (texture V: 0 at roots, 1 at tips). Foliage is usually double-sided (_CullMode 0).
+        ["Native/Foliage"] = [("_WindSway","Float","1"), ("_CullMode","Float","0")]
     };
     private static IEnumerable<(string Name, string Kind, string Value)> Inputs(string shader)
         => Common.Concat(Specific.GetValueOrDefault(MaterialShaderNames.Normalize(shader))

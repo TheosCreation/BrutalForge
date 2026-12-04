@@ -183,6 +183,7 @@ public sealed class ComponentRegistry
         Register<Physics.Rigidbody>("Engine.Rigidbody");
         Register<Fog>(typeof(Fog).FullName!);
         Register<PixelOutline>(typeof(PixelOutline).FullName!);
+        Register<Wind>(typeof(Wind).FullName!);
         Register<Physics.HingeJoint>("Engine.HingeJoint");
     }
     /// <summary>Component type names registered in this registry, in registration order.</summary>

@@ -389,6 +389,7 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uTextureResolution"), RetroEffects ? material.TextureResolution : 0);
         WorldUniform(Uniform("uLightingSteps"), Math.Max(1, material.LightingSteps));
         WorldUniform(Uniform("uTriplanarTiling"), material.TriplanarTiling);
+        WorldUniform(Uniform("uWindSway"), material.WindSway);
         if (WireframeView)
             color = WireframeColor;
         WorldUniform(Uniform("uMaterialColor"), new float4(color.X, color.Y, color.Z, color.W));
@@ -658,6 +659,9 @@ public sealed partial class SceneRenderer
         var viewOrigin = offscreenOrigin ?? int2.Zero;
         WorldUniform(Uniform("uViewOrigin"), new float2(viewOrigin.X, viewOrigin.Y));
         WorldUniform(Uniform("uTime"), (float)visualClock.Elapsed.TotalSeconds);
+        // Set before the shadow maps draw, so swaying foliage casts swaying shadows.
+        wind = Wind(world);
+        ApplyWind();
         WorldUniform(Uniform("uLodDistance"), Math.Max(0, Pipeline.LodDistance));
         WorldUniform(Uniform("uCube"), 2);
         WorldUniform(Uniform("uViewmodel"), 0);
@@ -1583,6 +1587,8 @@ public sealed partial class SceneRenderer
         Clear(GlClearBit.Color | GlClearBit.Depth);
     }
     public int Quality { get; set; } = 2;
+    /// <summary>The player's caps on shadows and reflections (see <see cref="GraphicsSettings"/>); starts at this platform's defaults.</summary>
+    public GraphicsSettings Graphics { get; set; } = GraphicsSettings.PlatformDefaults();
     internal int2 LastGameRenderSize
     {
         get; set;

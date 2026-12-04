@@ -108,6 +108,8 @@ public sealed class Canvas : UiComponent, IDisposable
     private CanvasSettings canvasSettings = new(new float2(1920, 1080), false);
     private float3x2 visual = float3x2.Identity;
     private string? transformedPressed;
+    // True while a drag is scrolling a scroll view (and on its release frame), so the drag never clicks the button under it.
+    private bool suppressClicks;
     private readonly ButtonHoverTracker buttonHoverTracker = new();
     public static readonly ImColor8 ButtonHighlightColor = new(140, 215, 255);
     private static int widgetScopeFrame = -1;
@@ -396,8 +398,10 @@ public sealed class Canvas : UiComponent, IDisposable
         => Button(id, label, x, y, width, height, out _, size, border, textOffset, richText, chromatic, textColor, alignment);
     public bool Button(string id, string label, float x, float y, float width, float height, out bool selected, float size = 66, bool border = false, float textOffset = 0, bool richText = false, bool chromatic = true, ImColor8? textColor = null, string alignment = "center", float highlightAlpha = 1, ImColor8? hoverTextColor = null, ImColor8? pressedTextColor = null)
         => Button(id, label, x, y, width, height, out selected, out _, size, border, textOffset, richText, chromatic, textColor, alignment, highlightAlpha, hoverTextColor, pressedTextColor);
-    internal bool Button(string id, string label, float x, float y, float width, float height, out bool selected, out bool hoverStarted, float size = 66, bool border = false, float textOffset = 0, bool richText = false, bool chromatic = true, ImColor8? textColor = null, string alignment = "center", float highlightAlpha = 1, ImColor8? hoverTextColor = null, ImColor8? pressedTextColor = null, ImColor8? pressedFillColor = null)
+    internal bool Button(string id, string label, float x, float y, float width, float height, out bool selected, out bool hoverStarted, float size = 66, bool border = false, float textOffset = 0, bool richText = false, bool chromatic = true, ImColor8? textColor = null, string alignment = "center", float highlightAlpha = 1, ImColor8? hoverTextColor = null, ImColor8? pressedTextColor = null, ImColor8? pressedFillColor = null, bool allowOverlap = false)
     {
+        if (allowOverlap)
+            return OverlapButton(id, x, y, width, height, out selected, out hoverStarted);
         ImGui.SetCursorScreenPos(Point(x, y));
         ImGui.PushStyleColor(ImGuiCol.Button, new float4(0));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new float4(0));
@@ -424,6 +428,8 @@ public sealed class Canvas : UiComponent, IDisposable
             if (transformedPressed == id && (ImGui.IsMouseReleased(ImGuiMouseButton.Left) || !ImGui.IsMouseDown(ImGuiMouseButton.Left)))
                 transformedPressed = null;
         }
+        if (suppressClicks)
+            clicked = false;
         hoverStarted = buttonHoverTracker.Update(ImGui.GetFrameCount(), id, selected);
         PointerOverButton |= hovered;
         ImGui.PopStyleColor(4);
@@ -447,6 +453,59 @@ public sealed class Canvas : UiComponent, IDisposable
         else
             Text(label, labelX, labelY, size, color, alignment == "center", chromatic);
         return clicked;
+    }
+    private string? overlapPressed;
+    /// <summary>
+    /// A button under other controls (a clickable card): it is not an ImGui item, so the controls drawn over it keep the
+    /// pointer. It clicks when a press and release both land inside it while no other control is hovered or active, and is
+    /// for the pointer only: gamepad and keyboard navigation use the controls inside it.
+    /// </summary>
+    private bool OverlapButton(string id, float x, float y, float width, float height, out bool selected, out bool hoverStarted)
+    {
+        var inside = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(Point(x, y), Point(x + width, y + height), true);
+        // Hovered and active items are last frame's here: the controls over this one draw after it.
+        var free = inside && !ImGui.IsAnyItemHovered() && !ImGui.IsAnyItemActive();
+        if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            overlapPressed = inside ? id : overlapPressed == id ? null : overlapPressed;
+        var released = ImGui.IsMouseReleased(ImGuiMouseButton.Left);
+        var clicked = overlapPressed == id && released && free && !suppressClicks;
+        if (overlapPressed == id && (released || !ImGui.IsMouseDown(ImGuiMouseButton.Left)))
+            overlapPressed = null;
+        selected = free;
+        hoverStarted = buttonHoverTracker.Update(ImGui.GetFrameCount(), id, selected);
+        PointerOverButton |= inside;
+        return clicked;
+    }
+
+    /// <summary>
+    /// Touch and mouse drag scrolling: a press inside a scroll view that then moves vertically further than a small threshold
+    /// (and more than sideways, so sliders still drag) scrolls that view with the pointer. Clicks are suppressed for the rest
+    /// of that press, so letting go over a button does not press it.
+    /// </summary>
+    private void DragScroll(CanvasViewState state, string? target)
+    {
+        var pointer = ImGui.GetIO().MousePos;
+        if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+        {
+            state.DragTarget = target;
+            state.DragStart = state.DragLast = pointer;
+            state.DragScrolling = false;
+            return;
+        }
+        if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+        {
+            state.DragTarget = null;
+            state.DragScrolling = false;
+            return;
+        }
+        if (state.DragTarget is not { } id || !state.ScrollRanges.TryGetValue(id, out var range))
+            return;
+        var moved = pointer - state.DragStart;
+        if (!state.DragScrolling && Math.Abs(moved.Y) > 12 * Scale && Math.Abs(moved.Y) > Math.Abs(moved.X))
+            state.DragScrolling = true;
+        if (state.DragScrolling)
+            state.Scroll[id] = Math.Clamp(state.Scroll.GetValueOrDefault(id) + (state.DragLast.Y - pointer.Y) / Scale, 0, Math.Max(0, range.Content - range.View));
+        state.DragLast = pointer;
     }
     internal sealed class ButtonHoverTracker
     {
@@ -614,7 +673,8 @@ public sealed class Canvas : UiComponent, IDisposable
         Quad(x + leftWidth, y + height - bottomHeight, middleWidth, bottomHeight, u1, v2, u2, v3);
         Quad(x + leftWidth + middleWidth, y + height - bottomHeight, rightWidth, bottomHeight, u2, v2, u3, v3);
     }
-    public void Image(string assetId, float x, float y, float width, float height, ImColor8? tint = null, bool preserveAspect = false)
+    /// <param name="grayscale">Draws the image desaturated, such as an item not collected yet.</param>
+    public void Image(string assetId, float x, float y, float width, float height, ImColor8? tint = null, bool preserveAspect = false, bool grayscale = false)
     {
         if (!assets.Assets.TryGetValue(assetId, out var asset))
             return;
@@ -622,19 +682,20 @@ public sealed class Canvas : UiComponent, IDisposable
         {
             var spriteAsset = assets.Load<Sprite>(assetId);
             if (spriteAsset != null)
-                Image(spriteAsset, x, y, width, height, tint, preserveAspect);
+                Image(spriteAsset, x, y, width, height, tint, preserveAspect, grayscale);
             return;
         }
-        var image = Texture(ResolvedPath(asset.Path));
+        var image = Texture(ResolvedPath(asset.Path), grayscale);
         DrawImage(image, new(0), new(1), image.Height > 0 ? (float)image.Width / image.Height : null, x, y, width, height, tint, preserveAspect);
     }
-    public void Image(Sprite sprite, float x, float y, float width, float height, ImColor8? tint = null, bool preserveAspect = false)
+    /// <param name="grayscale">Draws the image desaturated, such as an item not collected yet.</param>
+    public void Image(Sprite sprite, float x, float y, float width, float height, ImColor8? tint = null, bool preserveAspect = false, bool grayscale = false)
     {
         if (sprite.Width <= 0 || sprite.Height <= 0 || sprite.TextureWidth <= 0 || sprite.TextureHeight <= 0)
             return;
         if (!assets.Assets.TryGetValue(sprite.Texture, out var textureAsset))
             return;
-        var image = Texture(ResolvedPath(textureAsset.Path));
+        var image = Texture(ResolvedPath(textureAsset.Path), grayscale);
         var uv0 = new float2(sprite.RectX / (float)sprite.TextureWidth, 1 - (sprite.RectY + sprite.Height) / (float)sprite.TextureHeight);
         var uv1 = new float2((sprite.RectX + sprite.Width) / (float)sprite.TextureWidth, 1 - sprite.RectY / (float)sprite.TextureHeight);
         DrawImage(image, uv0, uv1, sprite.Width / (float)sprite.Height, x, y, width, height, tint, preserveAspect);
@@ -700,11 +761,16 @@ public sealed class Canvas : UiComponent, IDisposable
         if (images.Remove(path, out var image))
             DeleteTextures([new GlTexture(image.Texture)]);
     }
-    private unsafe (uint Texture, int Width, int Height) Texture(string path)
+    private unsafe (uint Texture, int Width, int Height) Texture(string path, bool grayscale = false)
     {
-        if (images.TryGetValue(path, out var image))
+        var key = grayscale ? path + "|grayscale" : path;
+        if (images.TryGetValue(key, out var image))
             return image;
         var source = TextureImage.Decode(File.ReadAllBytes(path));
+        if (grayscale)
+            for (var index = 0; index + 3 < source.Pixels.Length; index += 4)
+                source.Pixels[index] = source.Pixels[index + 1] = source.Pixels[index + 2] =
+                    (byte)((source.Pixels[index] * 77 + source.Pixels[index + 1] * 150 + source.Pixels[index + 2] * 29) >> 8);
         Span<GlTexture> ids = stackalloc GlTexture[1];
         GenTextures(ids);
         var texture = ids[0].Id;
@@ -715,7 +781,7 @@ public sealed class Canvas : UiComponent, IDisposable
         TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
         TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
         TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
-        return images[path] = (texture, source.Width, source.Height);
+        return images[key] = (texture, source.Width, source.Height);
     }
     public unsafe void Avatar(ulong userId, BrutalForge.Runtime.Plugins.PlatformAvatar? avatar, float x, float y, float width, float height)
     {
@@ -839,8 +905,11 @@ public sealed class Canvas : UiComponent, IDisposable
                 break;
             }
         string? wheelTarget = null;
+        string? dragTarget = null;
         float wheelSpeed = 0;
         ImGui.PushID(treeScope);
+        var suppressedBefore = suppressClicks;
+        suppressClicks = state.DragScrolling;
         try
         {
             for (var root = document.FirstChild; root != null; root = root.NextSibling)
@@ -851,8 +920,9 @@ public sealed class Canvas : UiComponent, IDisposable
                 var range = state.ScrollRanges[wheelTarget];
                 state.Scroll[wheelTarget] = Math.Clamp(state.Scroll[wheelTarget] - ImGui.GetIO().MouseWheel * wheelSpeed, 0, Math.Max(0, range.Content - range.View));
             }
+            DragScroll(state, scrollInteractive ? dragTarget : null);
         }
-        finally { ResetCanvas(); ImGui.PopID(); }
+        finally { suppressClicks = suppressedBefore; ResetCanvas(); ImGui.PopID(); }
         state.FocusRequested = !selectionApplied && (state.FocusRequested || state.FocusedSelectable != null && !visibleSelectables.Contains(state.FocusedSelectable));
         if (state.FocusRequested) state.FocusTarget = preferredSelectable ?? visibleSelectables.FirstOrDefault();
         state.FocusedSelectable = focusedSelectable;
@@ -906,6 +976,9 @@ public sealed class Canvas : UiComponent, IDisposable
                 {
                     wheelTarget = id;
                     wheelSpeed = Number(scroller, "wheelSpeed", 100, data);
+                    // Dragging scrolls the innermost view under the pointer that has something to scroll.
+                    if (max > 0)
+                        dragTarget = id;
                 }
                 state.Scroll[id] = offset;
                 state.ScrollRanges[id] = (bounds.Size.Y, height);
@@ -1031,7 +1104,7 @@ public sealed class Canvas : UiComponent, IDisposable
                         ImGui.PushID(componentIndex);
                         try
                         {
-                            var selectable = ui is UI.Button or UI.Toggle or UI.Slider or Dropdown or InputField or InputRebindingActionUi;
+                            var selectable = ui is UI.Button { AllowOverlap: false } or UI.Toggle or UI.Slider or Dropdown or InputField or InputRebindingActionUi;
                             var visible = enabled && interactive && selectable && ImGui.IsRectVisible(Point(r.X, r.Y), Point(r.X + r.Width, r.Y + r.Height));
                             if (visible)
                             {
@@ -1143,4 +1216,7 @@ public sealed class CanvasViewState
     internal readonly Dictionary<string, float> Scroll = [];
     internal readonly Dictionary<string, (float View, float Content)> ScrollRanges = [];
     internal readonly Dictionary<string, (float2 Min, float2 Max)> ScrollRects = [], ScrollbarRects = [];
+    internal string? DragTarget;
+    internal float2 DragStart, DragLast;
+    internal bool DragScrolling;
 }

@@ -237,11 +237,11 @@ public sealed partial class SceneRenderer
 
     /// <summary>
     /// What a material changes in a depth-only shadow draw: its alpha test (texture, cutoff, UV transform; null when it has
-    /// none, so the fragment stage discards nothing), vertex snapping, surface mode and the game's material inputs.
+    /// none, so the fragment stage discards nothing), vertex snapping, wind sway, surface mode and the game's material inputs.
     /// </summary>
-    private static (object? Texture, float VertexResolution, int SurfaceMode, MaterialExtensions Extensions) ShadowKey(GameMaterial material)
+    private static (object? Texture, float VertexResolution, float WindSway, int SurfaceMode, MaterialExtensions Extensions) ShadowKey(GameMaterial material)
         => (material.AlphaCutoff >= 0 && material.Diffuse != null ? (material.Diffuse, material.AlphaCutoff, material.TextureST, material.TextureResolution, material.AffineSharpness) : null,
-            material.VertexResolution, material.ObjectCubemap ? 4 : material.Shader.Contains("Parallax", StringComparison.Ordinal) ? 1 : 0, material.Extensions);
+            material.VertexResolution, material.WindSway, material.ObjectCubemap ? 4 : material.Shader.Contains("Parallax", StringComparison.Ordinal) ? 1 : 0, material.Extensions);
 
     /// <summary>Welds <paramref name="triangles"/> into the pool and cuts them into clusters, in triangle order.</summary>
     private static void AddClusters(SceneVertex[] triangles, uint batch, bool cones, bool clockwise, uint flags, List<SceneVertex> vertices, List<uint> indices,

@@ -47,7 +47,7 @@ internal sealed unsafe class ClusterCuller : IDisposable
     private ClusterCuller()
     {
         using var shader = CreateShader(GlShaderType.Compute);
-        shader.SetSource(System.Text.Encoding.UTF8.GetBytes(Source)).Compile();
+        ShaderSourceLoader.CompileSource(shader, Source, ShaderStage.Compute);
         program = CreateProgram();
         try
         {

@@ -18,7 +18,7 @@ public sealed class UiContext : IDisposable
     public unsafe UiContext(GlfwWindow window, bool docking = false)
     {
         this.window = window;
-        if (!Brutal.OpenGlApi.Glad.Initialize(name => Glfw.GetProcAddress(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpanFromNullTerminated(name))))
+        if (!GlesCompatibility.Load())
             throw new InvalidOperationException("OpenGL entry points are unavailable.");
         context = ImGui.CreateContext();
         ImGui.StyleColorsDark();

@@ -3,9 +3,30 @@ using Brutal.GlfwApi;
 
 namespace BrutalForge.Runtime.Input;
 
+/// <summary>A gamepad other than a connected device, such as on-screen touch controls.</summary>
+public interface IVirtualGamepad
+{
+    /// <summary>True while it should act as the gamepad; a connected controller always takes precedence.</summary>
+    bool Active { get; }
+    string Name { get; }
+    /// <summary>The current state: GLFW gamepad buttons as bits, sticks in [-1, 1] (Y up), triggers held or not.</summary>
+    GamepadSnapshot Read();
+}
+
 public sealed class GamepadInput
 {
+    /// <summary>The <see cref="Device"/> reported while <see cref="Virtual"/> drives the gamepad.</summary>
+    public const int VirtualDevice = 100;
     private ushort previous, current;
+
+    /// <summary>Used when no controller is connected (on-screen touch controls); <c>null</c> for none.</summary>
+    public IVirtualGamepad? Virtual
+    {
+        get; set;
+    }
+
+    /// <summary>True when a real controller is connected (not <see cref="Virtual"/>).</summary>
+    public bool PhysicalConnected => Device is >= 0 and not VirtualDevice;
     public int Device { get; private set; } = -1;
     public string Name { get; private set; } = "No controller";
     public float2 Move
@@ -38,8 +59,9 @@ public sealed class GamepadInput
         current = 0;
         Move = Look = float2.Zero;
         Fire = Aim = false;
-        if (Device < 0 || !Glfw.JoystickIsGamepad(Device))
+        if (Device is < 0 or VirtualDevice || !Glfw.JoystickIsGamepad(Device))
         {
+            var was = Device;
             Device = -1;
             for (var i = 0; i <= 15; i++)
             if (Glfw.JoystickIsGamepad(i))
@@ -47,7 +69,23 @@ public sealed class GamepadInput
                 Device = i;
                 break;
             }
-            previous = 0;
+            if (Device < 0 && Virtual is { Active: true } pad)
+            {
+                // The virtual pad keeps its previous buttons, so Pressed fires once per press.
+                if (was != VirtualDevice)
+                    previous = 0;
+                var snapshot = pad.Read();
+                Device = VirtualDevice;
+                Name = pad.Name;
+                current = snapshot.Buttons;
+                Move = snapshot.Move;
+                Look = snapshot.Look;
+                Fire = snapshot.Fire;
+                Aim = snapshot.Aim;
+                return;
+            }
+            if (Device != was)
+                previous = 0;
         }
         if (Device < 0 || !Glfw.GetGamepadState(Device, out var state))
         {

@@ -7,14 +7,17 @@ namespace BrutalForge.Runtime.Rendering;
 /// Loads GLSL files with optional stage sections and relative includes. Each stage's <c>#version</c> is raised to the
 /// current OpenGL context's GLSL version (<see cref="ContextVersion"/>, e.g. 460 on OpenGL 4.6), so one source can use
 /// newer features behind <c>#if __VERSION__ &gt;= 430</c> and still compile, without them, on older contexts (410, 330).
+/// On OpenGL ES (Android) shaders are still written as desktop GLSL: they are prepared for the matching desktop version
+/// and translated to OpenGL ES GLSL by <see cref="GlesShaderTranslator"/>.
 /// </summary>
 public static class ShaderSourceLoader
 {
-    private static int contextVersion;
+    private static int contextVersion, esVersion = -1;
 
     /// <summary>
     /// The GLSL version of the current OpenGL context (330, 400, 410, 420, 430, 440, 450 or 460), or 0 when no context is
-    /// loaded; shaders are compiled at this version.
+    /// loaded; shaders are compiled at this version. On OpenGL ES it is the desktop version with the same features (430
+    /// for OpenGL ES 3.1 and 3.2, 330 for 3.0): shaders are written for that and translated.
     /// </summary>
     public static unsafe int ContextVersion
     {
@@ -22,11 +25,43 @@ public static class ShaderSourceLoader
         {
             if (contextVersion != 0 || OpenGl.Native.glGetIntegerv == null)
                 return contextVersion;
+            if (EsVersion != 0)
+                return contextVersion = EsVersion >= 310 ? 430 : 330;
             int major = 0, minor = 0;
             OpenGl.Native.glGetIntegerv((GlEnum)0x821B, &major);
             OpenGl.Native.glGetIntegerv((GlEnum)0x821C, &minor);
             return contextVersion = major > 3 || major == 3 && minor >= 3 ? major * 100 + minor * 10 : 0;
         }
+    }
+
+    /// <summary>True when the current context is OpenGL ES.</summary>
+    public static bool IsEs => EsVersion != 0;
+
+    /// <summary>The OpenGL ES GLSL version of the current context (300, 310 or 320), or 0 on desktop OpenGL.</summary>
+    public static unsafe int EsVersion
+    {
+        get
+        {
+            if (esVersion >= 0 || OpenGl.Native.glGetString == null)
+                return Math.Max(esVersion, 0);
+            // "OpenGL ES 3.2 <vendor details>"; desktop contexts start with the version number.
+            var text = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)OpenGl.Native.glGetString((GlEnum)0x1F02)) ?? "";
+            const string prefix = "OpenGL ES ";
+            if (!text.StartsWith(prefix, StringComparison.Ordinal))
+                return esVersion = 0;
+            var version = text[prefix.Length..].Split(' ')[0].Split('.');
+            var major = version.Length > 0 && int.TryParse(version[0], out var a) ? a : 3;
+            var minor = version.Length > 1 && int.TryParse(version[1], out var b) ? b : 0;
+            return esVersion = major > 3 || major == 3 && minor >= 2 ? 320 : minor == 1 ? 310 : 300;
+        }
+    }
+
+    /// <summary>Compiles GLSL held in code (not a file) into <paramref name="shader"/>; on OpenGL ES it is translated first.</summary>
+    public static void CompileSource(GlShader shader, string source, ShaderStage stage)
+    {
+        if (IsEs)
+            source = GlesShaderTranslator.Translate(UpgradeVersion(source, ContextVersion), stage, EsVersion);
+        shader.SetSource(Encoding.UTF8.GetBytes(source)).Compile();
     }
 
     /// <summary>
@@ -39,7 +74,7 @@ public static class ShaderSourceLoader
         {
             shader.SetSource(ReadFile(path, stage, includeOverrides)).Compile();
         }
-        catch (Exception exception) when (ContextVersion != 0)
+        catch (Exception exception) when (ContextVersion != 0 && !IsEs)
         {
             Logging.DebugConsole.Renderer.Warning($"{Path.GetFileName(path)} ({stage}) did not compile as GLSL {ContextVersion}; using its declared version. {exception.Message}");
             shader.SetSource(ReadFile(path, stage, includeOverrides, upgradeVersion: false)).Compile();
@@ -55,13 +90,30 @@ public static class ShaderSourceLoader
     public static byte[] ReadFile(string path, ShaderStage stage, IReadOnlyDictionary<string, string>? includeOverrides)
         => ReadFile(path, stage, includeOverrides, upgradeVersion: true);
 
-    /// <summary>Reads one stage; <paramref name="upgradeVersion"/> false keeps the file's own <c>#version</c> (offline compilers).</summary>
+    /// <summary>
+    /// Reads one stage; <paramref name="upgradeVersion"/> false keeps the file's own <c>#version</c> and desktop GLSL
+    /// (offline compilers). With it, the source is prepared for the current context, and translated on OpenGL ES.
+    /// </summary>
     public static byte[] ReadFile(string path, ShaderStage stage, IReadOnlyDictionary<string, string>? includeOverrides, bool upgradeVersion)
     {
         var fullPath = Path.GetFullPath(path);
         var source = File.ReadAllText(fullPath);
         var expanded = Expand(SelectStage(source, stage), fullPath, new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal), includeOverrides);
-        return Encoding.UTF8.GetBytes(upgradeVersion ? UpgradeVersion(expanded, ContextVersion) : expanded);
+        if (!upgradeVersion)
+            return Encoding.UTF8.GetBytes(expanded);
+        var prepared = UpgradeVersion(expanded, ContextVersion);
+        if (IsEs)
+        {
+            try
+            {
+                prepared = GlesShaderTranslator.Translate(prepared, stage, EsVersion);
+            }
+            catch (InvalidOperationException error)
+            {
+                throw new InvalidOperationException($"{Path.GetFileName(path)} ({stage}): {error.Message}", error);
+            }
+        }
+        return Encoding.UTF8.GetBytes(prepared);
     }
 
     /// <summary>Raises the first <c>#version N</c> line to <paramref name="version"/> (core profile) when that is newer.</summary>

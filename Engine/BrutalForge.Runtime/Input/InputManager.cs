@@ -426,6 +426,12 @@ public sealed class InputManager : IDisposable
     public bool KeyReleased(GlfwKey key) => Index((int)key) is var index && index >= 0 && !controls[index] && previous[index];
     public bool MouseDown(GlfwMouseButton button) => ControlDown(-(int)button - 1);
     public bool MousePressed(GlfwMouseButton button) => Index(-(int)button - 1) is var index && index >= 0 && controls[index] && !previous[index];
+    /// <summary>Adds pointer movement from another source to this frame's <see cref="MouseDelta"/> (touch look).</summary>
+    public void AddMouseDelta(float2 delta)
+    {
+        if (Focused && float.IsFinite(delta.X) && float.IsFinite(delta.Y))
+            MouseDelta += delta;
+    }
     public void Poll(GlfwWindow window, float scroll, bool focused, bool pollGamepad = true)
     {
         AttachPointer(window);

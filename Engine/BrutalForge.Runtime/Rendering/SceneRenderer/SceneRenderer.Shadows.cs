@@ -62,12 +62,12 @@ public sealed partial class SceneRenderer
     /// </summary>
     internal void RenderSunShadows(IRenderWorld world, float alpha, float3 eye, float3 forward, float4x4 view, float4x4 projection, float4 clip, int2 size)
     {
-        if (!Pipeline.Shadows || !Lighting || Sun(world) is not { } sun)
+        if (!Pipeline.Shadows || Graphics.Shadows == GraphicsLevel.Off || !Lighting || Sun(world) is not { } sun)
         {
             WorldUniform(Uniform("uShadows"), 0);
             return;
         }
-        var settings = ShadowSettings.From(Pipeline);
+        var settings = ShadowSettings.From(Pipeline, Graphics.Shadows);
         if (settings.Strength <= 0)
         {
             WorldUniform(Uniform("uShadows"), 0);
@@ -212,16 +212,25 @@ public sealed partial class SceneRenderer
     internal static readonly string[] LightSpaceNames = Enumerable.Range(0, MaxShadowCascades).Select(i => $"uLightSpace[{i}]").ToArray();
     internal static readonly string[] CascadeParamNames = Enumerable.Range(0, MaxShadowCascades).Select(i => $"uShadowCascadeParams[{i}]").ToArray();
 
-    /// <summary>The pipeline's shadow settings, clamped to what the renderer supports (pipeline assets are hand-editable).</summary>
+    /// <summary>
+    /// The pipeline's shadow settings, clamped to what the renderer supports (pipeline assets are hand-editable) and capped
+    /// by the player's shadow <paramref name="level"/> (see <see cref="GraphicsSettings.Shadows"/>).
+    /// </summary>
     internal readonly record struct ShadowSettings(int Cascades, float Distance, float Split, int Resolution, float Bias, int Softness, float Strength)
     {
-        internal static ShadowSettings From(RenderPipelineAsset pipeline)
+        internal static ShadowSettings From(RenderPipelineAsset pipeline, GraphicsLevel level = GraphicsLevel.High)
         {
             static float Safe(float v, float fallback, float lo, float hi) => float.IsFinite(v) ? Math.Clamp(v, lo, hi) : fallback;
-            return new(Math.Clamp(pipeline.ShadowCascades, 1, MaxShadowCascades), Safe(pipeline.ShadowDistance, 200, 5, 1000),
-                Safe(pipeline.ShadowCascadeSplit, .9f, 0, 1),
-                pipeline.ShadowResolution switch { <= 512 => 512, <= 1024 => 1024, <= 2048 => 2048, _ => 4096 },
-                Safe(pipeline.ShadowBias, 1.5f, 0, 8), Math.Clamp(pipeline.ShadowSoftness, 0, 2), Safe(pipeline.ShadowStrength, 1, 0, 1));
+            var (cascades, distance, resolution, softness) = (Math.Clamp(pipeline.ShadowCascades, 1, MaxShadowCascades), Safe(pipeline.ShadowDistance, 200, 5, 1000),
+                pipeline.ShadowResolution switch { <= 512 => 512, <= 1024 => 1024, <= 2048 => 2048, _ => 4096 }, Math.Clamp(pipeline.ShadowSoftness, 0, 2));
+            (cascades, distance, resolution, softness) = level switch
+            {
+                GraphicsLevel.Low => (1, Math.Min(distance, 60), Math.Min(resolution, 1024), 0),
+                GraphicsLevel.Medium => (Math.Min(cascades, 2), Math.Min(distance, 120), Math.Min(resolution, 2048), Math.Min(softness, 1)),
+                _ => (cascades, distance, resolution, softness)
+            };
+            return new(cascades, distance, Safe(pipeline.ShadowCascadeSplit, .9f, 0, 1), resolution,
+                Safe(pipeline.ShadowBias, 1.5f, 0, 8), softness, Safe(pipeline.ShadowStrength, 1, 0, 1));
         }
     }
 
@@ -337,17 +346,12 @@ public sealed partial class SceneRenderer
         InvalidateShadowCascades();
     }
 
-    // glDrawBuffer/glReadBuffer(GL_NONE): a depth-only framebuffer. The bindings do not expose them.
-    internal static unsafe delegate* unmanaged<uint, void> drawBuffer, readBuffer;
+    // glDrawBuffer/glReadBuffer(GL_NONE): a depth-only framebuffer. Taken from the loaded functions, not looked up again,
+    // so OpenGL ES gets GlesCompatibility's glDrawBuffer (OpenGL ES only has glDrawBuffers).
     internal static unsafe void DisableColorBuffers()
     {
-        if (drawBuffer == null)
-        {
-            drawBuffer = (delegate* unmanaged<uint, void>)Glfw.GetProcAddress("glDrawBuffer\0"u8);
-            readBuffer = (delegate* unmanaged<uint, void>)Glfw.GetProcAddress("glReadBuffer\0"u8);
-        }
-        drawBuffer(0);
-        readBuffer(0);
+        ((delegate* unmanaged<uint, void>)OpenGl.Native.glDrawBuffer)(0);
+        ((delegate* unmanaged<uint, void>)OpenGl.Native.glReadBuffer)(0);
     }
 
     internal void DisposeShadows()

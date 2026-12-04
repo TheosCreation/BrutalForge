@@ -273,8 +273,9 @@ public sealed partial class SceneRenderer
         if (mesh.Entity is { } entity && (world.Scene?.RuntimeState?.Visible(entity) == false || world.Scene?.HiddenEntities.Contains(entity) == true))
             return;
         var material = gameMaterials.GetValueOrDefault(mesh.Material, defaultMaterial);
-        // Cut-out and see-through surfaces would outline their whole quads; special surfaces (e.g. another view) too.
-        if (material.Transparent || material.AlphaCutoff >= 0 || MaterialShaderNames.Find(material.Shader)?.Outlined == false)
+        // Cut-out and see-through surfaces would outline their whole quads; special surfaces (e.g. another view) too. Foliage
+        // (grass blades) would bury itself in outline and its hull would not sway with it.
+        if (material.Transparent || material.AlphaCutoff >= 0 || material.Shader == "Native/Foliage" || MaterialShaderNames.Find(material.Shader)?.Outlined == false)
             return;
         float4x4 pose = MeshTransform(mesh, world, alpha);
         if (FrustumCulling && !mesh.InView(frustum, pose))

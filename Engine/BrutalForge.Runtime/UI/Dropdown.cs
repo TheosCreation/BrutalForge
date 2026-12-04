@@ -76,7 +76,11 @@ public sealed class Dropdown : UiComponent
             ImGui.PushStyleColor(ImGuiCol.Header, new float4(SelectedColor.R, SelectedColor.G, SelectedColor.B, SelectedColor.A));
             ImGui.PushStyleColor(ImGuiCol.HeaderHovered, new float4(HoverColor.R, HoverColor.G, HoverColor.B, HoverColor.A));
             ImGui.PushStyleColor(ImGuiCol.HeaderActive, new float4(PressedColor.R, PressedColor.G, PressedColor.B, PressedColor.A));
-            if (ImGui.BeginCombo(U8.Get("##" + context.Id), U8.Get(choices[value])))
+            // The ID gets its own buffer: U8.Get(string) reuses one, so the preview text would overwrite it and every
+            // dropdown showing the same choice would share an ImGui ID.
+            var idText = "##" + context.Id;
+            Span<byte> idBuffer = idText.Length <= 256 ? stackalloc byte[1024] : new byte[System.Text.Encoding.UTF8.GetMaxByteCount(idText.Length) + 1];
+            if (ImGui.BeginCombo(U8.Get(idText, idBuffer), U8.Get(choices[value])))
             {
                 for (var i = 0; i < choices.Length; i++)
                 {

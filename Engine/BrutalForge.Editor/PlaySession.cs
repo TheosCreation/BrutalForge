@@ -304,6 +304,8 @@ internal sealed class PlaySession : IDisposable
             assemblyName = Path.GetFileNameWithoutExtension(projectFile);
         return Path.Combine(project.BuildOutputDirectory(projectFile), assemblyName + ".exe");
     }
+    /// <summary>Platform the player runs (<see cref="BrutalForge.Runtime.Plugins.PlatformServices.SelectionVariable"/>); Auto lets each platform decide.</summary>
+    public string Platform { get; init; } = BrutalForge.Runtime.Plugins.PlatformServices.Automatic;
     public void Start(bool buildProject = true, string launchMode = PlayLaunch.Standalone, IReadOnlyList<IPlayLaunchExtension>? launchExtensions = null)
     {
         extensions = launchExtensions ?? [];
@@ -364,6 +366,7 @@ internal sealed class PlaySession : IDisposable
                 var info = Info(exe);
                 if (Path.IsPathRooted(Dotnet))
                     info.Environment["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)!;
+                info.Environment[BrutalForge.Runtime.Plugins.PlatformServices.SelectionVariable] = Platform;
                 if (!string.Equals(project.PreviewScenePath(source.Path), source.Path, StringComparison.OrdinalIgnoreCase))
                 {
                     info.ArgumentList.Add("--ui-layout");
@@ -907,6 +910,9 @@ internal static class GameBuildArguments
         if (PlayerBuildCache.RestoreIsCurrent(project, projectFile))
             info.ArgumentList.Add("--no-restore");
         info.ArgumentList.Add("-maxcpucount:" + Math.Clamp(Environment.ProcessorCount - 1, 1, MaxNodes));
+        // This editor has the installed plugin assemblies loaded, so refreshing them (Directory.Build.targets) only fails
+        // on file locks; the editor's own build refreshes them on its next start.
+        info.ArgumentList.Add("-p:SkipInstalledPluginRefresh=true");
         // Play and Compile must build the player identically, or each alternation relinks the executable.
         if (OperatingSystem.IsWindows() && string.Equals(Path.GetFullPath(projectFile), Path.GetFullPath(project.PlayerProject), StringComparison.OrdinalIgnoreCase))
             try

@@ -62,5 +62,8 @@ public static class UiCanvasRenderer
             {
             }
         }
+        // Every UI host calls this once per frame, after the frame's UI: touch platforms show their on-screen keyboard
+        // while a text field has focus.
+        BrutalForge.Runtime.Platform.SoftKeyboard.Update(Brutal.ImGuiApi.ImGui.GetIO().WantTextInput);
     }
 }

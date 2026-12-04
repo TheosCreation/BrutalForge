@@ -6,15 +6,22 @@ namespace BrutalForge.Runtime.Rendering;
 /// Creates a core OpenGL window at the newest supported version: 4.6, then 4.3 (compute shaders), 4.1 (the newest macOS
 /// offers) and 3.3. Shaders compile at the context's GLSL version (<see cref="ShaderSourceLoader.ContextVersion"/>), and
 /// features that need a newer version turn themselves off on older contexts. Set BRUTALFORGE_GL_VERSION (e.g. "4.1" or
-/// "3.3") to start from an older version, to test the fallbacks.
+/// "3.3") to start from an older version, to test the fallbacks. On Android, and on desktop with BRUTALFORGE_GLES=1 (to
+/// test the Android rendering path), it creates an OpenGL ES 3.2, 3.1 or 3.0 context instead; shaders are translated.
 /// </summary>
 public static class GraphicsWindow
 {
     private static readonly (int Major, int Minor)[] Versions = [(4, 6), (4, 3), (4, 1), (3, 3)];
+    private static readonly (int Major, int Minor)[] EsVersions = [(3, 2), (3, 1), (3, 0)];
+
+    /// <summary>True when windows get an OpenGL ES context: always on Android, on desktop with BRUTALFORGE_GLES=1.</summary>
+    public static bool UseOpenGlEs => OperatingSystem.IsAndroid() || Environment.GetEnvironmentVariable("BRUTALFORGE_GLES") is "1" or "true";
 
     /// <summary>Preserves caller window hints while selecting the best supported graphics context.</summary>
     public static GlfwWindow Create(GlfwWindow.CreateInfo info)
     {
+        if (UseOpenGlEs)
+            return CreateEs(info);
         Glfw.WindowHint(GlfwWindowHint.OpenGlProfile, Glfw.Constants.GLFW_OPENGL_CORE_PROFILE);
         var cap = Environment.GetEnvironmentVariable("BRUTALFORGE_GL_VERSION") is { } text && Version.TryParse(text, out var parsed)
             ? parsed.Major * 10 + Math.Max(0, parsed.Minor) : int.MaxValue;
@@ -29,5 +36,20 @@ public static class GraphicsWindow
                 return window;
         }
         throw new InvalidOperationException("Failed to create an OpenGL 4.6, 4.3, 4.1 or 3.3 core window.");
+    }
+
+    private static GlfwWindow CreateEs(GlfwWindow.CreateInfo info)
+    {
+        Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.Constants.GLFW_OPENGL_ES_API);
+        Glfw.WindowHint(GlfwWindowHint.OpenGlProfile, Glfw.Constants.GLFW_OPENGL_ANY_PROFILE);
+        foreach (var (major, minor) in EsVersions)
+        {
+            Glfw.WindowHint(GlfwWindowHint.ContextVersionMajor, major);
+            Glfw.WindowHint(GlfwWindowHint.ContextVersionMinor, minor);
+            var window = Glfw.CreateWindow(info);
+            if (!window.IsNull())
+                return window;
+        }
+        throw new InvalidOperationException("Failed to create an OpenGL ES 3.2, 3.1 or 3.0 window.");
     }
 }

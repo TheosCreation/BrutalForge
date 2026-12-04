@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Android host for BrutalForge players: the activity that owns the surface and input and runs the game's player
+    on its own thread. Not part of BrutalForge.Engine.slnx: it needs the .NET Android workload, which Android build
+    support installs. tools/Build-Android.ps1 builds it through a game's generated Android head project.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <RootNamespace>BrutalForge.Android</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BrutalForge.Runtime/BrutalForge.Runtime.csproj" />
+  </ItemGroup>
+</Project>

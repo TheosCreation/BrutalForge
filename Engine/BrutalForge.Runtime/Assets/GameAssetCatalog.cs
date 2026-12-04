@@ -538,6 +538,14 @@ public sealed record GameMaterial
     {
         get; init;
     }
+    /// <summary>
+    /// How far the scene's <see cref="Scenes.Wind"/> bends this surface (Native/Foliage; 0 = still). Each vertex moves by its
+    /// texture V squared, so V = 0 at the roots stays planted and V = 1 at the tips sways fully.
+    /// </summary>
+    public float WindSway
+    {
+        get; init;
+    }
     public string PrimitiveSurface { get; init; } = "Plain";
     public VertexOcclusionSettings Occlusion { get; init; } = new();
     /// <summary>Drawn with its alpha cutoff and never blended, even when its properties mark it transparent.</summary>
@@ -607,6 +615,7 @@ public sealed record GameMaterial
             TextureResolution = Enabled("_EnableTextureResolution", false) ? Float("_TextureResolution", 256) : 0,
             LightingSteps = Float("_LightingPixelation", 32),
             TriplanarTiling = Enabled("_EnableTriplanar", false) ? Float("_TriplanarTiling", 1) : 0,
+            WindSway = shader == "Native/Foliage" ? Math.Max(0, Float("_WindSway", 1)) : 0,
             TextureST = new(scale[0], scale[1], offset[0], offset[1])
         };
         if (MaterialShaderNames.Readers.Count == 0)

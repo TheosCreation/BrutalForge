@@ -309,11 +309,27 @@ public sealed class PluginManager
         }
         return result.ToArray();
     }
+    /// <summary>
+    /// The platform plugins are matched against (plugin.json "platforms"), such as win-x64 or android-arm64. Built from the
+    /// OS and architecture when the runtime does not report one (CoreCLR on Android reports "unknown").
+    /// </summary>
+    public static string CurrentRuntimeIdentifier
+    {
+        get
+        {
+            var reported = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+            if (reported.Contains('-') && !reported.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+                return reported;
+            var os = OperatingSystem.IsAndroid() ? "android" : OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+            var architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+            return os + "-" + architecture;
+        }
+    }
     internal static void Validate(PluginManifest manifest, string? runtimeIdentifier = null)
     {
         if (!Regex.IsMatch(manifest.Id, "^[a-z0-9][a-z0-9.-]{1,79}$") || !Version.TryParse(manifest.Version, out _) || manifest.ApiVersion != 1)
             throw new InvalidDataException("Invalid plugin id/version or incompatible engine plugin API.");
-        var rid = runtimeIdentifier ?? System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+        var rid = runtimeIdentifier ?? CurrentRuntimeIdentifier;
         if (manifest.Platforms.Length > 0 && !manifest.Platforms.Contains(rid, StringComparer.OrdinalIgnoreCase))
             throw new InvalidDataException("Plugin does not support " + rid + ".");
         foreach (var file in new[] { manifest.EntryAssembly, manifest.EditorAssembly, manifest.RuntimeFile }.Concat(manifest.RuntimeFiles.Values))

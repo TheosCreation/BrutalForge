@@ -42,6 +42,14 @@ public sealed class Button : UiComponent
     [JsonSerialization(Flatten = true)]
     public ClickBindingSettings Click = new();
 
+    /// <summary>
+    /// Lets buttons and other controls drawn over this one (its children, for example) take the pointer where they are, so a
+    /// whole card can be one button around smaller ones. Its highlight is then an outline in <see cref="HoverColor"/> around
+    /// it instead of tinting its children.
+    /// </summary>
+    [JsonSerialization]
+    public bool AllowOverlap = false;
+
     /// <summary>Resolves the authored connection and optional model expressions for a particular click.</summary>
     public ClickBinding OnClick(string source, Func<string, string>? expand = null) => Click.ToBinding(source, expand);
     /// <summary>Replaces the connection in C# storage. Its fields are persisted at the next save boundary.</summary>
@@ -70,7 +78,7 @@ public sealed class Button : UiComponent
                 out selected, out hoverStarted, font, UiDrawHelpers.Value(context.Component, "border") == "true", richText: rich,
                 chromatic: chromatic, textColor: textColor, alignment: alignment, highlightAlpha: context.Opacity,
                 hoverTextColor: UiDrawHelpers.Tint(HoverColor, context.Opacity), pressedTextColor: PressedFillColor.A > 0 ? textColor : UiDrawHelpers.Tint(PressedColor, context.Opacity),
-                pressedFillColor: UiDrawHelpers.Tint(PressedFillColor, context.Opacity));
+                pressedFillColor: UiDrawHelpers.Tint(PressedFillColor, context.Opacity), allowOverlap: AllowOverlap);
         else
         {
             if (UiDrawHelpers.Value(context.Component, "border") == "true")
@@ -88,6 +96,13 @@ public sealed class Button : UiComponent
                 context.Canvas.RichText(label, x, y, font, alignment == "center", displayedTextColor, chromatic);
             else
                 context.Canvas.Text(label, x, y, font, displayedTextColor, alignment == "center", chromatic);
+        }
+        if (AllowOverlap)
+        {
+            if (selected)
+                context.Canvas.Outline(context.Rect.X, context.Rect.Y, context.Rect.Width, context.Rect.Height, UiDrawHelpers.Tint(HoverColor, context.Opacity), 3,
+                    UiDrawHelpers.Number(context.Component, "outlineRounding", 0, context.Model));
+            selected = false;
         }
         context.ChildHighlighted = selected;
         if (clicked)

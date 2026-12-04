@@ -137,9 +137,14 @@ public sealed partial class SceneRenderer
         worldProgram.Use();
         WorldUniform(Uniform("uPostProcessHdr"), 0);
         // Preserve world depth for guidance and editor selections drawn after the composite.
-        BindFramebuffer(GL_READ_FRAMEBUFFER, source.Framebuffer);
-        BindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
-        BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, size.X, size.Y, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        if (ShaderSourceLoader.IsEs)
+            CopyDepth(source, destination);
+        else
+        {
+            BindFramebuffer(GL_READ_FRAMEBUFFER, source.Framebuffer);
+            BindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
+            BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, size.X, size.Y, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        }
         BindFramebuffer(GL_FRAMEBUFFER, destination);
         Enable(GlCapability.DepthTest);
         if (history)
@@ -151,6 +156,58 @@ public sealed partial class SceneRenderer
             postHistoryValid = true;
         }
     }
+    private GlProgram depthCopyProgram;
+
+    /// <summary>
+    /// Copies the world depth into <paramref name="destination"/> by drawing it (gl_FragDepth) instead of blitting.
+    /// OpenGL ES only blits depth between identical formats, and the window's depth buffer (EGL's depth-stencil) differs
+    /// from the render target's; the failed blit left guidance arrows drawn over everything.
+    /// </summary>
+    private void CopyDepth(RenderTarget source, GlFramebuffer destination)
+    {
+        if (depthCopyProgram.Id == 0)
+        {
+            using var vertex = CreateShader(GlShaderType.Vertex);
+            ShaderSourceLoader.CompileSource(vertex, """
+                #version 330 core
+                out vec2 uv;
+                void main()
+                {
+                    vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+                    uv = corner;
+                    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+                }
+                """, ShaderStage.Vertex);
+            using var fragment = CreateShader(GlShaderType.Fragment);
+            ShaderSourceLoader.CompileSource(fragment, """
+                #version 330 core
+                uniform sampler2D uDepth;
+                in vec2 uv;
+                layout(location = 0) out vec4 color;
+                void main()
+                {
+                    gl_FragDepth = texture(uDepth, uv).r;
+                    color = vec4(0.0);
+                }
+                """, ShaderStage.Fragment);
+            depthCopyProgram = CreateProgram().Attach(vertex).Attach(fragment).Link();
+        }
+        BindFramebuffer(GL_FRAMEBUFFER, destination);
+        ColorMask(false, false, false, false);
+        DepthMask(true);
+        Enable(GlCapability.DepthTest);
+        DepthFunc(GlFunc.Always);
+        depthCopyProgram.Use();
+        ActiveTexture(GL_TEXTURE0);
+        BindTexture(GL_TEXTURE_2D, source.DepthTexture.Id);
+        postVao.Bind();
+        DrawArrays(GlTopology.Triangles, 3);
+        DepthFunc(GlFunc.Less);
+        ColorMask(true, true, true, true);
+        BindTexture(GL_TEXTURE_2D, 0);
+        worldProgram.Use();
+    }
+
     /// <summary>The player's motion blur and chromatic aberration amounts (0 to 1); games read them from their options.</summary>
     /// <summary>Player preferences, 0 to 1.</summary>
     internal float MotionBlurAmount { get; set; }

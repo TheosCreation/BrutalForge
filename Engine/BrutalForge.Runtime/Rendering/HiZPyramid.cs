@@ -20,7 +20,7 @@ internal sealed unsafe class HiZPyramid : IDisposable
     internal HiZPyramid()
     {
         using var shader = CreateShader(GlShaderType.Compute);
-        shader.SetSource(System.Text.Encoding.UTF8.GetBytes(Source)).Compile();
+        ShaderSourceLoader.CompileSource(shader, Source, ShaderStage.Compute);
         program = CreateProgram();
         try
         {

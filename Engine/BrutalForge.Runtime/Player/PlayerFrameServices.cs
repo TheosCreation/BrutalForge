@@ -21,18 +21,27 @@ public interface IPlayerUi
 /// Reads the devices at the start of every frame: the editor's forwarded snapshot while it drives the player, otherwise the
 /// window's keyboard, mouse and first gamepad. The UI begins between the gamepad and the keyboard, as it reads the wheel.
 /// </summary>
-public sealed class PlayerInputService(PlayerHost host, InputManager input, IPlayerUi? ui = null) : IPlayerFrameBeginService
+public sealed class PlayerInputService(PlayerHost host, InputManager input, IPlayerUi? ui = null, TouchControls? touch = null) : IPlayerFrameBeginService
 {
     public void BeginFrame(PlayerFrame frame)
     {
         var forwarded = host.Connection.InputSnapshot;
+        if (touch != null && forwarded == null)
+        {
+            // On-screen controls stand in for a gamepad during gameplay, until a real controller is connected.
+            input.Gamepad.Virtual ??= touch;
+            touch.Update(host.Window, input, input.PointerCaptured, input.Gamepad.PhysicalConnected);
+        }
         if (forwarded?.Gamepad is { } gamepad) input.Gamepad.Capture(gamepad);
         else input.Gamepad.Poll();
         ui?.BeginFrame(forwarded, input.Gamepad, frame.Focused);
         if (forwarded is { } remote)
             input.CaptureFrame(remote.Controls.Span, remote.MousePosition, remote.MouseDelta, remote.Scroll, frame.Focused);
         else
+        {
             input.Poll(host.Window, ui == null ? 0 : ImGui.GetIO().MouseWheel, frame.Focused, pollGamepad: false);
+            touch?.ApplyLook(input);
+        }
     }
 }
 
@@ -80,7 +89,7 @@ public sealed class PlayerAudioService(AudioManager audio) : IPlayerRenderServic
 /// Frame timing and the closing overlays: the GPU timer around the frame, the performance overlay (its "Performance" action
 /// toggles it), the engine credits and the UI, drawn last over everything else.
 /// </summary>
-public sealed class PlayerFrameEndService(PlayerSession session, InputManager input, IPlayerUi? ui = null)
+public sealed class PlayerFrameEndService(PlayerSession session, InputManager input, IPlayerUi? ui = null, TouchControls? touch = null)
     : IPlayerFrameBeginService, IPlayerFrameEndService, IDisposable
 {
     private readonly GpuFrameTimer gpuTimer = new();
@@ -110,6 +119,8 @@ public sealed class PlayerFrameEndService(PlayerSession session, InputManager in
             performance.Visible = !performance.Visible;
         performance.Draw(session.Statistics, gpuTimer.Milliseconds, DrawCalls);
         RuntimeCredits.Draw();
+        if (ui != null)
+            touch?.Draw();
         ui?.Render();
         gpuTimer.EndFrame(gpuFrameSlot);
         gpuFrameSlot = -1;
@@ -123,7 +134,9 @@ public static class PlayerFrameServiceRegistration
 {
     public static IServiceCollection AddPlayerFrameServices(this IServiceCollection services)
     {
-        services.AddScoped(sp => new PlayerInputService(sp.GetRequiredService<PlayerHost>(), sp.GetRequiredService<InputManager>(), sp.GetService<IPlayerUi>()));
+        if (TouchControls.Supported)
+            services.TryAddScoped<TouchControls>();
+        services.AddScoped(sp => new PlayerInputService(sp.GetRequiredService<PlayerHost>(), sp.GetRequiredService<InputManager>(), sp.GetService<IPlayerUi>(), sp.GetService<TouchControls>()));
         services.AddScoped<PlayerPointer>();
         services.AddScoped<PlayerAudioService>();
         if (services.Any(service => service.ServiceType == typeof(SceneSimulation)))
@@ -134,7 +147,7 @@ public static class PlayerFrameServiceRegistration
                 services.AddScoped<PlayerRenderService>();
         }
         services.AddScoped(sp => new PlayerInspectionService(sp.GetRequiredService<PlayerHost>(), sp.GetService<IRuntimeInspector>()));
-        services.AddScoped(sp => new PlayerFrameEndService(sp.GetRequiredService<PlayerSession>(), sp.GetRequiredService<InputManager>(), sp.GetService<IPlayerUi>()));
+        services.AddScoped(sp => new PlayerFrameEndService(sp.GetRequiredService<PlayerSession>(), sp.GetRequiredService<InputManager>(), sp.GetService<IPlayerUi>(), sp.GetService<TouchControls>()));
         return services;
     }
 }

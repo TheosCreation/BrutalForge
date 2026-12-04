@@ -683,6 +683,11 @@ hiding a batched object falls back to individual meshes.
 **Outlines.** A `PixelOutline` component draws pixel-width outlines around opaque geometry,
 optionally including the first-person view model.
 
+**Wind and foliage.** Materials using the `Native/Foliage` shader sway in the level's `Wind` component
+(direction, strength, gust speed and size, flutter). Each vertex bends by its texture V squared, so V = 0
+roots stay planted and V = 1 tips move fully; **Wind Sway** on the material scales it. Foliage is not
+outlined. The Terrain plugin's grass blades use it.
+
 **Loading and cooking.** JSON stays the editable source; reads use a `.bfbin` FlatBuffers cache that
 is rebuilt automatically when stale. Publishing writes binary-only documents, mipmapped and
 BC1/BC3-compressed albedo textures, and Ogg Vorbis audio, keeping any asset whose quality would

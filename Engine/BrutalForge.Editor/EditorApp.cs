@@ -536,7 +536,9 @@ public sealed partial class EditorApp : IDisposable
         var info = new ProcessStartInfo(dotnet) { WorkingDirectory = project.Root, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         var playerSettings = PlayerSettings.Load(project);
         var applicationIcon = runtimeIdentifier == "win-x64" && outputDirectory != null ? PlayerSettings.WriteWindowsIcon(project, playerSettings.Icon, Path.Combine(AppContext.BaseDirectory, "Branding", "engine-icon.png")) : "";
-        if (outputDirectory != null && playerBuildProfile is { } profile)
+        if (outputDirectory != null && runtimeIdentifier.StartsWith("android-", StringComparison.Ordinal))
+            info = AndroidBuildStartInfo(outputDirectory, runtimeIdentifier);
+        else if (outputDirectory != null && playerBuildProfile is { } profile)
         {
             info = profile.CreateStartInfo(project, outputDirectory, applicationIcon, runtimeIdentifier);
         }
@@ -558,22 +560,33 @@ public sealed partial class EditorApp : IDisposable
             info.ArgumentList.Add("-o");
             info.ArgumentList.Add(outputDirectory);
         }
-        if (playerBuildProfile == null || outputDirectory == null)
+        if ((playerBuildProfile == null || outputDirectory == null) && info.FileName == dotnet)
         {
             // Development compiles get the icon from GameBuildArguments, shared with Play.
             if (applicationIcon.Length > 0 && outputDirectory != null) info.ArgumentList.Add("-p:ApplicationIcon=" + applicationIcon);
             info.ArgumentList.Add("-v");
             info.ArgumentList.Add("quiet");
         }
-        using var process = new Process { StartInfo = info };
         var started = DateTime.UtcNow;
+        var (exitCode, output) = await RunBuildProcessAsync(info, outputDirectory == null, cancellationToken);
+        if (exitCode == 0 && outputDirectory == null)
+            PlayerBuildCache.RecordRestore(project, project.PlayerProject, started);
+        return new(exitCode, output);
+    }
+    /// <summary>
+    /// Runs a build process as the current player build (cancellable, killed with the editor). Output lines starting
+    /// with <c>[step]</c> (the engine's build tools) become the progress message.
+    /// </summary>
+    private async Task<(int ExitCode, string Output)> RunBuildProcessAsync(ProcessStartInfo info, bool lowerPriority, CancellationToken cancellationToken)
+    {
+        using var process = new Process { StartInfo = info };
         lock (playerBuildGate)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!process.Start())
                 throw new InvalidOperationException("The game compiler could not be started.");
             playerBuildProcess = process;
-            if (outputDirectory == null)
+            if (lowerPriority)
             {
                 try
                 {
@@ -583,8 +596,19 @@ public sealed partial class EditorApp : IDisposable
                 catch (System.ComponentModel.Win32Exception error) { System.Diagnostics.Debug.WriteLine("Could not lower compiler priority: " + error.Message); }
             }
         }
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
+        var outputText = new System.Text.StringBuilder();
+        async Task Read(StreamReader reader)
+        {
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                lock (outputText)
+                    outputText.AppendLine(line);
+                if (line.StartsWith("[step] ", StringComparison.Ordinal))
+                    buildProgressMessage = line[7..];
+            }
+        }
+        var standardOutput = Read(process.StandardOutput);
+        var standardError = Read(process.StandardError);
         try
         {
             await process.WaitForExitAsync(cancellationToken);
@@ -607,10 +631,8 @@ public sealed partial class EditorApp : IDisposable
             if (ReferenceEquals(playerBuildProcess, process))
                 playerBuildProcess = null;
         }
-        var output = (await standardOutput) + "\n" + (await standardError);
-        if (process.ExitCode == 0 && outputDirectory == null)
-            PlayerBuildCache.RecordRestore(project, project.PlayerProject, started);
-        return new(process.ExitCode, output);
+        await Task.WhenAll(standardOutput, standardError);
+        return (process.ExitCode, outputText.ToString());
     }
     private void CompletePlayerCompile()
     {
@@ -621,6 +643,8 @@ public sealed partial class EditorApp : IDisposable
         var publishing = playerBuildIsPublish;
         var uploaded = playerPublisher != null;
         var outputDirectory = playerBuildOutputDirectory;
+        var job = buildSupportJob;
+        buildSupportJob = null;
         playerBuildIsPublish = false;
         playerBuildOutputDirectory = null;
         playerBuildProfile = null;
@@ -639,13 +663,14 @@ public sealed partial class EditorApp : IDisposable
             buildProgressOutput = string.Join(Environment.NewLine, lines);
             foreach (var line in lines)
                 AddConsoleMessage(line, result.ExitCode == 0 ? ConsoleLog.Severity(line) : severity);
-            status = result.ExitCode == 0
+            status = job != null ? result.ExitCode == 0 ? job + " finished." : job + " failed."
+                : result.ExitCode == 0
                 ? publishing ? (uploaded ? "Player build and Steam upload succeeded: " : "Player build succeeded: ") + outputDirectory : "Game compilation succeeded."
                 : publishing ? "Player build failed." : "Game compilation failed.";
             buildProgressMessage = status;
             if (result.ExitCode != 0)
                 AddConsoleMessage(status, severity);
-            if (result.ExitCode == 0)
+            if (result.ExitCode == 0 && job == null)
             {
                 if (!publishing)
                     PlayerBuildCache.Record(project);
@@ -682,7 +707,7 @@ public sealed partial class EditorApp : IDisposable
         {
             var restarting = !publishing && restartPlayAfterCompile;
             restartPlayAfterCompile = false;
-            status = publishing ? "Player build cancelled." : "Game compilation cancelled.";
+            status = job != null ? job + " was cancelled." : publishing ? "Player build cancelled." : "Game compilation cancelled.";
             if (restarting)
                 status += " Play was not restarted.";
             buildProgressMessage = status;
@@ -691,7 +716,7 @@ public sealed partial class EditorApp : IDisposable
         {
             var restarting = !publishing && restartPlayAfterCompile;
             restartPlayAfterCompile = false;
-            status = publishing ? "Player build failed." : "Game compilation failed.";
+            status = job != null ? job + " failed." : publishing ? "Player build failed." : "Game compilation failed.";
             if (restarting)
                 status += " Play was not restarted.";
             buildProgressMessage = status;
@@ -997,6 +1022,8 @@ public sealed partial class EditorApp : IDisposable
                 SaveWindowPreferencesIfChanged();
                 UnsavedDialog();
                 DrawBuildProgressWindow();
+                DrawAndroidSigningWindow();
+                DrawGooglePlayWindow();
                 DrawPlayDiagnosticOverlay();
                 DrawBackgroundTaskPopup();
                 var frameEnd = Stopwatch.GetTimestamp();

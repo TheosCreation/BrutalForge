@@ -20,6 +20,8 @@
           Condition="'$(SkipInstalledPluginRefresh)' != 'true' and '$(Configuration)' == '$(InstalledPluginRefreshConfiguration)' and Exists('$(BrutalForgePluginsFolder)')">
     <ItemGroup>
       <_InstalledPluginDll Include="$(BrutalForgeInstalledPlugins)/*/*/BrutalForge.*.dll" />
+      <!-- Android implementations need the Android workload; Android builds compile them (tools/Build-Android.ps1). -->
+      <_InstalledPluginDll Remove="$(BrutalForgeInstalledPlugins)/*/*/BrutalForge.*.Android.dll" />
     </ItemGroup>
     <!-- A property, not an item transform, so the <Area> wildcard expands. -->
     <PropertyGroup>

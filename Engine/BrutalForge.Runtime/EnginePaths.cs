@@ -9,12 +9,27 @@ public static class EnginePaths
     /// Where a player's content (game.project.json, Assets, Shaders, Plugins, ThirdParty) is: the <c>&lt;name&gt;_Data</c>
     /// folder beside a packaged executable, else the executable's own folder (development builds, older packages).
     /// </summary>
-    public static string ContentRoot { get; } = FindContentRoot();
+    public static string ContentRoot => contentRoot ??= FindContentRoot();
+    private static string? contentRoot;
+    /// <summary>
+    /// Sets <see cref="ContentRoot"/> for hosts whose content is not beside the executable (an Android app unpacks its
+    /// <c>&lt;name&gt;_Data</c> folder into app storage). Call it before anything reads a content path.
+    /// </summary>
+    public static void UseContentRoot(string path)
+    {
+        contentRoot = Path.GetFullPath(path);
+        shaders = null;
+    }
     /// <summary>Native libraries of a packaged player: <c>&lt;name&gt;_Data/Plugins/&lt;architecture&gt;</c>.</summary>
     public static string NativeLibraries => Path.Combine(ContentRoot, "Plugins", NativeArchitectureFolder(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture));
     public static string NativeArchitectureFolder(System.Runtime.InteropServices.Architecture architecture) =>
         architecture == System.Runtime.InteropServices.Architecture.X64 ? "x86_64" : architecture.ToString().ToLowerInvariant();
-    public static string Shaders { get; set; } = FindShaders();
+    public static string Shaders
+    {
+        get => shaders ??= FindShaders();
+        set => shaders = value;
+    }
+    private static string? shaders;
     /// <summary>
     /// Where runtime caches for a project go: <c>&lt;project&gt;/.cache</c> in development, the user's local app data
     /// for an installed player (its install folder stays as shipped).
@@ -55,7 +70,8 @@ public static class EnginePaths
             if (folders.Length == 1)
                 return folders[0];
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        // ArgumentException: hosts such as Android may report an empty or unusual base directory.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
         return baseDirectory;
     }
     private static string FindShaders()

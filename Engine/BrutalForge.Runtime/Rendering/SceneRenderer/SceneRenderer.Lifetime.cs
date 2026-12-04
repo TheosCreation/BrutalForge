@@ -27,7 +27,7 @@ public sealed partial class SceneRenderer : IDisposable
     /// <summary>Creates the renderer for the current GL context, with the game's features in the order they draw.</summary>
     public unsafe SceneRenderer(IEnumerable<Func<SceneRenderer, SceneRenderFeature>> features)
     {
-        if (!Glad.Initialize(name => Glfw.GetProcAddress(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(name))))
+        if (!GlesCompatibility.Load())
             throw new InvalidOperationException("Failed to load OpenGL.");
         if (!ReloadShaders())
             throw new InvalidOperationException(ShaderStatus);
@@ -63,6 +63,8 @@ public sealed partial class SceneRenderer : IDisposable
         CancelAmbientOcclusionBake();
         gBuffer.Dispose();
         postProgram.Dispose();
+        if (depthCopyProgram.Id != 0)
+            depthCopyProgram.Dispose();
         if (postVao.Id != 0)
             DeleteVertexArrays([postVao]);
         DisposeSourceEnvironment();

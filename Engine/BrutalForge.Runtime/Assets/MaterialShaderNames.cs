@@ -28,7 +28,7 @@ public static class MaterialShaderNames
     private static readonly string[] Builtin = [
         "Native/Lit","Native/Unlit","Native/Retro",
         "Native/Particles/Unlit","Native/Particles/Additive","Native/Sprites/Unlit","Native/Sprites/Lit",
-        "Native/Parallax"];
+        "Native/Parallax","Native/Foliage"];
     private static readonly Dictionary<string, MaterialShader> registered = new(StringComparer.Ordinal);
     private static readonly List<MaterialReader> readers = [];
     /// <summary>Readers games and plugins registered, applied in order to every material loaded.</summary>

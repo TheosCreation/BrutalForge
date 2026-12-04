@@ -26,6 +26,11 @@ public record PluginManifest
     public string PhysicsBackend2DId { get; init; } = "";
     public string[] Platforms { get; init; } = [];
     /// <summary>
+    /// File names under the game's <c>ProjectSettings</c> folder that ship with the player while this plugin is enabled
+    /// (e.g. <c>epic.json</c>). A top-level <c>publishing</c> object is removed from shipped JSON: it holds editor upload settings.
+    /// </summary>
+    public string[] ProjectSettings { get; init; } = [];
+    /// <summary>
     /// Ids of plugins this one builds on (e.g. a transport on <c>brutalforge.networking</c>). They load first, and a
     /// missing or disabled one is reported. Shared assemblies resolve to the copy already loaded by another plugin.
     /// </summary>
@@ -87,6 +92,9 @@ public sealed record PluginContext(string Directory)
 /// <summary>Optional platform overlay (e.g. Steam) that games may use for achievements, leaderboards, and workshop.</summary>
 public interface IPlatformServices
 {
+    /// <summary>Short platform name, such as "Steam" or "Epic". The editor's Play Platform menu lists it, and
+    /// <see cref="PlatformServices.SelectionVariable"/> selects it.</summary>
+    string Name => GetType().Name;
     IDisposable? StartSession(string projectRoot);
     bool RestartRequested { get; }
     string? LastError { get; }

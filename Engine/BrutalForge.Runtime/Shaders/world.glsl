@@ -56,6 +56,25 @@ out vec3 vSunSpecular;
 out vec3 vLocalLight;
 out vec3 vLocalSpecular;
 #endif
+// Foliage wind (Native/Foliage materials, SceneRenderer.Wind): the material's sway (0 = still); the level's wind as
+// direction on the ground (x, z), tip bend in metres and gust speed; gust size in metres and flutter.
+uniform float uWindSway;
+uniform vec4 uWind;
+uniform vec2 uWindShape;
+// How far wind moves a world point whose bend weight is `bend` (0 rooted, 1 tip). Rolling gust fronts travel along the
+// wind, warped across it so they are not straight lines; a faster flutter rides on top. Both vary smoothly with position,
+// so nearby vertices of one blade move together and never tear apart.
+vec3 windOffset(vec3 p, float bend) {
+    vec2 dir = uWind.xy;
+    float along = dot(p.xz, dir), across = dot(p.xz, vec2(-dir.y, dir.x));
+    float k = 6.2831853 / max(uWindShape.x, 0.1);
+    float gust = 0.5 + 0.5 * sin((along - uTime * uWind.w) * k + sin(across * k * 0.37) * 1.7);
+    gust *= gust;
+    float flutter = sin(uTime * (uWind.w * 1.7 + 4.0) + p.x * 2.3 + p.z * 1.7) * uWindShape.y;
+    float amount = uWind.z * uWindSway * bend * (0.2 + 0.8 * gust + flutter);
+    // The tip swings on an arc, dipping a little as it leans.
+    return vec3(dir.x * amount, -0.3 * abs(amount), dir.y * amount);
+}
 
 void main() {
     if(uDeferredResolve) {
@@ -95,6 +114,10 @@ void main() {
     }
     if(uParticleMode==0) surfaceVertexAfter(position, normal);
     vec4 world = model * vec4(position, 1.0);
+    if (uWindSway > 0.0 && uParticleMode == 0) {
+        float bend = clamp(aUV.y, 0.0, 1.0);
+        world.xyz += windOffset(world.xyz, bend * bend);
+    }
     // Preserve the original shader's camera-relative world-space snap grid.
     if (uVertexResolution > 0.0) {
         vec3 jitter = fract(uEye * uVertexResolution) / uVertexResolution;

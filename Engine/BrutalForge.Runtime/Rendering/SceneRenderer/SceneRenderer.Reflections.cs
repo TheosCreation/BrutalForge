@@ -34,6 +34,7 @@ public sealed partial class SceneRenderer
     internal bool reflectionsDirty = true, bakingReflections;
     internal SceneGeometry? reflectionMap;
     internal float reflectionSpacing;
+    internal int reflectionLimit;
     internal (float3 Direction, float3 Color)? reflectionSun;
     internal GlTexture reflectionAtlas, reflectionCapture;
     internal GlFramebuffer reflectionAtlasFramebuffer, reflectionCaptureFramebuffer;
@@ -48,17 +49,19 @@ public sealed partial class SceneRenderer
     internal void BakeReflectionProbes(IRenderWorld world, float alpha)
     {
         var settings = PostProcessing;
-        if (!EnvironmentBakes || !settings.Reflections || world.Scene is not { } map)
+        var limit = Graphics.MaxReflectionProbes;
+        if (!EnvironmentBakes || !settings.Reflections || limit == 0 || world.Scene is not { } map)
             return;
-        if (reflectionsDirty || !ReferenceEquals(map, reflectionMap) || reflectionSpacing != settings.ReflectionProbeSpacing)
+        if (reflectionsDirty || !ReferenceEquals(map, reflectionMap) || reflectionSpacing != settings.ReflectionProbeSpacing || reflectionLimit != limit)
         {
-            var placed = PlaceReflectionProbes(world, map, settings.ReflectionProbeSpacing);
+            var placed = PlaceReflectionProbes(world, map, settings.ReflectionProbeSpacing, limit);
             // Unchanged positions keep their images until re-baked, so editing the level does not flash them off.
             if (!placed.SequenceEqual(reflectionProbes))
                 reflectionProbesBaked = 0;
             reflectionProbes = placed;
             reflectionMap = map;
             reflectionSpacing = settings.ReflectionProbeSpacing;
+            reflectionLimit = limit;
             reflectionsDirty = false;
             (nextReflectionProbe, nextReflectionFace) = (0, 0);
         }
@@ -94,13 +97,18 @@ public sealed partial class SceneRenderer
         (drawCalls, UniformUploads) = (viewDrawCalls, viewUniformUploads);
     }
 
-    /// <summary>Binds the atlas and the baked probes for the world shader (in the world pass, with the world program).</summary>
+    /// <summary>
+    /// Binds the atlas and the baked probes for the world shader (in the world pass, with the world program). Below High
+    /// reflections, each pixel reflects only its nearest probe (half the texture reads).
+    /// </summary>
     internal void ApplyReflections()
     {
-        var count = bakingReflections || !EnvironmentBakes || !PostProcessing.Reflections || !Lighting ? 0 : Math.Min(reflectionProbesBaked, reflectionProbes.Length);
+        var count = bakingReflections || !EnvironmentBakes || !PostProcessing.Reflections || !Lighting || Graphics.MaxReflectionProbes == 0
+            ? 0 : Math.Min(reflectionProbesBaked, reflectionProbes.Length);
         WorldUniform(Uniform("uReflectionProbeCount"), count);
         if (count == 0)
             return;
+        WorldUniform(Uniform("uReflectionBlend"), Graphics.Reflections == GraphicsLevel.High ? 1 : 0);
         ActiveTexture(GL_TEXTURE0 + ProbeAtlasUnit);
         BindTexture(GL_TEXTURE_2D, reflectionAtlas.Id);
         ActiveTexture(GL_TEXTURE0);
@@ -181,9 +189,11 @@ public sealed partial class SceneRenderer
     }
 
     /// <summary>Probe positions: eye height above each floor found by downward rays on a grid over the level, widening
-    /// the grid until at most <see cref="MaxReflectionProbes"/> remain; one probe at the level's centre if none are found.</summary>
-    internal static float3[] PlaceReflectionProbes(IRenderWorld world, SceneGeometry map, float spacing)
+    /// the grid until at most <paramref name="limit"/> (up to <see cref="MaxReflectionProbes"/>) remain; one probe at the
+    /// level's centre if none are found.</summary>
+    internal static float3[] PlaceReflectionProbes(IRenderWorld world, SceneGeometry map, float spacing, int limit = MaxReflectionProbes)
     {
+        limit = Math.Clamp(limit, 1, MaxReflectionProbes);
         var min = new float3(float.PositiveInfinity);
         var max = new float3(float.NegativeInfinity);
         foreach (var surface in map.Surfaces)
@@ -206,7 +216,7 @@ public sealed partial class SceneRenderer
             for (var waterSpacing = spacing; ; waterSpacing *= 1.4f)
             {
                 waterProbes = water.SurfacePoints(waterSpacing).Select(p => p + new float3(0, 1.7f, 0)).ToList();
-                if (waterProbes.Count <= MaxReflectionProbes / 3)
+                if (waterProbes.Count <= limit / 3)
                     break;
             }
         while (true)
@@ -214,8 +224,8 @@ public sealed partial class SceneRenderer
             var probes = new List<float3>(waterProbes);
             var columns = (int)MathF.Ceiling((max.X - min.X) / spacing);
             var rows = (int)MathF.Ceiling((max.Z - min.Z) / spacing);
-            for (var x = 0; x <= columns && probes.Count <= MaxReflectionProbes; x++)
-            for (var z = 0; z <= rows && probes.Count <= MaxReflectionProbes; z++)
+            for (var x = 0; x <= columns && probes.Count <= limit; x++)
+            for (var z = 0; z <= rows && probes.Count <= limit; z++)
             {
                 var origin = new float3(Math.Min(min.X + x * spacing, max.X), max.Y + 1, Math.Min(min.Z + z * spacing, max.Z));
                 var lastFloor = float.PositiveInfinity;
@@ -235,7 +245,7 @@ public sealed partial class SceneRenderer
                     origin = hit.Point - new float3(0, .05f, 0);
                 }
             }
-            if (probes.Count <= MaxReflectionProbes)
+            if (probes.Count <= limit)
                 return probes.Count > 0 ? probes.ToArray() : [center];
             spacing *= 1.4f;
         }

@@ -81,6 +81,9 @@ public sealed class InputField : UiComponent
             }
             focused = ImGui.IsItemActive() || ImGui.IsItemFocused();
             hovered = ImGui.IsItemHovered();
+            // Typing into this field: touch platforms show their on-screen keyboard.
+            if (ImGui.IsItemActive())
+                BrutalForge.Runtime.Platform.SoftKeyboard.Request();
         }
         finally
         {

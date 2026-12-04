@@ -5,8 +5,10 @@ using Brutal.Render.Mesh;
 
 namespace BrutalForge.Runtime.Rendering;
 
-internal static class PrimitiveMeshes
+/// <summary>The editor's primitive shapes as triangle lists (every three vertices one counter-clockwise triangle).</summary>
+public static class PrimitiveMeshes
 {
+    /// <summary>A cube from -1 to 1 on each axis.</summary>
     public static SceneVertex[] Cube()
     {
         using var positions = new NativeStrideList(ByteSize.Of<float3>());
@@ -25,6 +27,10 @@ internal static class PrimitiveMeshes
             (vertices[i + 1], vertices[i + 2]) = (vertices[i + 2], vertices[i + 1]);
         return vertices;
     }
+    /// <summary>
+    /// A unit primitive centred on the origin: <c>Cube</c>, <c>Plane</c> (XZ), <c>Quad</c> (XY), <c>Cylinder</c> and
+    /// <c>Capsule</c> (2 tall, 1 wide); any other name gives a sphere of diameter 1.
+    /// </summary>
     public static SceneVertex[] Create(string primitive)
     {
         if (primitive == "Cube")

@@ -114,6 +114,16 @@ public sealed partial class SceneRenderer
     }
 
     /// <summary>
+    /// Draws a view of <paramref name="world"/> to a texture of <paramref name="width"/> x <paramref name="height"/> and
+    /// returns it, e.g. for a game's editor Scene view (<c>ISceneViewport.Render</c>). <paramref name="framebuffer"/> is the
+    /// window's framebuffer size, restored afterwards; <paramref name="game"/> false draws it as an editor view, with the
+    /// optional <paramref name="grid"/> and a selection outline around <paramref name="selectedEntity"/>.
+    /// </summary>
+    public uint RenderView(IRenderWorld world, RenderCamera camera, int width, int height, int2 framebuffer, float alpha, bool game,
+        bool grid, string? selectedEntity)
+        => RenderView(world, camera, width, height, framebuffer, alpha, game, grid, selectedEntity, null, null);
+
+    /// <summary>
     /// Draws a view to a texture (the editor's Scene and Game views, thumbnails) and returns it; optionally reads the pixels
     /// back at once or queues the readback. Selection outlines are drawn for <paramref name="selectedEntity"/>.
     /// </summary>

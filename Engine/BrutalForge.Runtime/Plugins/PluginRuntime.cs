@@ -56,9 +56,18 @@ public static class PluginRuntime
                     var directory = Path.GetDirectoryName(lockPath)!;
                     var root = PluginManager.Inside(Path.Combine(directory, "Installed"), installed.Id, installed.Version);
                     var manifest = PluginJson.Read<PluginManifest>(Path.Combine(root, "plugin.json"));
-                    PluginManager.Validate(manifest);
                     if (manifest.Id != installed.Id || manifest.Version != installed.Version)
                         throw new InvalidDataException("Installed plugin does not match its lock entry.");
+                    // An Android-only plugin (built against the Android SDK, e.g. Google Play Games) cannot load on desktop;
+                    // the editor still uses its editor assembly and settings. Skip it before the platform check so desktop
+                    // players and editors do not warn about it.
+                    if (manifest.Platforms.Length > 0 && !OperatingSystem.IsAndroid()
+                        && manifest.Platforms.All(platform => platform.StartsWith("android-", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        loaded.Add(installed.Id);
+                        continue;
+                    }
+                    PluginManager.Validate(manifest);
                     var scope = "";
                     if (manifest.EntryAssembly.Length > 0 && manifest.EntryType.Length > 0)
                     {
@@ -151,13 +160,50 @@ public static class PluginRuntime
         return null;
     }
 
+    /// <summary>
+    /// Copies each enabled plugin's <see cref="PluginManifest.ProjectSettings"/> files into the player's ProjectSettings folder,
+    /// without their editor-only <c>publishing</c> section, and removes the files of installed plugins that are not enabled.
+    /// </summary>
+    private static void StagePluginSettings(string projectRoot, string outputDirectory, PluginManager manager, IReadOnlyCollection<InstalledPlugin> enabled)
+    {
+        static string[] SettingsOf(PluginManager manager, InstalledPlugin plugin)
+        {
+            var manifest = PluginJson.Read<PluginManifest>(Path.Combine(manager.InstalledDirectory(plugin), "plugin.json"));
+            // Steamworks packages before 1.3.1 do not declare their settings file.
+            return manifest.ProjectSettings.Length == 0 && manifest.Id == "brutalforge.steamworks" ? ["steamworks.json"] : manifest.ProjectSettings;
+        }
+        var target = PluginManager.Inside(Path.GetFullPath(outputDirectory), "ProjectSettings");
+        var staged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var plugin in enabled)
+        foreach (var name in SettingsOf(manager, plugin))
+        {
+            var source = PluginManager.Inside(Path.Combine(projectRoot, "ProjectSettings"), name);
+            if (!File.Exists(source)) continue;
+            var destination = PluginManager.Inside(target, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            var text = File.ReadAllText(source);
+            if (Path.GetExtension(name).Equals(".json", StringComparison.OrdinalIgnoreCase)
+                && System.Text.Json.Nodes.JsonNode.Parse(text) is System.Text.Json.Nodes.JsonObject document
+                && document.Remove("publishing"))
+                text = document.ToJsonString(PluginJson.Options);
+            File.WriteAllText(destination, text);
+            staged.Add(name);
+        }
+        foreach (var plugin in manager.Installed.Where(plugin => !enabled.Contains(plugin)))
+        foreach (var name in SettingsOf(manager, plugin))
+        {
+            var stale = PluginManager.Inside(target, name);
+            if (!staged.Contains(name) && File.Exists(stale)) File.Delete(stale);
+        }
+    }
+
     /// <summary>Lists, one per line relative to the player directory, staged plugin files that also replace the same-named file beside the player.</summary>
     public const string RootVariantsFile = "root-variants.txt";
     public static int Package(string projectRoot, string outputDirectory, string? runtimeIdentifier = null)
     {
         var rootVariants = new List<string>();
         var manager = new PluginManager(projectRoot);
-        runtimeIdentifier ??= System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+        runtimeIdentifier ??= PluginManager.CurrentRuntimeIdentifier;
         var enabled = manager.Installed.Where(plugin => plugin.Enabled).Where(plugin => {
             var manifest = PluginJson.Read<PluginManifest>(Path.Combine(manager.InstalledDirectory(plugin), "plugin.json"));
             if (manifest.Platforms.Length == 0 || manifest.Platforms.Contains(runtimeIdentifier, StringComparer.OrdinalIgnoreCase)) return true;
@@ -183,15 +229,7 @@ public static class PluginRuntime
                 throw new InvalidDataException($"Missing {runtimeIdentifier} runtime for {plugin.Id}: {runtimeFile}. Add this file from your SDK in Plugin Manager.");
         }
         var output = PluginManager.Inside(Path.GetFullPath(outputDirectory), "Plugins");
-        var steamSettings = Path.Combine(Path.GetFullPath(outputDirectory), "ProjectSettings", "steamworks.json");
-        var sourceSettings = Path.Combine(projectRoot, "ProjectSettings", "steamworks.json");
-        if (enabled.Any(plugin => plugin.Id == "brutalforge.steamworks") && File.Exists(sourceSettings))
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(steamSettings)!);
-            File.Copy(sourceSettings, steamSettings, true);
-        }
-        else if (File.Exists(steamSettings))
-            File.Delete(steamSettings);
+        StagePluginSettings(projectRoot, outputDirectory, manager, enabled);
         if (Directory.Exists(output))
             Directory.Delete(output, true);
         // Plugin licenses sit with the engine's under ThirdParty/; only enabled plugins' are staged, so a removed plugin's go too.
