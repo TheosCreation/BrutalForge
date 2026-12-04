@@ -122,6 +122,10 @@ public static partial class GlesShaderTranslator
                     if (Marshal.PtrToStringUTF8((nint)Brutal.OpenGlApi.OpenGl.Native.glGetStringi((Brutal.OpenGlApi.GlEnum)0x1F03, (uint)i)) is { } extension)
                         found.Add(extension);
             }
+            // BRUTALFORGE_GLES_HIDE_EXTENSIONS (comma-separated) hides extensions a desktop driver has but a phone lacks, so a
+            // desktop run takes the phone's fallback paths (e.g. GL_EXT_base_instance,GL_NV_shader_noperspective_interpolation).
+            foreach (var hidden in (Environment.GetEnvironmentVariable("BRUTALFORGE_GLES_HIDE_EXTENSIONS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                found.Remove(hidden);
             extensions = found;
         }
         return extensions.Contains(name);

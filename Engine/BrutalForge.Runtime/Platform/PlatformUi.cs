@@ -81,3 +81,33 @@ public static class FilePicker
     public static Task<IReadOnlyList<string>> PickFiles(FilePickRequest request)
         => Handler is { } handler ? handler(request) : Task.FromException<IReadOnlyList<string>>(new PlatformNotSupportedException("Picking files is not supported on this platform."));
 }
+
+/// <summary>
+/// Problems a player should see although the game keeps running, such as a shader that does not compile on their GPU.
+/// Every report is logged; a platform host whose log is out of the player's reach (the Android activity) also sets
+/// <see cref="Handler"/> to show it, so a tester can copy the details without a debugger.
+/// </summary>
+public static class ProblemReports
+{
+    private static readonly HashSet<string> reported = new(StringComparer.Ordinal);
+
+    /// <summary>Shows a report (title, details) to the player. Called on the thread that reports; null only logs.</summary>
+    public static Action<string, string>? Handler { get; set; }
+
+    /// <summary>Reports a problem once: the same title and details again are ignored.</summary>
+    public static void Report(string title, string details)
+    {
+        lock (reported)
+            if (reported.Count >= 20 || !reported.Add(title + "\n" + details))
+                return;
+        Logging.DebugConsole.Runtime.Warning($"{title}: {details}");
+        try
+        {
+            Handler?.Invoke(title, details);
+        }
+        catch (Exception error)
+        {
+            Logging.DebugConsole.Runtime.Warning($"Could not show a problem report: {error.Message}");
+        }
+    }
+}

@@ -31,6 +31,7 @@ internal static class AndroidPlatformServices
         };
         ExternalLinks.Handler = OpenLink;
         FilePicker.Handler = PickFiles;
+        ProblemReports.Handler = (title, details) => OnUi(activity => activity.ShowProblem(title, details));
     }
 
     private static void OnUi(Action<BrutalForgeActivity> action)

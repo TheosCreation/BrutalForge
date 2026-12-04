@@ -61,7 +61,39 @@ public static class ShaderSourceLoader
     {
         if (IsEs)
             source = GlesShaderTranslator.Translate(UpgradeVersion(source, ContextVersion), stage, EsVersion);
-        shader.SetSource(Encoding.UTF8.GetBytes(source)).Compile();
+        CompileEs(shader, Encoding.UTF8.GetBytes(source), "source", stage);
+    }
+
+    /// <summary>
+    /// Compiles prepared source. On OpenGL ES a failure also quotes the translated lines the driver's log points at: the
+    /// line numbers refer to the translation, which exists only on the device.
+    /// </summary>
+    private static void CompileEs(GlShader shader, byte[] source, string name, ShaderStage stage)
+    {
+        try
+        {
+            shader.SetSource(source).Compile();
+        }
+        catch (Exception error) when (IsEs)
+        {
+            throw new InvalidOperationException($"{name} ({stage}) did not compile on this GPU: {error.Message.Trim()}{QuoteLines(Encoding.UTF8.GetString(source), error.Message)}", error);
+        }
+    }
+
+    /// <summary>The source lines a compiler log mentions ("0:123:" or "ERROR: 0:123:", "(123)" on some drivers).</summary>
+    internal static string QuoteLines(string source, string log)
+    {
+        var lines = source.Split('\n');
+        var quoted = new StringBuilder();
+        var seen = new HashSet<int>();
+        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(log, @"\b\d+:(\d+)\b|\((\d+)\)"))
+        {
+            var number = int.Parse(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value);
+            if (number < 1 || number > lines.Length || seen.Count >= 6 || !seen.Add(number))
+                continue;
+            quoted.Append('\n').Append(number).Append(": ").Append(lines[number - 1].Trim());
+        }
+        return quoted.Length == 0 ? "" : "\nLines:" + quoted;
     }
 
     /// <summary>
@@ -72,7 +104,7 @@ public static class ShaderSourceLoader
     {
         try
         {
-            shader.SetSource(ReadFile(path, stage, includeOverrides)).Compile();
+            CompileEs(shader, ReadFile(path, stage, includeOverrides), Path.GetFileName(path), stage);
         }
         catch (Exception exception) when (ContextVersion != 0 && !IsEs)
         {

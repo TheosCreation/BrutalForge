@@ -217,6 +217,9 @@ $manifest=@"
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+  <!-- Web requests: bug reports, leaderboards and other online services. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
   <uses-feature android:name="android.hardware.gamepad" android:required="false" />
   <application android:label="$(Xml $title)" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="true" android:isGame="true" android:appCategory="game" android:hardwareAccelerated="true"$(if($Debuggable){' android:debuggable="true"'}) />

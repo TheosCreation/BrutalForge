@@ -34,6 +34,28 @@ public sealed partial class SceneRenderer
     /// <paramref name="beforePost"/> draws extra world geometry that post-processing should treat as part of the world.
     /// The caller has set up GL state and cleared <paramref name="output"/>; overlays are drawn by the caller afterwards.
     /// </summary>
+    private int checkedFrames;
+
+    /// <summary>
+    /// On OpenGL ES, checks the first frames for problems that otherwise only show as missing geometry on some phones: a
+    /// world shader that did not build, an incomplete scene target or a rejected GL call. Each one is reported to the
+    /// player (<see cref="Platform.ProblemReports"/>), since a phone's log is out of reach.
+    /// </summary>
+    private void CheckFirstFrames()
+    {
+        if (!ShaderSourceLoader.IsEs || checkedFrames >= 3)
+            return;
+        checkedFrames++;
+        if (worldProgram.Id == 0)
+            Platform.ProblemReports.Report("The world shader is missing", $"{ShaderStatus}\n{GlesCompatibility.DeviceDescription}");
+        var status = CheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (status != GL_FRAMEBUFFER_COMPLETE)
+            Platform.ProblemReports.Report("The scene target is incomplete", $"glCheckFramebufferStatus {status}\n{GlesCompatibility.DeviceDescription}");
+        var error = GetError();
+        if (error != GL_NO_ERROR)
+            Platform.ProblemReports.Report("A frame had an OpenGL error", $"glGetError {error} after drawing the world (frame {checkedFrames})\n{GlesCompatibility.DeviceDescription}");
+    }
+
     internal void RenderWorldView(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 projection, int2 size,
         GlFramebuffer output, float alpha, int viewKey, bool grid, bool history, Action? beforePost = null)
     {
@@ -64,6 +86,7 @@ public sealed partial class SceneRenderer
             renderingPostWorld = true;
             sceneTarget = (worldPostTarget.Framebuffer.Id, new int4(0, 0, size.X, size.Y), false, false);
             DrawScene(world, eye, forward, up, projection, alpha, size, float4.Zero, grid);
+            CheckFirstFrames();
             beforePost?.Invoke();
         }
         finally

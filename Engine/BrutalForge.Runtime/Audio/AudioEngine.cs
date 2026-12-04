@@ -86,6 +86,11 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
     public float MasterVolume = .75f, EffectsVolume = .8f, MusicVolume = 1, MusicDucking = 1;
     public float MusicGain => Available ? Math.Clamp(MusicVolume, 0, 1) * Math.Clamp(MusicDucking, 0, 1) : 0;
     public bool Muted;
+    /// <summary>
+    /// Pauses (true) or resumes (false) all sound output, such as while a phone app is in the background. Playback state is
+    /// kept, so music and sounds continue where they stopped. Safe to call from any thread.
+    /// </summary>
+    public static void SetOutputSuspended(bool suspended) => OpenAlBackend.SetOutputSuspended(suspended);
     public static string PreferredBackend
     {
         get

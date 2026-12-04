@@ -1183,6 +1183,9 @@ public sealed partial class SceneRenderer
             if (nextHud.Id != 0)
                 nextHud.Dispose();
             ShaderStatus = e.Message;
+            // Desktop editors show ShaderStatus; a phone shows nothing but missing geometry, so tell the player why.
+            if (ShaderSourceLoader.IsEs)
+                Platform.ProblemReports.Report("A world shader did not compile", $"{e.Message}\n{GlesCompatibility.DeviceDescription}");
             return false;
         }
     }

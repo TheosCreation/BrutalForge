@@ -33,6 +33,41 @@ internal sealed unsafe class OpenAlBackend : IAudioBackend, IAudioPcmBackend, IA
     // Sources copy filter parameters when assigned, so each change bumps this and sources reapply.
     private int environmentVersion;
     public string Name => "OpenAL Soft";
+
+    // Devices that play to speakers, paused together by SetOutputSuspended (any thread, so guarded by the list's lock).
+    private static readonly List<OpenAlBackend> outputs = [];
+    private static bool outputSuspended;
+
+    /// <summary>Pauses or resumes every OpenAL output device (ALC_SOFT_pause_device). Safe from any thread.</summary>
+    internal static void SetOutputSuspended(bool suspended)
+    {
+        lock (outputs)
+        {
+            if (outputSuspended == suspended)
+                return;
+            outputSuspended = suspended;
+            foreach (var backend in outputs)
+                backend.ApplySuspended();
+        }
+    }
+
+    private void ApplySuspended()
+    {
+        if (device == null)
+            return;
+        try
+        {
+            if (outputSuspended)
+                Alc.PInvoke.DevicePauseSOFT(device.Handle);
+            else
+                Alc.PInvoke.DeviceResumeSOFT(device.Handle);
+        }
+        catch (Exception error) when (error is EntryPointNotFoundException or NullReferenceException)
+        {
+            Logging.DebugConsole.Runtime.Warning($"OpenAL cannot pause the output device: {error.Message}");
+        }
+    }
+
     public OpenAlBackend(bool noSoundOutput)
     {
         try
@@ -51,6 +86,13 @@ internal sealed unsafe class OpenAlBackend : IAudioBackend, IAudioPcmBackend, IA
                 context = device.CreateContext();
             }
             context.MakeCurrent();
+            if (device != null)
+                lock (outputs)
+                {
+                    outputs.Add(this);
+                    if (outputSuspended)
+                        ApplySuspended();
+                }
             Al.DistanceModel = AlDistanceModel.InverseDistanceClamped;
             Al.DopplerFactor = 0;
             Check();
@@ -441,6 +483,8 @@ internal sealed unsafe class OpenAlBackend : IAudioBackend, IAudioPcmBackend, IA
     }
     public void Dispose()
     {
+        lock (outputs)
+            outputs.Remove(this);
         if (context != null)
         {
             context.MakeCurrent();

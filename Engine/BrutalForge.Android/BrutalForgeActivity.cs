@@ -91,7 +91,17 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
             ReportCrash(error);
             return;
         }
-        RunOnUiThread(() => FinishAndRemoveTask());
+        RunOnUiThread(Exit);
+    }
+
+    /// <summary>
+    /// Closes the app for good. The engine keeps process-wide state (the game thread, GL context, plugins), so an activity
+    /// started again in the same process would find the old, finished game and show a black screen; end the process instead.
+    /// </summary>
+    private void Exit()
+    {
+        FinishAndRemoveTask();
+        global::Android.OS.Process.KillProcess(global::Android.OS.Process.MyPid());
     }
 
     // ---- Diagnostics ----
@@ -186,9 +196,43 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
                 .SetTitle("The game stopped with an error")!
                 .SetView(scroll)!
                 .SetCancelable(false)!
-                .SetPositiveButton("Close", (_, _) => FinishAndRemoveTask())!
+                .SetPositiveButton("Close", (_, _) => Exit())!
                 .Show();
         });
+    }
+
+    private AlertDialog? problemDialog;
+    private TextView? problemText;
+
+    /// <summary>
+    /// Shows a problem the game keeps running through (<see cref="Runtime.Platform.ProblemReports"/>), such as a shader this
+    /// GPU rejects, with a button that copies the details, so testers can send them without a USB cable. Reports that
+    /// arrive while it is open are added to it. UI thread.
+    /// </summary>
+    internal void ShowProblem(string title, string details)
+    {
+        var entry = $"{title}\n{details}";
+        if (problemDialog is { IsShowing: true } && problemText != null)
+        {
+            problemText.Text = problemText.Text + "\n\n" + entry;
+            return;
+        }
+        problemText = new TextView(this) { Text = $"{Build.Manufacturer} {Build.Model}, Android {Build.VERSION.Release}\n\n{entry}", TextSize = 12 };
+        problemText.SetTextIsSelectable(true);
+        problemText.SetPadding(32, 16, 32, 16);
+        var scroll = new ScrollView(this);
+        scroll.AddView(problemText);
+        problemDialog = new AlertDialog.Builder(this)
+            .SetTitle("Something went wrong (the game keeps running)")!
+            .SetView(scroll)!
+            .SetPositiveButton("Continue", (_, _) => HideSystemBars())!
+            .SetNeutralButton("Copy", (_, _) =>
+            {
+                if (GetSystemService(ClipboardService) is global::Android.Content.ClipboardManager clipboard && problemText != null)
+                    clipboard.PrimaryClip = global::Android.Content.ClipData.NewPlainText("Problem report", problemText.Text);
+                HideSystemBars();
+            })!
+            .Show();
     }
 
     private void HideSystemBars()
@@ -218,6 +262,8 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
     protected override void OnPause()
     {
         AndroidPlatform.SetFocus(0);
+        // The game thread stops at its next frame, but the audio device keeps playing on its own thread.
+        Runtime.Audio.AudioEngine.SetOutputSuspended(true);
         DeviceManager?.UnregisterInputDeviceListener(this);
         base.OnPause();
     }
@@ -226,6 +272,7 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
     {
         base.OnResume();
         AndroidPlatform.SetFocus(1);
+        Runtime.Audio.AudioEngine.SetOutputSuspended(false);
         // Controllers count as connected as soon as Android reports them, so the game can switch to them (and hide the
         // touch controls) before their first button press.
         DeviceManager?.RegisterInputDeviceListener(this, null);

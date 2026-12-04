@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Brutal.GlfwApi;
 using Brutal.OpenGlApi;
 
@@ -117,6 +118,68 @@ public static unsafe class GlesCompatibility
         OpenGl.Native.glMultiDrawArraysIndirect = null;
         InstallBaseInstance();
         ReportMissing();
+        InstallDebugOutput();
+    }
+
+    /// <summary>The GPU and driver (GL_RENDERER, GL_VERSION) and the limits phones differ in most, for problem reports.</summary>
+    public static string DeviceDescription
+    {
+        get
+        {
+            var text = $"{GlString(0x1F01)} | {GlString(0x1F02)}";
+            if (OpenGl.Native.glGetIntegerv == null)
+                return text;
+            int Limit(uint name)
+            {
+                var value = 0;
+                OpenGl.Native.glGetIntegerv(new GlEnum(name), &value);
+                return value;
+            }
+            return text + $" | draw buffers {Limit(0x8824)}, varyings {Limit(0x8DFC)}, uniform vectors {Limit(0x8DFB)}/{Limit(0x8DFD)}, textures {Limit(0x8872)}, vertex attributes {Limit(0x8869)}";
+        }
+    }
+
+    private static string GlString(uint name)
+    {
+        var getString = (delegate* unmanaged[Cdecl]<uint, byte*>)Glfw.GetProcAddress("glGetString\0"u8);
+        return getString == null ? "?" : Marshal.PtrToStringUTF8((nint)getString(name)) ?? "?";
+    }
+
+    // ---- Driver messages ----
+
+    /// <summary>
+    /// Asks the driver (glDebugMessageCallback, OpenGL ES 3.2 or KHR_debug) to report API errors as they happen, such as a
+    /// draw call it rejects. They go to <see cref="Platform.ProblemReports"/>: on a phone that is the only way to see why
+    /// something does not draw.
+    /// </summary>
+    private static void InstallDebugOutput()
+    {
+        var callback = (delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<uint, uint, uint, uint, int, byte*, void*, void>, void*, void>)Glfw.GetProcAddress("glDebugMessageCallback\0"u8);
+        if (callback == null)
+            callback = (delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<uint, uint, uint, uint, int, byte*, void*, void>, void*, void>)Glfw.GetProcAddress("glDebugMessageCallbackKHR\0"u8);
+        var enable = (delegate* unmanaged[Cdecl]<uint, void>)Glfw.GetProcAddress("glEnable\0"u8);
+        if (callback == null || enable == null)
+            return;
+        enable(0x92E0); // GL_DEBUG_OUTPUT
+        enable(0x8242); // GL_DEBUG_OUTPUT_SYNCHRONOUS: messages arrive on the GL thread, during the call that caused them
+        callback(&DebugMessage, null);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void DebugMessage(uint source, uint type, uint id, uint severity, int length, byte* message, void* user)
+    {
+        // Only errors (GL_DEBUG_TYPE_ERROR): drivers also send performance hints and notifications.
+        if (type != 0x824C || message == null)
+            return;
+        try
+        {
+            var text = length > 0 ? Encoding.UTF8.GetString(message, length) : Marshal.PtrToStringUTF8((nint)message) ?? "";
+            Platform.ProblemReports.Report("The GPU driver reported an error", $"{text.Trim()}\n{DeviceDescription}");
+        }
+        catch
+        {
+            // Never throw into the driver.
+        }
     }
 
     // ---- Base instance ----
