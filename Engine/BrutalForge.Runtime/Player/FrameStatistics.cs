@@ -11,6 +11,13 @@ public sealed class FrameStatistics
     private double previous, frameStart, window, worst;
     private long allocatedStart, allocatedWindow;
     private int frames;
+    private double phaseStart;
+    private readonly double[] phaseWindow = new double[FramePhaseCount];
+    private readonly float[] phaseMilliseconds = new float[FramePhaseCount];
+    private int stepsWindow;
+
+    /// <summary>The frame phases <see cref="EndPhase"/> times: input and update, fixed steps, after the steps, render, frame end.</summary>
+    public const int FramePhaseCount = 5;
 
     /// <summary>Creates statistics using monotonic timestamps and current-thread allocation measurements.</summary>
     public FrameStatistics() : this(CreateClock(), GC.GetAllocatedBytesForCurrentThread, () => Environment.WorkingSet) { }
@@ -75,11 +82,29 @@ public sealed class FrameStatistics
         get; private set;
     }
 
+    /// <summary>Average CPU milliseconds per frame of each phase (see <see cref="FramePhaseCount"/>) over the last completed window.</summary>
+    public ReadOnlySpan<float> PhaseMilliseconds => phaseMilliseconds;
+    /// <summary>Average fixed simulation steps per frame over the last completed window.</summary>
+    public float StepsPerFrame
+    {
+        get; private set;
+    }
+    /// <summary>Ends frame phase <paramref name="phase"/>, which ran since the previous phase ended (or the frame began).</summary>
+    public void EndPhase(int phase)
+    {
+        var now = sampleSeconds();
+        phaseWindow[phase] += now - phaseStart;
+        phaseStart = now;
+    }
+    /// <summary>Counts one fixed simulation step in this frame.</summary>
+    public void CountStep() => stepsWindow++;
+
     /// <summary>Starts a frame and returns its clamped variable-update interval in seconds.</summary>
     public double BeginFrame()
     {
         var now = sampleSeconds();
         frameStart = now;
+        phaseStart = now;
         allocatedStart = sampleAllocated();
         FrameSeconds = Math.Max(0, now - previous);
         previous = Math.Max(previous, now);
@@ -103,6 +128,13 @@ public sealed class FrameStatistics
         WorstFrameMilliseconds = (float)(worst * 1000);
         AllocatedBytesPerFrame = allocatedWindow / (double)frames;
         WorkingSetMegabytes = sampleWorkingSet() / 1048576d;
+        for (var i = 0; i < FramePhaseCount; i++)
+        {
+            phaseMilliseconds[i] = (float)(phaseWindow[i] / frames * 1000);
+            phaseWindow[i] = 0;
+        }
+        StepsPerFrame = stepsWindow / (float)frames;
+        stepsWindow = 0;
         window = 0;
         frames = 0;
         worst = 0;

@@ -110,12 +110,24 @@ internal class ParticlePlayback
         Continuous(entityId, playing, at, float4x4.CreateWorld(float3.Zero, forward, Math.Abs(forward.Y) > .99f ? float3.UnitZ : float3.UnitY), dt);
     }
     private static float RandomSigned() => Random.Shared.NextSingle() * 2 - 1;
+    /// <summary>
+    /// Fraction of authored particles emitted, and the most alive at once. A <see cref="DeviceTier.Low"/> device spawns half,
+    /// up to 1500: each particle costs its simulation and its overdraw.
+    /// </summary>
+    internal static float Density => DeviceClass.Tier == DeviceTier.Low ? .5f : 1f;
+    internal static int MaxParticles => DeviceClass.Tier == DeviceTier.Low ? 1500 : 5000;
     protected void Emit(AuthoredParticleDefinition d, float3 at, float4x4 orientation, int count, string? follow = null)
     {
+        // Scaled counts round randomly, so single-particle emissions (trails) still happen, at the same reduced rate.
+        if (Density < 1 && count > 0)
+        {
+            var scaled = count * Density;
+            count = (int)scaled + (Random.Shared.NextSingle() < scaled - (int)scaled ? 1 : 0);
+        }
         var data = d.Data;
         float4x4 matrix = d.Local * orientation * float4x4.CreateTranslation(at);
         float3 scale = new float3(new float3(matrix.M11, matrix.M12, matrix.M13).Length(), new float3(matrix.M21, matrix.M22, matrix.M23).Length(), new float3(matrix.M31, matrix.M32, matrix.M33).Length());
-        for (var i = 0; i < count && Particles.Count < 5000; i++)
+        for (var i = 0; i < count && Particles.Count < MaxParticles; i++)
         {
             var seed = Random.Shared.NextSingle();
             float3 local = float3.Zero;
@@ -170,7 +182,7 @@ internal class ParticlePlayback
     }
     public void Burst(string key, float3 at, float3 normal, float scale = 1)
     {
-        if (!definitions.TryGetValue(key, out var systems))
+        if (!TryDefinition(key, out var systems))
             return;
         float3 forward = normal;
         var orientation = float4x4.CreateScale(scale) * float4x4.CreateWorld(float3.Zero, forward, Math.Abs(normal.Y) > .99f ? float3.UnitZ : float3.UnitY);
@@ -181,9 +193,16 @@ internal class ParticlePlayback
             Emit(d, at, orientation, (int)d.Curve(prefix + "countCurve", 0, .5f, 0));
         }
     }
+    /// <summary>
+    /// Defines the system <paramref name="key"/> names the first time it plays, when it was not defined up front; true when it
+    /// now is. The default defines nothing.
+    /// </summary>
+    protected virtual bool DefineOnDemand(string key) => false;
+    protected bool TryDefinition(string key, out AuthoredParticleDefinition[] systems)
+        => definitions.TryGetValue(key, out systems!) || DefineOnDemand(key) && definitions.TryGetValue(key, out systems!);
     public void PlayEffect(string key, float3 at, float3 normal, float scale, float duration)
     {
-        if (!definitions.TryGetValue(key, out var systems))
+        if (!TryDefinition(key, out var systems))
             return;
         var orientation = float4x4.CreateScale(scale) * float4x4.CreateWorld(float3.Zero, normal, Math.Abs(normal.Y) > .99f ? float3.UnitZ : float3.UnitY);
         duration = Math.Clamp(duration, 0, 5);

@@ -136,7 +136,7 @@ public static class PlayerApplication
         // Last: its overlays and the UI draw over the game's frame.
         session.Add(scope.Resolve<PlayerFrameEndService>(), owned: false);
         options.StartupTrace?.Invoke("frame services ready");
-        session.Run(host, options.StepSeconds ?? Physics.PhysicsSettings.Current.FixedTimestep, options.FrameLimit, options.IgnoreFocus);
+        session.Run(host, options.StepSeconds ?? Physics.PhysicsSettings.Current.RuntimeTimestep, options.FrameLimit, options.IgnoreFocus);
         options.Finished?.Invoke(scope);
     }
 }

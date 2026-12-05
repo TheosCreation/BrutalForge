@@ -29,6 +29,8 @@ public class SceneRuntimeState
     /// <summary>Entities drawn see-through (0 to 1) by ID, such as collected pickups fading out.</summary>
     /// <summary>Opacity an entity's surfaces fade to (1 or missing = opaque), e.g. a collected item fading out.</summary>
     public Dictionary<string, float> EntityOpacity { get; } = [];
+    /// <summary>How grey an entity's surfaces are drawn (0 or missing = full colour, 1 = greyscale), e.g. an owned pickup.</summary>
+    public Dictionary<string, float> EntityDesaturation { get; } = [];
     /// <summary>Material swaps by entity ID.</summary>
     public Dictionary<string, string> MaterialOverrides { get; } = [];
     /// <summary>Changes whenever the scene is reset or restored from a snapshot, so caches keyed on it can rebuild.</summary>
@@ -244,6 +246,9 @@ public class SceneRuntimeState
             into.Add(id);
         foreach (var (id, opacity) in EntityOpacity)
             if (opacity < 1)
+                into.Add(id);
+        foreach (var (id, amount) in EntityDesaturation)
+            if (amount > 0)
                 into.Add(id);
         void AddWithDescendants(string id)
         {

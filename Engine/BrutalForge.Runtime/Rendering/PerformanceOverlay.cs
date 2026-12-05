@@ -14,6 +14,25 @@ public sealed class PerformanceOverlay
         get; set;
     }
 
+    /// <summary>Whether the frame rate shows in the top left corner of the screen (a player option; independent of the panel).</summary>
+    public static bool FpsCounterVisible
+    {
+        get; set;
+    }
+
+    /// <summary>Draws the frame rate in the top left corner when <see cref="FpsCounterVisible"/>, over everything else.</summary>
+    public static void DrawFpsCounter(FrameStatistics statistics)
+    {
+        if (!FpsCounterVisible)
+            return;
+        var text = new ValueStringBuilder<byte>(stackalloc byte[32]);
+        text.Append($"{statistics.FramesPerSecond:0} FPS");
+        var size = ImGui.CalcTextSize(text.WrittenSpan);
+        var drawList = ImGui.GetForegroundDrawList();
+        drawList.AddRectFilled(new float2(0, 0), new float2(size.X + 8, size.Y + 4), new ImColor8(0, 0, 0, 160));
+        drawList.AddText(new float2(4, 2), new ImColor8(255, 255, 255), text.WrittenSpan);
+    }
+
     /// <summary>Draws the panel in the current ImGui frame.</summary>
     public void Draw(FrameStatistics statistics, float gpuMilliseconds, int drawCalls)
     {

@@ -37,7 +37,11 @@ public sealed record StartupConfiguration(PlayerSettings Settings, string Root)
 public static class StartupSplash
 {
     public static event Action<SplashSlide>? FrameRendered;
-    /// <summary>Shows the startup sequence and keeps the final slide visible until initialization finishes.</summary>
+    /// <summary>
+    /// Shows the startup sequence and keeps the final slide visible until initialization finishes. A tap, click, Space,
+    /// Enter or Escape skips the current slide; the BRUTAL slide only once it has shown for
+    /// <see cref="PlayerSettings.MinimumBrutalSeconds"/>.
+    /// </summary>
     /// <param name="initializationWork">Optional startup work whose completion gates leaving the final slide.</param>
     public static bool Play(GlfwWindow window, StartupConfiguration configuration, PlayerConnection? connection = null, Task? initializationWork = null)
     {
@@ -50,9 +54,10 @@ public static class StartupSplash
         {
             var slide = slides[slideIndex];
             var shown = false;
+            var skipped = false;
             var timer = new System.Diagnostics.Stopwatch();
             while (!window.ShouldClose && connection?.StopRequested != true
-                && (!shown || timer.Elapsed.TotalSeconds < slide.Seconds || slideIndex == slides.Length - 1 && initializationWork is { IsCompleted: false }))
+                && (!shown || !skipped && timer.Elapsed.TotalSeconds < slide.Seconds || slideIndex == slides.Length - 1 && initializationWork is { IsCompleted: false }))
             {
                 if (connection == null)
                     Glfw.PollEvents();
@@ -74,6 +79,10 @@ public static class StartupSplash
                         timer.Stop();
                 }
                 ui.Begin();
+                if (shown && !skipped && (!slide.Brutal || timer.Elapsed.TotalSeconds >= PlayerSettings.MinimumBrutalSeconds)
+                    && (ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsKeyPressed(ImGuiKey.Space, false)
+                        || ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.Escape, false)))
+                    skipped = true;
                 Viewport(0, 0, size.X, size.Y);
                 ClearColor(new float4(slide.Background.X, slide.Background.Y, slide.Background.Z, 1));
                 Clear(Brutal.OpenGlApi.GlClearBit.Color);

@@ -148,7 +148,7 @@ public sealed partial class SceneRenderer
             Clear(GlClearBit.Color | GlClearBit.Depth);
             var (forward, up) = faces[face];
             var view = float4x4.CreateLookAt(eye, eye + forward, up);
-            sceneTarget = (reflectionCaptureFramebuffer.Id, new int4(0, 0, ProbeTile, ProbeTile), false, false);
+            sceneTarget = (reflectionCaptureFramebuffer.Id, new int4(0, 0, ProbeTile, ProbeTile), false, new int4(0, 0, ProbeTile, ProbeTile), false);
             DrawScene(world, eye, forward, up, projection, alpha, new(ProbeTile, ProbeTile), float4.Zero,
                 pass: new(view, view * projection, projection, null));
         }

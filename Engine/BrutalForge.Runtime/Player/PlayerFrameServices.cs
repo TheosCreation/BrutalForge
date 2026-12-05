@@ -1,6 +1,7 @@
 using Brutal.ImGuiApi;
 using BrutalForge.Runtime.Audio;
 using BrutalForge.Runtime.Input;
+using BrutalForge.Runtime.Logging;
 using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Rendering;
 using Microsoft.Extensions.DependencyInjection;
@@ -96,6 +97,12 @@ public sealed class PlayerFrameEndService(PlayerSession session, InputManager in
     private readonly PerformanceOverlay performance = new();
     private int gpuFrameSlot = -1;
 
+    // BRUTALFORGE_FRAME_LOG=<seconds> logs the overlay's figures at that interval, for devices without a keyboard to open
+    // it (on Android, pass it with the launch intent; see BrutalForgeActivity).
+    private readonly double frameLogInterval = double.TryParse(Environment.GetEnvironmentVariable("BRUTALFORGE_FRAME_LOG"),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds > 0 ? seconds : 0;
+    private double nextFrameLog;
+
     /// <summary>Draw calls the game's renderer made this frame, shown by the performance overlay.</summary>
     public int DrawCalls
     {
@@ -110,7 +117,17 @@ public sealed class PlayerFrameEndService(PlayerSession session, InputManager in
     public void BeginFrame(PlayerFrame frame)
     {
         DrawCalls = 0;
-        gpuFrameSlot = gpuTimer.BeginFrame(performance.Visible);
+        gpuFrameSlot = gpuTimer.BeginFrame(performance.Visible || frameLogInterval > 0);
+    }
+
+    private void LogFrame()
+    {
+        var statistics = session.Statistics;
+        if (frameLogInterval <= 0 || statistics.ElapsedSeconds < nextFrameLog)
+            return;
+        nextFrameLog = statistics.ElapsedSeconds + frameLogInterval;
+        var phases = statistics.PhaseMilliseconds;
+        DebugConsole.Runtime.Info($"Frame: {statistics.FramesPerSecond:0.0} fps, {statistics.FrameMilliseconds:0.0} ms (worst {statistics.WorstFrameMilliseconds:0.0}), CPU {statistics.CpuMilliseconds:0.0} ms (update {phases[0]:0.0}, {statistics.StepsPerFrame:0.0} steps {phases[1]:0.0}, after steps {phases[2]:0.0}, render {phases[3]:0.0}, end {phases[4]:0.0}), GPU {gpuTimer.Milliseconds:0.0} ms, {DrawCalls} draws, {statistics.AllocatedBytesPerFrame:0} B/frame");
     }
 
     public void EndFrame(PlayerFrame frame)
@@ -118,6 +135,8 @@ public sealed class PlayerFrameEndService(PlayerSession session, InputManager in
         if (!input.IsRebinding && !input.RebindingCompletedThisFrame && input.GetRawAction("Performance").Pressed)
             performance.Visible = !performance.Visible;
         performance.Draw(session.Statistics, gpuTimer.Milliseconds, DrawCalls);
+        PerformanceOverlay.DrawFpsCounter(session.Statistics);
+        LogFrame();
         RuntimeCredits.Draw();
         if (ui != null)
             touch?.Draw();

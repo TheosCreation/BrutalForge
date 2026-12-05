@@ -62,13 +62,9 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
     internal static GpuParticleSimulation? TryCreate() => TryCreate(out _);
     internal static GpuParticleSimulation? TryCreate(out string status)
     {
-        Span<int> version = stackalloc int[2];
-        GetIntegerv((GlEnum)0x821B, version[..1]);
-        GetIntegerv((GlEnum)0x821C, version[1..]);
-        if (version[0] < 4 || version[0] == 4 && version[1] < 3 || Native.glDispatchCompute == null
-            || Native.glMemoryBarrier == null || Native.glBindBufferBase == null)
+        if (!GpuCompute.Available(out var version))
         {
-            status = "Compute particles require OpenGL 4.3; using CPU simulation.";
+            status = $"Compute particles require OpenGL 4.3 or OpenGL ES 3.1 ({version}); using CPU simulation.";
             return null;
         }
         try

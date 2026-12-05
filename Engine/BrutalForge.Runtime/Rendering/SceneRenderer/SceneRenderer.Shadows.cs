@@ -79,6 +79,7 @@ public sealed partial class SceneRenderer
         Span<int> viewport = [target.Viewport.X, target.Viewport.Y, target.Viewport.Z, target.Viewport.W];
         var cull = target.CullFace;
         var scissor = target.Scissor;
+        var scissorBox = target.ScissorBox;
         // Views into textures (portals, mirrors) draw one cascade over the whole shadow distance: each re-renders the casters,
         // and a full cascade set per opening (three openings in view = four times the main view's shadow work) halved
         // the frame rate. Their images are smaller than the screen, so they need less shadow detail. The atlas keeps
@@ -188,6 +189,8 @@ public sealed partial class SceneRenderer
                 Disable(GlCapability.CullFace);
             BindFramebuffer(GL_FRAMEBUFFER, new GlFramebuffer((uint)binding[0]));
             Viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            // The cascade tiles moved the scissor box: an offscreen view (a portal) clips to its own rectangle again.
+            Scissor(scissorBox.X, scissorBox.Y, scissorBox.Z, scissorBox.W);
             if (scissor)
                 Enable(GlCapability.ScissorTest);
             (drawCalls, UniformUploads) = (viewDrawCalls, viewUniformUploads);

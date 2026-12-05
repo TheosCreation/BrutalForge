@@ -190,12 +190,16 @@ public sealed class PlayerSession : IDisposable
                 var frame = new PlayerFrame(dt, Statistics.ElapsedSeconds, index, focused, clock.Interpolation);
                 BeginFrame(frame);
                 UpdateFrame(frame);
+                Statistics.EndPhase(0);
                 if (!stopRequested && SimulationEnabled && host.Connection.Advance())
                 {
                     clock.Accumulate(SingleStepRequested || host.Connection.Paused ? stepSeconds : dt);
                     SingleStepRequested = false;
                     while (clock.TryStep())
+                    {
                         Step((float)stepSeconds);
+                        Statistics.CountStep();
+                    }
                     clock.CompleteFrame();
                 }
                 else
@@ -204,13 +208,17 @@ public sealed class PlayerSession : IDisposable
                 {
                     Interpolation = clock.Interpolation
                 };
+                Statistics.EndPhase(1);
                 AfterSimulation(frame);
+                Statistics.EndPhase(2);
                 frame = frame with
                 {
                     Interpolation = clock.Interpolation
                 };
                 RenderFrame(frame);
+                Statistics.EndPhase(3);
                 EndFrame(frame);
+                Statistics.EndPhase(4);
                 Statistics.EndFrame();
                 host.Present();
                 var size = host.Window.FramebufferSize;

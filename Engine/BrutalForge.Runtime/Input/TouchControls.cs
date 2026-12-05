@@ -20,8 +20,9 @@ public enum TouchFireMode
     /// <summary>Hold the fire button (the layout's right-trigger button).</summary>
     Button,
     /// <summary>
-    /// Touch and hold anywhere on the right side of the screen, outside the other buttons: it fires while held and looks
-    /// while dragged. The fire button is hidden.
+    /// Touch and hold anywhere on the right side of the screen, outside the other buttons: a finger held still briefly
+    /// fires (and keeps firing while it drags to aim), a quick tap fires once, and a finger that starts by swiping only
+    /// looks. The fire button is hidden.
     /// </summary>
     HoldRightSide
 }
@@ -53,7 +54,15 @@ public sealed partial class TouchControls : IVirtualGamepad
         public readonly int Button = button;
         public float2 Position = start;
         public bool Tapped;
+        public readonly long Began = System.Diagnostics.Stopwatch.GetTimestamp();
+        // Hold-to-fire look fingers: Swiped once it moved before firing (it only looks), Firing once held still long enough.
+        public bool Swiped, Firing;
     }
+
+    /// <summary>Hold-right-side firing: how long a still finger waits before it fires, in seconds.</summary>
+    public static float FireHoldSeconds { get; set; } = .15f;
+    /// <summary>Hold-right-side firing: how far a finger may move before firing, in screen heights, and still count as held.</summary>
+    public static float FireHoldSlop { get; set; } = .025f;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Touch
@@ -91,6 +100,14 @@ public sealed partial class TouchControls : IVirtualGamepad
     public float StickRadius { get; set; } = .11f;
 
     public bool Active => active;
+    /// <summary>
+    /// Whether on-screen controls are in use (gameplay on a touch screen without a controller). Their virtual gamepad has no
+    /// shoulder or face buttons to show, so games hide gamepad button prompts while this is true.
+    /// </summary>
+    public static bool Showing
+    {
+        get; private set;
+    }
     public string Name => "Touch controls";
     public GamepadSnapshot Read() => state;
 
@@ -104,6 +121,7 @@ public sealed partial class TouchControls : IVirtualGamepad
         if (show != active)
         {
             active = show;
+            Showing = show;
             fingers.Clear();
             if (OperatingSystem.IsAndroid())
                 bf_android_set_touch_mouse(show ? 0 : 1);
@@ -138,7 +156,12 @@ public sealed partial class TouchControls : IVirtualGamepad
                 if (finger.Role == Role.Look || finger.Role == Role.Button && Layout[finger.Button].Trigger != 0)
                     lookDelta += (position - finger.Position) * LookSensitivity;
                 finger.Position = position;
-                if (touch.Phase >= 3)
+                if (finger.Role == Role.Look && !finger.Firing && float2.Distance(position, finger.Start) > FireHoldSlop * screen.Y)
+                    finger.Swiped = true;
+                // A quick tap that never moved fires once: keep it for one frame (released at the next update).
+                if (touch.Phase >= 3 && finger.Role == Role.Look && FireMode == TouchFireMode.HoldRightSide && !finger.Swiped && !finger.Firing)
+                    finger.Tapped = true;
+                else if (touch.Phase >= 3)
                     fingers.Remove(touch.Id);
             }
         }
@@ -150,7 +173,11 @@ public sealed partial class TouchControls : IVirtualGamepad
             switch (finger.Role)
             {
                 case Role.Look when FireMode == TouchFireMode.HoldRightSide:
-                    fire = true;
+                    if (!finger.Firing && !finger.Swiped && !finger.Tapped
+                        && System.Diagnostics.Stopwatch.GetElapsedTime(finger.Began).TotalSeconds >= FireHoldSeconds)
+                        finger.Firing = true;
+                    if (finger.Firing || finger.Tapped && !finger.Swiped)
+                        fire = true;
                     break;
                 case Role.Move:
                     var reach = StickRadius * screen.Y;

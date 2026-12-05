@@ -51,6 +51,9 @@ float cascadeShadow(int cascade, vec3 position, vec3 normal, float grazing, out 
     float tiles = params.w;
     vec2 uv = (coord.xy + vec2(cascade % 2, cascade / 2)) / tiles;
     float depth = coord.z - params.y;
+#ifdef LOW_END_GPU
+    return depth > texture(uShadowMap, uv).r ? 0.0 : 1.0;
+#else
     int radius = int(uShadowParams.x + 0.5);
     float lit = 0.0;
     float taps = 0.0;
@@ -64,6 +67,7 @@ float cascadeShadow(int cascade, vec3 position, vec3 normal, float grazing, out 
         taps += 1.0;
     }
     return lit / max(taps, 1.0);
+#endif
 }
 
 // 1 = the sun reaches this point, 0 = fully shadowed. Points past the shadow distance count as lit.
@@ -82,11 +86,13 @@ float sunShadow(vec3 position, vec3 normal) {
         // Near this cascade's edge, blend into the next (coarser) one so the change in detail has no seam; the last
         // one fades to lit.
         float blend = clamp(inside / SHADOW_CASCADE_BLEND, 0.0, 1.0);
+#ifndef LOW_END_GPU
         if (blend < 1.0) {
             float nextInside = -1.0;
             float next = i + 1 < uShadowCascades ? cascadeShadow(i + 1, position, normal, grazing, nextInside) : 1.0;
             shadow = mix(nextInside < 0.0 && i + 1 < uShadowCascades ? shadow : next, shadow, blend);
         }
+#endif
         lit = shadow;
         break;
     }
@@ -151,9 +157,12 @@ vec3 probeReflection(vec3 position, vec3 normal, vec3 direction, float smoothnes
 }
 
 float dither4x4() {
-    int b[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
+    // The 4x4 Bayer matrix (0,8,2,10 / 12,4,14,6 / 3,11,1,9 / 15,7,13,5) from bit operations: a local array indexed
+    // per pixel lands in slow scratch memory on mobile GPUs.
     ivec2 cell = ivec2(gl_FragCoord.xy) & 3;
-    return (float(b[cell.y*4+cell.x]) / 16.0 - 0.5) / 31.0;
+    ivec2 high = cell >> 1;
+    int b = 4 * (2 * ((cell.x ^ cell.y) & 1) + (cell.y & 1)) + 2 * ((high.x ^ high.y) & 1) + (high.y & 1);
+    return (float(b) / 16.0 - 0.5) / 31.0;
 }
 
 #ifdef SHADING_PER_VERTEX
@@ -168,6 +177,19 @@ in vec3 vLocalSpecular;
 // same inputs, so both paths produce the same colour. surfaceNormal is the shading model's normal; bakedLight is the
 // lightmap or vertex light (already doubled).
 vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNormal,bool retro,bool baked,vec3 bakedLight,float steps) {
+#ifdef LOW_END_GPU
+    // Low-end GPUs: the per-vertex sun and lights with ambient (or the baked light), retro banding and fog. No real-time
+    // shadows, specular, headlamp, weather or reflections: their code alone slows the whole shader on these GPUs.
+    vec3 ambient = uAmbientOverride ? uAmbientColor : vec3(uAmbient);
+    vec3 lit = !uLighting ? base : baked ? base * (bakedLight + vLocalLight) : base * (ambient + vSunLight + vLocalLight);
+    if (uViewmodel) lit = uLighting ? base * 0.85 : base;
+    if (retro) {
+        lit = floor(max(lit, vec3(0.0)) * steps) / steps;
+        vec3 color = applyFog(clamp(lit + emission, 0.0, 1.0), position);
+        return vec4(floor(clamp(color + dither4x4(), 0.0, 1.0) * 31.0 + 0.5) / 31.0, alpha);
+    }
+    return vec4(applyFog(uPostProcessHdr ? lit + emission : vec3(1.0) - exp(-(lit + emission) * uExposure), position), alpha);
+#else
     vec3 toEye = uEye - position;
     vec3 normal = normalize(surfaceNormal);
     if (dot(normal, toEye) < 0.0) normal = -normal;
@@ -204,6 +226,7 @@ vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNo
         lit = base * (bakedLight + direct.local + vec3(lamp * 0.25)) + direct.localSpecular;
     // Weather darkens or tints the scene and lightning flashes it, baked or not.
     if (uLighting) lit = lit * (vec3(1.0) - uWeatherShade) + base * uWeatherFlash;
+#ifndef LOW_END_GPU
     if (uLighting && uReflectionProbeCount > 0 && surfaceSmoothness > 0.001) {
         // Not physically based: the shading model's light stays, and the reflection is mixed in by smoothness, rising
         // towards grazing angles (Schlick's Fresnel curve).
@@ -213,6 +236,7 @@ vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNo
         vec3 reflection = probeReflection(position, normal, reflect(view, normal), surfaceSmoothness);
         lit = lit * (1.0 - 0.5 * amount) + reflection * amount;
     }
+#endif
     if (retro) {
         lit = floor(max(lit,vec3(0.0)) * steps) / steps;
         vec3 color = clamp(lit + emission,0.0,1.0);
@@ -221,6 +245,7 @@ vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNo
         return vec4(color,alpha);
     }
     return vec4(applyFog(uPostProcessHdr ? lit + emission : vec3(1.0) - exp(-(lit + emission) * uExposure), position),alpha);
+#endif
 }
 
 // This fragment's lightmap or vertex light, as shadeWorld expects it.

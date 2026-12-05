@@ -16,16 +16,42 @@ public sealed class GameComponentData(AssetNode element)
         || !expected.Contains('.') && actual.Length > expected.Length && actual[^(expected.Length + 1)] == '.'
         && actual.AsSpan().EndsWith(expected, StringComparison.Ordinal);
     private readonly Dictionary<string, AssetNode> fields = element.Children("field").ToDictionary(f => (string)f.Property("name")!, StringComparer.Ordinal);
+    // Property records by name (null for names the element lacks), shared by every wrapper of the element and cleared when
+    // it or anything in it changes. Particles look up dozens of mostly optional properties per particle every frame; a scan
+    // of every child each time cost milliseconds per frame on phones.
+    private sealed class PropertyIndex
+    {
+        public readonly Dictionary<string, AssetNode?> Nodes = new(StringComparer.Ordinal);
+    }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AssetNode, PropertyIndex> propertyIndexes = new();
     private AssetNode? FindField(string name)
     {
         if (fields.TryGetValue(name, out var field))
             return field;
-        // Missing optional fields are common in particle updates. Preserve live
-        // property lookup without creating an iterator and closure for each miss.
-        for (var node = Element.FirstChild; node != null; node = node.NextSibling)
-            if (node is AssetNode property && property.Name == "property" && (string?)property.Property("name") == name)
-                return property;
-        return null;
+        var index = propertyIndexes.GetValue(Element, static element =>
+        {
+            var created = new PropertyIndex();
+            element.Changed += (_, _) =>
+            {
+                lock (created)
+                    created.Nodes.Clear();
+            };
+            return created;
+        });
+        lock (index)
+        {
+            if (index.Nodes.TryGetValue(name, out var cached))
+                return cached;
+            AssetNode? found = null;
+            for (var node = Element.FirstChild; node != null; node = node.NextSibling)
+                if (node is AssetNode property && property.Name == "property" && (string?)property.Property("name") == name)
+                {
+                    found = property;
+                    break;
+                }
+            index.Nodes[name] = found;
+            return found;
+        }
     }
     public string Text(string name, string fallback = "") => FindField(name) is { } field ? field.Value : fallback;
     public string Reference(string name) => FindField(name) is { } field ? (string?)field.Property("ref") ?? "" : "";

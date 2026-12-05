@@ -29,9 +29,11 @@ namespace BrutalForge.Runtime.Rendering;
 public sealed partial class SceneRenderer
 {
     /// <summary>The active render pipeline uses deferred shading for the main view. Devices that cannot write all
-    /// <see cref="GBuffer.Attachments"/> colour targets at once (OpenGL ES on Mali GPUs allows 4) render forward.</summary>
+    /// <see cref="GBuffer.Attachments"/> colour targets at once (OpenGL ES on Mali GPUs allows 4) render forward, and so do
+    /// <see cref="DeviceTier.Low"/> devices: their tile-based GPUs spend more writing and reading the G-buffer than they save.</summary>
     public bool DeferredShading => Pipeline.RenderingPath == RenderingPath.Deferred
-        && (!ShaderSourceLoader.IsEs || GlesShaderTranslator.MaxDrawBuffers >= GBuffer.Attachments);
+        && (!ShaderSourceLoader.IsEs || GlesShaderTranslator.MaxDrawBuffers >= GBuffer.Attachments)
+        && DeviceClass.Tier != DeviceTier.Low;
 
     /// <summary>Frames lit by the deferred lighting pass (diagnostics and checks).</summary>
     internal int DeferredResolves { get; set; }

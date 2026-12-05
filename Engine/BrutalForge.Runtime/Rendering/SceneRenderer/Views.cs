@@ -51,10 +51,12 @@ public sealed partial class SceneRenderer
         mirroredView = mirrored;
         // The caller (a render feature) bound this target, so it is read back once per view.
         var previousTarget = sceneTarget;
-        Span<int> state = stackalloc int[5];
+        Span<int> state = stackalloc int[9];
         GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, state[..1]);
-        GetIntegerv(GL_VIEWPORT, state[1..]);
-        sceneTarget = ((uint)state[0], new int4(state[1], state[2], state[3], state[4]), IsEnabled(GL_SCISSOR_TEST), IsEnabled(GL_CULL_FACE));
+        GetIntegerv(GL_VIEWPORT, state[1..5]);
+        GetIntegerv(GL_SCISSOR_BOX, state[5..]);
+        sceneTarget = ((uint)state[0], new int4(state[1], state[2], state[3], state[4]), IsEnabled(GL_SCISSOR_TEST),
+            new int4(state[5], state[6], state[7], state[8]), IsEnabled(GL_CULL_FACE));
         try
         {
             DrawScene(world, eye, forward, up, ObliqueProjection(projection, view, clip), alpha, size, clip,
@@ -116,8 +118,7 @@ public sealed partial class SceneRenderer
     internal void DisposeSourceEnvironment()
     {
         SetSourceEnvironment(null);
-        if (skyProgram.Id != 0)
-            skyProgram.Dispose();
+        DisposeSkyPrograms();
         DisposeOutlineProgram();
         if (skyVao.Id != 0)
             DeleteVertexArrays([skyVao]);

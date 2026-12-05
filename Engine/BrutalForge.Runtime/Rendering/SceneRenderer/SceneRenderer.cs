@@ -315,6 +315,8 @@ public sealed partial class SceneRenderer
                     return;
         var entityAlpha = mesh.Entity is { } opacityId
             ? selectionMap?.RuntimeState?.EntityOpacity.GetValueOrDefault(opacityId, 1) ?? 1 : 1;
+        var desaturation = mesh.Entity is { } greyId
+            ? selectionMap?.RuntimeState?.EntityDesaturation.GetValueOrDefault(greyId, 0) ?? 0 : 0;
         var tint = colorOverride ?? material.Color;
         tint.W *= entityAlpha;
         ApplyGameMaterial(material, tint);
@@ -331,6 +333,7 @@ public sealed partial class SceneRenderer
         if (overrideTexture != 0)
             texture = overrideTexture;
         WorldUniform(Uniform("uAlphaCutoff"), entityAlpha < 1 ? -1 : material.AlphaCutoff);
+        WorldUniform(Uniform("uDesaturate"), desaturation);
         WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
         BindTexture(GL_TEXTURE_2D, texture);
         mesh.Draw();
@@ -338,6 +341,9 @@ public sealed partial class SceneRenderer
             foreach (var feature in features)
                 feature.SurfaceDrawn(mesh, material);
         if (entityAlpha < 1 && !material.Transparent) { DepthMask(true); Disable(GlCapability.Blend); }
+        // Other world draws never set it, so a greyed surface puts it back.
+        if (desaturation > 0)
+            WorldUniform(Uniform("uDesaturate"), 0f);
     }
     internal SceneGeometry? selectionMap;
     internal uint overrideTexture;
@@ -651,7 +657,10 @@ public sealed partial class SceneRenderer
         EnsureShadingModel();
         float4x4 view = pass?.View ?? float4x4.CreateLookAt(eye, eye + forward, up);
         fog = Fog(world);
-        if (!WireframeView)
+        // The main forward view draws its sky after the opaque level geometry, depth tested, so the pixels the level covers
+        // are not shaded twice (the cloud roof is costly); other passes draw it first.
+        var skyLast = pass == null && !WireframeView && !DeferredShading;
+        if (!WireframeView && !skyLast)
             DrawSkybox(world, eye, view, pass?.SkyProjection ?? projection, pass?.Sky);
         worldProgram.Use();
         WorldUniform(Uniform("uClipPlane"), new float4(clip.X, clip.Y, clip.Z, clip.W));
@@ -709,6 +718,15 @@ public sealed partial class SceneRenderer
         DrawOpaqueMapMeshes(world, alpha, eye, billboardEye, billboardForward, frustum, viewProjection, size, cones: true,
             mainView: pass == null && !bakingReflections);
         WireframeEdges(false);
+        if (skyLast)
+        {
+            DrawSkybox(world, eye, view, projection, null, depthTested: true);
+            worldProgram.Use();
+            // The sky bound its panorama on unit 1, where the world shader reads the lightmap.
+            ActiveTexture(GL_TEXTURE1);
+            BindTexture(GL_TEXTURE_2D, lightmapTexture);
+            ActiveTexture(GL_TEXTURE0);
+        }
         if (deferred is { } geometry)
             ResolveDeferred(geometry);
         // Pixel outlines (a PixelOutline component in the level): hulls behind the finished opaque geometry.
@@ -962,7 +980,7 @@ public sealed partial class SceneRenderer
         }
     }
     /// <summary>Draws the sky for a world-to-view matrix (its translation is ignored). A view into a texture may override the sky material.</summary>
-    internal void DrawSkybox(IRenderWorld world, float3 eye, float4x4 view, float4x4 projection, GameMaterial? overrideSky = null)
+    internal void DrawSkybox(IRenderWorld world, float3 eye, float4x4 view, float4x4 projection, GameMaterial? overrideSky = null, bool depthTested = false)
     {
         var roof = world.RoofSky;
         var sky = overrideSky?.Cube != null ? overrideSky : skyMaterial;
@@ -971,9 +989,15 @@ public sealed partial class SceneRenderer
         // Without a sky the clear colour shows; sky fog still covers it.
         if (roof == null && sky?.Cube == null && panorama == 0 && skyFog.W <= 0)
             return;
+        ref var skyProgram = ref roof != null ? ref skyRoofProgram : ref this.skyProgram;
+        ref var skyUniforms = ref roof != null ? ref skyRoofUniforms : ref this.skyUniforms;
         if (skyProgram.Id == 0)
         {
-            skyProgram = Compile("sky");
+            var includes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (roof == null)
+                includes["sky-roof.glsl"] = ShaderFile("sky-roof-off.glsl");
+            AddGpuTierInclude(includes);
+            skyProgram = Compile("sky", includes);
             skyUniforms = new(
                 skyProgram.GetUniformLocation("uInverseViewProjection"u8),
                 skyProgram.GetUniformLocation("uRoofSky"u8),
@@ -1034,11 +1058,18 @@ public sealed partial class SceneRenderer
         // The sky shader generates its triangle from gl_VertexID. Keep it away
         // from HUD attributes whose streaming buffer may still be empty.
         Disable(GlCapability.Blend);
-        Disable(GlCapability.DepthTest);
+        if (depthTested)
+        {
+            Enable(GlCapability.DepthTest);
+            DepthFunc(GlFunc.LessEqual);
+        }
+        else
+            Disable(GlCapability.DepthTest);
         DepthMask(false);
         Disable(GlCapability.CullFace);
         skyVao.Bind();
         DrawArrays(GlTopology.Triangles, 3);
+        DepthFunc(GlFunc.Less);
         DepthMask(true);
         Enable(GlCapability.DepthTest);
     }
@@ -1161,11 +1192,7 @@ public sealed partial class SceneRenderer
             // A sampler left on unit 0 would clash with the albedo sampler's type there and fail every draw.
             worldProgram.Use();
             WorldUniform(Uniform("uLightClusters"), LightClusterUnit);
-            if (skyProgram.Id != 0)
-            {
-                skyProgram.Dispose();
-                skyProgram = default;
-            }
+            DisposeSkyPrograms();
             if (postProgram.Id != 0)
                 postProgram.Dispose();
             postProgram = default;
@@ -1438,8 +1465,17 @@ public sealed partial class SceneRenderer
         DrawSourceVisual(visual, materialOverride: null, updatePose: animated);
     }
     internal GameMaterial? skyMaterial;
-    internal GlProgram skyProgram;
-    internal SkyUniformLocations skyUniforms;
+    // Without and with the cloud roof (see sky-roof.glsl).
+    internal GlProgram skyProgram, skyRoofProgram;
+    internal SkyUniformLocations skyUniforms, skyRoofUniforms;
+    internal void DisposeSkyPrograms()
+    {
+        if (skyProgram.Id != 0)
+            skyProgram.Dispose();
+        if (skyRoofProgram.Id != 0)
+            skyRoofProgram.Dispose();
+        skyProgram = skyRoofProgram = default;
+    }
     internal GlVertexArray skyVao;
     internal uint skyPanorama;
     internal readonly record struct SkyUniformLocations(
@@ -1475,8 +1511,20 @@ public sealed partial class SceneRenderer
         if (WatchPipelineAssets)
             pipelineSources = PipelineSourceFiles(assets).Select(path => (path, File.GetLastWriteTimeUtc(path))).ToArray();
     }
-    internal IReadOnlyDictionary<string, string>? ShadingModelIncludes() => compiledShadingModel.Length == 0
-        ? null : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["shading-model.glsl"] = compiledShadingModel };
+    internal IReadOnlyDictionary<string, string>? ShadingModelIncludes()
+    {
+        var includes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (compiledShadingModel.Length > 0)
+            includes["shading-model.glsl"] = compiledShadingModel;
+        AddGpuTierInclude(includes);
+        return includes.Count == 0 ? null : includes;
+    }
+    /// <summary>Low-end GPUs get the world and sky shaders without their costliest paths (see gpu-tier.glsl).</summary>
+    internal static void AddGpuTierInclude(Dictionary<string, string> includes)
+    {
+        if (DeviceClass.Tier == DeviceTier.Low)
+            includes["gpu-tier.glsl"] = ShaderFile("gpu-tier-low.glsl");
+    }
     internal readonly List<HudVertex> sceneGridVertices = new(36120);
     internal BrutalForge.Runtime.Rendering.ComputeSkinning? skinningKernel;
     internal bool SupportsComputeSkinning => UseComputeSkinning();
@@ -1589,6 +1637,10 @@ public sealed partial class SceneRenderer
         ClearColor(new float4(0.035f, 0.045f, 0.065f, 1));
         Clear(GlClearBit.Color | GlClearBit.Depth);
     }
+    /// <summary>
+    /// Resolution the game's world is drawn at before it is scaled to the window: 0 half (37.5% on a
+    /// <see cref="DeviceTier.Low"/> device, whose GPU pays for every pixel), 1 three quarters, 2 full.
+    /// </summary>
     public int Quality { get; set; } = 2;
     /// <summary>The player's caps on shadows and reflections (see <see cref="GraphicsSettings"/>); starts at this platform's defaults.</summary>
     public GraphicsSettings Graphics { get; set; } = GraphicsSettings.PlatformDefaults();

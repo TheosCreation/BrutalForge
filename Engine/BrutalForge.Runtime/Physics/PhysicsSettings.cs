@@ -19,6 +19,12 @@ public sealed record PhysicsSettings
     /// <summary>Seconds simulated by each fixed step.</summary>
     public float FixedTimestep { get; init; } = 1f / 60;
 
+    /// <summary>
+    /// Seconds each fixed step simulates when the game runs: <see cref="FixedTimestep"/>, but at most 60 steps a second on a
+    /// <see cref="Rendering.DeviceTier.Low"/> device, whose CPU cannot afford more (movement integrates slightly differently).
+    /// </summary>
+    public float RuntimeTimestep => Rendering.DeviceClass.Tier == Rendering.DeviceTier.Low ? Math.Max(FixedTimestep, 1f / 60) : FixedTimestep;
+
     /// <summary>The open project's settings. Worlds take their gravity when they are created.</summary>
     public static PhysicsSettings Current => PhysicsLayerSettings.Current.Simulation;
 

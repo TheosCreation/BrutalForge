@@ -55,6 +55,7 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
         Current = this;
         AndroidPlatformServices.Install();
         StartDiagnostics();
+        ApplyIntentEnvironment();
         Window?.AddFlags(WindowManagerFlags.KeepScreenOn | WindowManagerFlags.Fullscreen);
         RequestHighestRefreshRate();
         surfaceView = new GameSurfaceView(this) { Focusable = true, FocusableInTouchMode = true };
@@ -102,6 +103,23 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
     {
         FinishAndRemoveTask();
         global::Android.OS.Process.KillProcess(global::Android.OS.Process.MyPid());
+    }
+
+    /// <summary>
+    /// Debuggable builds only: string extras named BRUTALFORGE_* on the launch intent become environment variables, the way
+    /// desktop players are configured, e.g. <c>adb shell am start -n &lt;package&gt;/&lt;activity&gt; --es BRUTALFORGE_FRAME_LOG 2</c>.
+    /// </summary>
+    private void ApplyIntentEnvironment()
+    {
+        if (gameThread != null || ApplicationInfo == null || (ApplicationInfo.Flags & global::Android.Content.PM.ApplicationInfoFlags.Debuggable) == 0
+            || Intent?.Extras is not { } extras)
+            return;
+        foreach (var key in extras.KeySet() ?? [])
+            if (key.StartsWith("BRUTALFORGE_", StringComparison.Ordinal) && extras.GetString(key) is { } value)
+            {
+                System.Environment.SetEnvironmentVariable(key, value);
+                Trace($"{key}={value}");
+            }
     }
 
     // ---- Diagnostics ----

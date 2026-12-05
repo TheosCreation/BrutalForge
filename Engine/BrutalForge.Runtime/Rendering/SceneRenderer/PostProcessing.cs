@@ -18,7 +18,9 @@ namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
 {
-    internal readonly RenderTarget worldPostTarget = new() { Hdr = true, SampleDepth = true };
+    // Low-end GPUs draw the world into 8-bit colour: half the memory traffic of half floats, at the cost of clipping light
+    // above 1 before tone mapping (and bloom, which only sees light above its threshold).
+    internal readonly RenderTarget worldPostTarget = new() { Hdr = DeviceClass.Tier != DeviceTier.Low, SampleDepth = true };
     internal GlProgram postProgram;
     internal GlVertexArray postVao;
     public PostProcessingSettings PostProcessing { get; } = PostProcessingSettings.Load();
@@ -118,10 +120,12 @@ public sealed partial class SceneRenderer
         postProgram.Uniform(U("uTexel"), new float2(1f / size.X, 1f / size.Y));
         postProgram.Uniform(U("uMotion"), settings.Enabled && valid ? Math.Clamp(MotionBlurAmount, 0, 1) * settings.MotionScale * Math.Clamp(1f / (60 * (float)dt), 0, 2) : 0);
         postProgram.Uniform(U("uChromatic"), settings.Enabled ? Math.Clamp(ChromaticAmount, 0, 1) * settings.ChromaticScale : 0);
-        postProgram.Uniform(U("uBlur"), settings.Enabled ? settings.SoftBlur : 0);
+        // Soft and depth-of-field blur read the image five times per tap: too slow for a low-end GPU, which skips them.
+        var blur = settings.Enabled && DeviceClass.Tier != DeviceTier.Low;
+        postProgram.Uniform(U("uBlur"), blur ? settings.SoftBlur : 0);
         postProgram.Uniform(U("uStart"), settings.FocusStart);
         postProgram.Uniform(U("uEnd"), settings.FocusEnd);
-        postProgram.Uniform(U("uRadius"), settings.Enabled ? settings.FocusRadius : 0);
+        postProgram.Uniform(U("uRadius"), blur ? settings.FocusRadius : 0);
         postProgram.Uniform(U("uExposure"), settings.ToneMapping == 0 ? Exposure * settings.Exposure / 1.25f : settings.Exposure);
         postProgram.Uniform(U("uTone"), settings.ToneMapping);
         postProgram.Uniform(U("uRetro"), RetroEffects ? 1 : 0);

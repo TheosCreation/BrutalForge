@@ -57,6 +57,10 @@ uniform float uShininess;
 uniform float uSpecularStrength;
 
 #include "shading-model.glsl"
+// Low-end GPUs light per vertex whatever the shading model (see gpu-tier.glsl).
+#if defined(LOW_END_GPU) && !defined(SHADING_PER_VERTEX)
+#define SHADING_PER_VERTEX
+#endif
 
 #ifdef SHADING_PER_VERTEX
 const bool shadingPerVertex = true;

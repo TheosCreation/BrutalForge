@@ -1,5 +1,6 @@
 #stage vertex
 #version 330 core
+#include "gpu-tier.glsl"
 layout(location=0) in vec3 aPosition;
 layout(location=1) in vec3 aNormal;
 layout(location=2) in vec2 aUV;
@@ -147,6 +148,7 @@ void main() {
 
 #stage fragment
 #version 330 core
+#include "gpu-tier.glsl"
 uniform bool uPostProcessHdr;
 in vec3 vPosition;
 in vec3 vLocalPosition;
@@ -179,6 +181,8 @@ uniform bool uLighting;
 uniform bool uViewmodel;
 uniform bool uHeadlamp;
 uniform vec3 uTint;
+// Greys the surface (0 = full colour, 1 = greyscale): owned pickups and other ghosted entities.
+uniform float uDesaturate;
 uniform vec3 uEye;
 uniform vec3 uForward;
 uniform float uAmbient;
@@ -349,7 +353,21 @@ void shadeMaterial() {
     uv.y = 1.0-uv.y;
     bool hasTexture=uParticlePairedTextures && vParticleTrail>0.5 ? uParticleTrailHasTexture : uHasTexture;
     surfaceTextureUV(uv);
-    vec4 texel = hasTexture ? sampleAlbedo(uv) : vec4(vColor, 1.0);
+    vec4 texel;
+#ifdef LOW_END_GPU
+    // Low-end GPUs: triplanar surfaces project from the dominant axis only (hard seams where axes meet), so every surface
+    // reads its texture once and the large sampling code is compiled once.
+    vec2 sampleUV = uv;
+    bool sampled = hasTexture;
+    if (uHasTexture && uTriplanarTiling > 0.0) {
+        vec3 weights = abs(vNormal);
+        vec3 p = vPosition * uTriplanarTiling;
+        vec2 planar = weights.x >= weights.y && weights.x >= weights.z ? p.zy : weights.y >= weights.z ? p.xz : p.xy;
+        sampleUV = planar*textureST.xy+textureST.zw;
+        sampled = true;
+    }
+    texel = sampled ? sampleAlbedo(sampleUV) : vec4(vColor, 1.0);
+#else
     if (uHasTexture && uTriplanarTiling > 0.0) {
         vec3 weights = abs(normalize(vNormal)); weights /= max(dot(weights,vec3(1.0)),0.0001);
         vec3 p = vPosition * uTriplanarTiling;
@@ -357,6 +375,9 @@ void shadeMaterial() {
         texel = sampleAlbedo(p.zy*textureST.xy+textureST.zw)*weights.x + sampleAlbedo(p.xz*textureST.xy+textureST.zw)*weights.y
             + sampleAlbedo(p.xy*textureST.xy+textureST.zw)*weights.z;
     }
+    else
+        texel = hasTexture ? sampleAlbedo(uv) : vec4(vColor, 1.0);
+#endif
     surfaceTexel(texel, uv);
     // Weather particles carry their fade in the vertex colour's red channel.
     if(uWeatherParticles) texel.a *= vColor.r;
@@ -382,13 +403,16 @@ void shadeMaterial() {
     // Fog fades additive glows to nothing, as Unity's built-in fog does.
     if (uBlendMode == 2) { pixel = vec4((texel.rgb + emission) * fogVisibility(vPosition), texel.a); return; }
     vec3 base = texel.rgb * uTint;
+    base = mix(base, vec3(dot(base, vec3(0.299, 0.587, 0.114))), uDesaturate);
     if (uOcclusion.x > 0.0 && vOcclusion > 0.0) {
         float amount = pow(clamp(vOcclusion, 0.0, 1.0), uOcclusion.y);
         // Blocky style keeps stepped brightness bands after interpolation, as WalkingSim's primitive shader does.
         if (uOcclusion.z > 1.0) amount = floor(amount * (uOcclusion.z - 1.0) + 0.5) / (uOcclusion.z - 1.0);
         base *= mix(vec3(1.0), uOcclusionTint, amount * uOcclusion.x);
     }
+#ifndef LOW_END_GPU
     if (uSnowCover > 0.0) base = applySnow(base);
+#endif
     if(uUnlit) {pixel=vec4(applyFog(base+emission,vPosition),texel.a);return;}
     // Blended surfaces cannot enter the G-buffer; they are lit forward.
     if(deferLighting && uBlendMode == 0) {
@@ -420,19 +444,38 @@ float revealNoise(vec3 cell) {
 }
 void main() {
     if(surfaceSkip()) return;
+#ifndef LOW_END_GPU
     if(uDeferredResolve) {resolveDeferred();return;}
+#endif
     float progress=clamp(uRevealProgress,0.0,1.0);
     // Everything not deferred below is finished in this pass (G-buffer flag 2).
     gNormal=vec4(0.0,0.0,0.0,2.0);
     gEmission=vec4(0.0);
     gPosition=vec4(vPosition,1.0);
     gBaked=vec4(0.0);
+#ifndef LOW_END_GPU
     // Effects that change the colour after lighting (reveal, holograms) and the viewmodel stay forward.
     // Per-vertex shading models are already lit by the vertex stage, so they finish here too.
     deferLighting=uGBuffer && !uViewmodel && !shadingPerVertex && uHologram<0.5 && progress>=1.0;
-    if(uHologram>0.5 && progress<1.0) {
-        vec3 local=(uRevealSpace*vec4(vPosition,1.0)).xyz;
-        float height=clamp(local.y*0.5+0.5,0.0,1.0);
+#endif
+    bool hologram=uHologram>0.5 && progress<1.0;
+    if(!hologram && progress<=0.0) discard;
+    // Every renderer uses the same model-relative space, including skinned parts.
+    vec3 local=vec3(0.0);
+    float reveal=1.0,height=0.0,cells=0.0,field=0.0;
+    if(progress<1.0) {
+        local=(uRevealSpace*vec4(vPosition,1.0)).xyz;
+        reveal=clamp(progress/0.72,0.0,1.0);
+        height=clamp(local.y*0.5+0.5,0.0,1.0);
+        cells=revealNoise(floor(local*12.0));
+        field=height*0.65+cells*0.35;
+        if(!hologram && progress<0.72 && field>=reveal) discard;
+    }
+    // The material is shaded once and the hologram or reveal colours go over it: a copy of the (large) material code per
+    // effect made the shader several times slower on mobile GPUs.
+    shadeMaterial();
+    if(progress>=1.0) return;
+    if(hologram) {
         float scan=pow(0.5+0.5*sin(local.y*90.0-uTime*5.0),8.0);
         float rim=pow(1.0-abs(dot(normalize(vNormal),normalize(uEye-vPosition))),2.0);
         float pulse=0.5+0.5*sin(uTime*7.0);
@@ -440,23 +483,12 @@ void main() {
         // The whole silhouette exists immediately. A rising fill tracks the cooldown,
         // while the cyan shell stays visibly unfinished until it is fully revealed.
         float filled=1.0-smoothstep(progress-0.025,progress+0.025,height);
-        shadeMaterial();
         vec3 shell=vec3(0.025,0.32,0.55)+vec3(0.1,0.65,0.85)*(rim*0.6+scan*0.45);
         vec3 filling=mix(vec3(0.05,0.65,0.85),pixel.rgb,0.35+0.25*progress);
         pixel.rgb=mix(shell,filling,filled*0.8);
         pixel.rgb+=vec3(0.1,0.6,0.7)*finalPhase*(0.25+0.6*pulse+0.4*scan);
         return;
     }
-    if(progress<=0.0) discard;
-    if(progress>=1.0) {shadeMaterial();return;}
-    // Every renderer uses the same model-relative space, including skinned parts.
-    vec3 local=(uRevealSpace*vec4(vPosition,1.0)).xyz;
-    float reveal=clamp(progress/0.72,0.0,1.0);
-    float height=clamp(local.y*0.5+0.5,0.0,1.0);
-    float cells=revealNoise(floor(local*12.0));
-    float field=height*0.65+cells*0.35;
-    if(progress<0.72 && field>=reveal) discard;
-    shadeMaterial();
     float edge=1.0-smoothstep(0.0,0.065,abs(reveal-field));
     float scan=pow(0.5+0.5*sin(local.y*90.0-progress*35.0),8.0);
     vec3 energy=mix(vec3(0.06,0.55,0.95),vec3(0.75,1.0,1.0),cells*0.4+edge*0.6);

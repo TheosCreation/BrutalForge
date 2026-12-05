@@ -132,6 +132,7 @@ public sealed class PlayerHost : IDisposable
                 host.Dispose();
                 return null;
             }
+            Trace("startup splash finished");
             initializationWork?.GetAwaiter().GetResult();
             Trace("startup sequence and background work completed");
             return host;

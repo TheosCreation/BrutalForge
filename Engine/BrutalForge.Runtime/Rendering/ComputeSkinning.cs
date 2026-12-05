@@ -24,13 +24,9 @@ internal sealed unsafe class ComputeSkinning : IDisposable
             Logging.DebugConsole.Renderer.Warning($"GPU skinning disabled: SceneVertex is {Marshal.SizeOf<SceneVertex>()} bytes but the compute shader writes {OutputFloats * sizeof(float)}. Skinned meshes use slower CPU skinning until ComputeSkinning's shader matches the vertex layout.");
             return null;
         }
-        Span<int> version = stackalloc int[2];
-        GetIntegerv((GlEnum)0x821B, version[..1]);
-        GetIntegerv((GlEnum)0x821C, version[1..]);
-        if (version[0] < 4 || version[0] == 4 && version[1] < 3 || Native.glDispatchCompute == null
-            || Native.glMemoryBarrier == null || Native.glBindBufferBase == null)
+        if (!GpuCompute.Available(out var version))
         {
-            Logging.DebugConsole.Renderer.Warning($"GPU skinning unavailable on OpenGL {version[0]}.{version[1]} (needs 4.3 compute shaders); skinned meshes use slower CPU skinning.");
+            Logging.DebugConsole.Renderer.Warning($"GPU skinning unavailable on {version} (needs OpenGL 4.3 or OpenGL ES 3.1 compute shaders); skinned meshes use slower CPU skinning.");
             return null;
         }
         return new();

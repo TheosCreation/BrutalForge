@@ -12,7 +12,7 @@ namespace BrutalForge.Runtime.Physics;
 public abstract class SceneSimulation : PhysicsWorld, IRenderWorld
 {
     /// <summary>Seconds simulated per fixed step (Project Settings &gt; Physics).</summary>
-    public static float StepTime => PhysicsSettings.Current.FixedTimestep;
+    public static float StepTime => PhysicsSettings.Current.RuntimeTimestep;
 
     /// <summary>The loaded level; null while nothing is loaded.</summary>
     public SceneGeometry? Map { get; private set; }

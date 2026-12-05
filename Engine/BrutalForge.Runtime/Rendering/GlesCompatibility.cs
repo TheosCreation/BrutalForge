@@ -21,6 +21,8 @@ namespace BrutalForge.Runtime.Rendering;
 /// only fills).</item>
 /// <item>Instanced draws with a base instance (OpenGL 4.2) use GL_EXT_base_instance when the device has it; otherwise the
 /// per-instance vertex attributes are offset by the base instance for the draw.</item>
+/// <item>S3TC (BC1-BC3, cooked DDS) uploads are decoded to RGBA8 when the device lacks GL_EXT_texture_compression_s3tc
+/// (Mali, most Adreno and PowerVR GPUs).</item>
 /// <item>Desktop-only functions that have no emulation are cleared, so feature checks (<c>Native.glX == null</c>) take
 /// their fallback paths: glMultiDrawElementsIndirect (GPU-driven rendering draws batch by batch instead).</item>
 /// </list>
@@ -114,6 +116,8 @@ public static unsafe class GlesCompatibility
         OpenGl.Native.glGetQueryObjectui64v = timers ? getQueryObjectUi64Ext : &GetQueryObjectUi64;
         OpenGl.Native.glGetQueryObjectiv = timers ? getQueryObjectIExt : &GetQueryObjectI;
         OpenGl.Native.glPolygonMode = &PolygonMode;
+        InstallDesktopStateFilter();
+        InstallCompressedTextureFallback();
         OpenGl.Native.glMultiDrawElementsIndirect = null;
         OpenGl.Native.glMultiDrawArraysIndirect = null;
         InstallBaseInstance();
@@ -526,4 +530,162 @@ public static unsafe class GlesCompatibility
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void PolygonMode(GlFace face, GlEnum mode) { }
+
+    // ---- Desktop-only state ----
+
+    // BRUTAL's ImGui OpenGL backend saves and restores desktop-only state on every texture upload:
+    // glGetIntegerv(GL_POLYGON_MODE), glIsEnabled/glEnable/glDisable(GL_PRIMITIVE_RESTART). OpenGL ES rejects them with
+    // GL_INVALID_ENUM, which strict drivers (Mali) report as errors. GL_TEXTURE_CUBE_MAP_SEAMLESS is always on in ES 3.0+.
+    private const uint PolygonModeName = 0x0B40, PrimitiveRestart = 0x8F9D, CubeMapSeamless = 0x884F;
+    private static delegate* unmanaged[Cdecl]<GlEnum, int*, void> getIntegervDriver;
+    private static delegate* unmanaged[Cdecl]<GlEnum, Brutal.Bool8> isEnabledDriver;
+    private static delegate* unmanaged[Cdecl]<GlCapability, void> enableDriver;
+    private static delegate* unmanaged[Cdecl]<GlCapability, void> disableDriver;
+
+    private static void InstallDesktopStateFilter()
+    {
+        delegate* unmanaged[Cdecl]<GlEnum, int*, void> wrapGet = &GetIntegerv;
+        delegate* unmanaged[Cdecl]<GlEnum, Brutal.Bool8> wrapIsEnabled = &IsEnabled;
+        delegate* unmanaged[Cdecl]<GlCapability, void> wrapEnable = &Enable;
+        delegate* unmanaged[Cdecl]<GlCapability, void> wrapDisable = &Disable;
+        if (OpenGl.Native.glGetIntegerv != null && (nint)OpenGl.Native.glGetIntegerv != (nint)wrapGet)
+        {
+            getIntegervDriver = OpenGl.Native.glGetIntegerv;
+            OpenGl.Native.glGetIntegerv = wrapGet;
+        }
+        if (OpenGl.Native.glIsEnabled != null && (nint)OpenGl.Native.glIsEnabled != (nint)wrapIsEnabled)
+        {
+            isEnabledDriver = OpenGl.Native.glIsEnabled;
+            OpenGl.Native.glIsEnabled = wrapIsEnabled;
+        }
+        if (OpenGl.Native.glEnable != null && (nint)OpenGl.Native.glEnable != (nint)wrapEnable)
+        {
+            enableDriver = OpenGl.Native.glEnable;
+            OpenGl.Native.glEnable = wrapEnable;
+        }
+        if (OpenGl.Native.glDisable != null && (nint)OpenGl.Native.glDisable != (nint)wrapDisable)
+        {
+            disableDriver = OpenGl.Native.glDisable;
+            OpenGl.Native.glDisable = wrapDisable;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void GetIntegerv(GlEnum name, int* values)
+    {
+        if (name.Id == PolygonModeName)
+        {
+            // OpenGL ES only fills: GL_FILL for front and back.
+            values[0] = 0x1B02;
+            values[1] = 0x1B02;
+            return;
+        }
+        getIntegervDriver(name, values);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static Brutal.Bool8 IsEnabled(GlEnum capability) => capability.Id switch
+    {
+        PrimitiveRestart => false,
+        CubeMapSeamless => true,
+        _ => isEnabledDriver(capability)
+    };
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Enable(GlCapability capability)
+    {
+        if ((uint)capability is not (PrimitiveRestart or CubeMapSeamless))
+            enableDriver(capability);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Disable(GlCapability capability)
+    {
+        if ((uint)capability is not (PrimitiveRestart or CubeMapSeamless))
+            disableDriver(capability);
+    }
+
+    // ---- S3TC fallback ----
+
+    // Cooked textures are DXT1/DXT5 DDS. Most phone GPUs (Mali, Adreno, PowerVR) have no S3TC, and glCompressedTexImage2D
+    // fails with GL_INVALID_ENUM, leaving the texture empty. Without the extension the blocks are decoded to RGBA8 and
+    // uploaded with glTexImage2D: four (BC3) to eight (BC1) times the memory, but correct on every device.
+    private const uint CompressedRgbS3tcDxt1 = 0x83F0, CompressedRgbaS3tcDxt1 = 0x83F1, CompressedRgbaS3tcDxt3 = 0x83F2, CompressedRgbaS3tcDxt5 = 0x83F3;
+    private static delegate* unmanaged[Cdecl]<GlEnum, int, GlEnum, int, int, int, int, void*, void> compressedTexImage2D;
+
+    private static void InstallCompressedTextureFallback()
+    {
+        delegate* unmanaged[Cdecl]<GlEnum, int, GlEnum, int, int, int, int, void*, void> wrap = &CompressedTexImage2D;
+        if (OpenGl.Native.glCompressedTexImage2D == null || (nint)OpenGl.Native.glCompressedTexImage2D == (nint)wrap)
+            return;
+        if (GlesShaderTranslator.HasExtension("GL_EXT_texture_compression_s3tc") || GlesShaderTranslator.HasExtension("GL_NV_texture_compression_s3tc"))
+            return;
+        compressedTexImage2D = OpenGl.Native.glCompressedTexImage2D;
+        OpenGl.Native.glCompressedTexImage2D = wrap;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void CompressedTexImage2D(GlEnum target, int level, GlEnum internalFormat, int width, int height, int border, int imageSize, void* data)
+    {
+        if (internalFormat.Id is < CompressedRgbS3tcDxt1 or > CompressedRgbaS3tcDxt5 || data == null || width < 1 || height < 1)
+        {
+            compressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+            return;
+        }
+        var blockSize = internalFormat.Id is CompressedRgbS3tcDxt1 or CompressedRgbaS3tcDxt1 ? 8 : 16;
+        if (imageSize < (width + 3) / 4 * ((height + 3) / 4) * blockSize)
+        {
+            compressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+            return;
+        }
+        var pixels = DecodeS3tc(internalFormat.Id, width, height, new ReadOnlySpan<byte>(data, imageSize).ToArray());
+        const uint Rgba = 0x1908, Rgba8 = 0x8058, UnsignedByte = 0x1401;
+        // GL_UNPACK_ALIGNMENT does not matter: RGBA8 rows are always 4-byte aligned.
+        fixed (byte* p = pixels)
+            texImage2D(target, level, (int)Rgba8, width, height, 0, (GlEnum)Rgba, (GlEnum)UnsignedByte, p);
+    }
+
+    /// <summary>Decodes one S3TC level (GL_COMPRESSED_*_S3TC_DXT1/3/5) to tightly packed RGBA8.</summary>
+    internal static byte[] DecodeS3tc(uint format, int width, int height, byte[] blocks)
+    {
+        switch (format)
+        {
+            case CompressedRgbaS3tcDxt5:
+                return TextureCooker.Decompress(width, height, blocks, true);
+            case CompressedRgbaS3tcDxt1:
+                return TextureCooker.Decompress(width, height, blocks, false);
+            case CompressedRgbS3tcDxt1:
+            {
+                // The RGB format has no punch-through alpha: index 3 of a three-colour block is opaque black.
+                var pixels = TextureCooker.Decompress(width, height, blocks, false);
+                for (var i = 3; i < pixels.Length; i += 4)
+                    pixels[i] = 255;
+                return pixels;
+            }
+            default:
+            {
+                // DXT3: four-colour block like DXT5, explicit 4-bit alpha. Decode colour with a zeroed DXT5 alpha half,
+                // then write the explicit alpha.
+                var explicitAlpha = (byte[])blocks.Clone();
+                int bw = (width + 3) / 4, bh = (height + 3) / 4;
+                for (var b = 0; b < bw * bh; b++)
+                    explicitAlpha.AsSpan(b * 16, 8).Clear();
+                var pixels = TextureCooker.Decompress(width, height, explicitAlpha, true);
+                for (var by = 0; by < bh; by++)
+                for (var bx = 0; bx < bw; bx++)
+                {
+                    var alpha = blocks.AsSpan((by * bw + bx) * 16, 8);
+                    for (var i = 0; i < 16; i++)
+                    {
+                        int x = bx * 4 + i % 4, y = by * 4 + i / 4;
+                        if (x >= width || y >= height)
+                            continue;
+                        var nibble = alpha[i / 2] >> (i % 2 * 4) & 15;
+                        pixels[(y * width + x) * 4 + 3] = (byte)(nibble * 17);
+                    }
+                }
+                return pixels;
+            }
+        }
+    }
 }

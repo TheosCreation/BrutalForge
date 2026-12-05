@@ -8,11 +8,11 @@ public sealed partial class SceneRenderer
 {
     internal static readonly float4 ViewClearColor = new(0.035f, 0.045f, 0.065f, 1);
     /// <summary>
-    /// Where the current scene draw renders: its framebuffer, viewport and whether scissor and face culling are on, set by
+    /// Where the current scene draw renders: its framebuffer, viewport, scissor (on, and its box) and face culling, set by
     /// whoever starts the draw. Passes that change and restore this state (shadow maps, the deferred G-buffer) read it here:
     /// asking OpenGL (glGetIntegerv, glIsEnabled) makes threaded drivers wait for all queued work.
     /// </summary>
-    internal (uint Framebuffer, int4 Viewport, bool Scissor, bool CullFace) sceneTarget;
+    internal (uint Framebuffer, int4 Viewport, bool Scissor, int4 ScissorBox, bool CullFace) sceneTarget;
     private bool renderingWorldView;
 
     /// <summary>A perspective (or orthographic, when <paramref name="orthographicHeight"/> is positive) projection with OpenGL's [-1,1] clip depth.</summary>
@@ -84,7 +84,7 @@ public sealed partial class SceneRenderer
             ClearColor(ViewClearColor);
             Clear(GlClearBit.Color | GlClearBit.Depth);
             renderingPostWorld = true;
-            sceneTarget = (worldPostTarget.Framebuffer.Id, new int4(0, 0, size.X, size.Y), false, false);
+            sceneTarget = (worldPostTarget.Framebuffer.Id, new int4(0, 0, size.X, size.Y), false, new int4(0, 0, size.X, size.Y), false);
             DrawScene(world, eye, forward, up, projection, alpha, size, float4.Zero, grid);
             CheckFirstFrames();
             beforePost?.Invoke();
@@ -104,7 +104,7 @@ public sealed partial class SceneRenderer
     {
         var scale = Math.Clamp(quality, 0, 2) switch
         {
-            0 => .5f,
+            0 => DeviceClass.Tier == DeviceTier.Low ? .375f : .5f,
             1 => .75f,
             _ => 1f
         };

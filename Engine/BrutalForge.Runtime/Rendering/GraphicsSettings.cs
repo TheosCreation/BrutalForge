@@ -32,10 +32,16 @@ public sealed class GraphicsSettings
     /// </summary>
     public GraphicsLevel Reflections { get; set; } = GraphicsLevel.High;
 
-    /// <summary>The settings a fresh install starts with on this platform: lower on Android, where the GPU is shared with a phone's display and heat limits.</summary>
-    public static GraphicsSettings PlatformDefaults() => OperatingSystem.IsAndroid()
-        ? new() { Shadows = GraphicsLevel.Medium, Reflections = GraphicsLevel.Low }
-        : new();
+    /// <summary>
+    /// The settings a fresh install starts with on this device: lower on Android, where the GPU is shared with a phone's
+    /// display and heat limits, and off on a <see cref="DeviceTier.Low"/> device.
+    /// </summary>
+    public static GraphicsSettings PlatformDefaults() => DeviceClass.Tier switch
+    {
+        DeviceTier.Low => new() { Shadows = GraphicsLevel.Off, Reflections = GraphicsLevel.Off },
+        DeviceTier.Medium => new() { Shadows = GraphicsLevel.Medium, Reflections = GraphicsLevel.Low },
+        _ => new()
+    };
 
     /// <summary>Most reflection probes placed at the <see cref="Reflections"/> level (0 when off).</summary>
     public int MaxReflectionProbes => Reflections switch
