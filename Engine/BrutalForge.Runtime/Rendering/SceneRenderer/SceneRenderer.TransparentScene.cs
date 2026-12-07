@@ -1,13 +1,12 @@
 using System.Runtime.InteropServices;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Scenes;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -92,7 +91,7 @@ public sealed partial class SceneRenderer
             transparentParticles.Clear();
             transparentMeshes.Clear();
             DepthMask(true);
-            Disable(GlCapability.Blend);
+            Disable(Capability.Blend);
         }
     }
 }

@@ -1,10 +1,9 @@
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Scenes;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -29,7 +28,9 @@ public sealed partial class SceneRenderer
     private ClusterCuller? clusterCuller;
     private bool clusterCullerUnavailable;
     /// <summary>The pool is drawing this scene draw (supported, enabled and built).</summary>
-    internal bool StaticPoolActive => staticPool is { Groups.Length: > 0 } && Pipeline.GpuDrivenRendering && clusterCuller != null;
+    /// <summary>BRUTALFORGE_NO_GPU_DRIVEN=1 draws static geometry batch by batch whatever the pipeline asks (A/B checks).</summary>
+    private static readonly bool GpuDrivenDisabled = Environment.GetEnvironmentVariable("BRUTALFORGE_NO_GPU_DRIVEN") == "1";
+    internal bool StaticPoolActive => staticPool is { Groups.Length: > 0 } && Pipeline.GpuDrivenRendering && clusterCuller != null && !GpuDrivenDisabled;
     /// <summary>Clusters the last cull pass kept and tested (for statistics and tests).</summary>
     internal int ClustersTested => staticPool?.Clusters ?? 0;
 
@@ -56,7 +57,7 @@ public sealed partial class SceneRenderer
         public required (int First, int Count)[] GroupRanges { get; init; }
         public required GpuMesh[] Sources { get; init; }
         public required int Clusters { get; init; }
-        public GlBuffer ClusterBuffer, BatchBuffer, CommandBuffer, VisibilityBuffer;
+        public GpuBuffer ClusterBuffer, BatchBuffer, CommandBuffer, VisibilityBuffer;
         public uint[] BatchVisible = [];
         public int BatchVisibleStamp = -1;
         public bool BatchesUploaded;
@@ -220,18 +221,18 @@ public sealed partial class SceneRenderer
         pool.CommandBuffer = GenBuffer();
         pool.VisibilityBuffer = GenBuffer();
         var clusterArray = clusters.ToArray();
-        Native.glBindBuffer((GlEnum)ClusterCuller.Storage, pool.ClusterBuffer);
+        BindBuffer(ClusterCuller.Storage, pool.ClusterBuffer);
         fixed (StaticGeometryPool.Cluster* data = clusterArray)
-            Native.glBufferData((GlEnum)ClusterCuller.Storage, clusterArray.Length * sizeof(StaticGeometryPool.Cluster), data, (GlEnum)0x88E4);
-        Native.glBindBuffer((GlEnum)ClusterCuller.Storage, pool.BatchBuffer);
-        Native.glBufferData((GlEnum)ClusterCuller.Storage, pool.Sources.Length * sizeof(uint), null, (GlEnum)0x88E8);
-        Native.glBindBuffer((GlEnum)ClusterCuller.Storage, pool.CommandBuffer);
-        Native.glBufferData((GlEnum)ClusterCuller.Storage, clusterArray.Length * 20, null, (GlEnum)0x88EA);
+            BufferData(ClusterCuller.Storage, clusterArray.Length * sizeof(StaticGeometryPool.Cluster), data, (BufferUsageHint)0x88E4);
+        BindBuffer(ClusterCuller.Storage, pool.BatchBuffer);
+        BufferData(ClusterCuller.Storage, pool.Sources.Length * sizeof(uint), null, (BufferUsageHint)0x88E8);
+        BindBuffer(ClusterCuller.Storage, pool.CommandBuffer);
+        BufferData(ClusterCuller.Storage, clusterArray.Length * 20, null, (BufferUsageHint)0x88EA);
         // Nothing was visible "last frame": the first frame's second occlusion pass draws everything in view.
-        Native.glBindBuffer((GlEnum)ClusterCuller.Storage, pool.VisibilityBuffer);
+        BindBuffer(ClusterCuller.Storage, pool.VisibilityBuffer);
         fixed (uint* zeros = new uint[clusterArray.Length])
-            Native.glBufferData((GlEnum)ClusterCuller.Storage, clusterArray.Length * sizeof(uint), zeros, (GlEnum)0x88EA);
-        Native.glBindBuffer((GlEnum)ClusterCuller.Storage, default);
+            BufferData(ClusterCuller.Storage, clusterArray.Length * sizeof(uint), zeros, (BufferUsageHint)0x88EA);
+        BindBuffer(ClusterCuller.Storage, default);
         staticPool = pool;
     }
 
@@ -327,10 +328,10 @@ public sealed partial class SceneRenderer
         if (!changed && pool.BatchesUploaded)
             return;
         pool.BatchesUploaded = true;
-        Native.glBindBuffer((GlEnum)ClusterCuller.Storage, pool.BatchBuffer);
+        BindBuffer(ClusterCuller.Storage, pool.BatchBuffer);
         fixed (uint* data = pool.BatchVisible)
-            Native.glBufferSubData((GlEnum)ClusterCuller.Storage, 0, pool.BatchVisible.Length * sizeof(uint), data);
-        Native.glBindBuffer((GlEnum)ClusterCuller.Storage, default);
+            BufferSubData(ClusterCuller.Storage, 0, pool.BatchVisible.Length * sizeof(uint), data);
+        BindBuffer(ClusterCuller.Storage, default);
     }
 
     /// <summary>Whether <paramref name="mesh"/> is drawn by the pool in this scene draw.</summary>
@@ -342,6 +343,9 @@ public sealed partial class SceneRenderer
     /// <paramref name="cones"/>: back-facing clusters may be skipped (false for passes that draw both faces, such as
     /// shadow maps). Leaves the world program in use.
     /// </summary>
+    /// <summary>Skips static clusters whose triangles all face away (off to check that culling hides nothing visible).</summary>
+    internal bool ConeCulling = true;
+
     internal void DrawStaticPool(IRenderWorld world, ViewFrustum frustum, float3 eye, bool cones, OcclusionTest? occlusion = null, bool shadowPass = false)
     {
         if (!StaticPoolActive || staticPool is not { } pool)
@@ -352,7 +356,7 @@ public sealed partial class SceneRenderer
             frustum.CopyPlanes(planes);
         else
             planes.Fill(new(0, 0, 0, 1));
-        clusterCuller!.Cull(pool, planes, eye, cones && !mirroredView, occlusion, shadowPass);
+        clusterCuller!.Cull(pool, planes, eye, cones && ConeCulling && !mirroredView, occlusion, shadowPass);
         worldProgram.Use();
         Matrix("uModel", float4x4.Identity);
         foreach (var group in shadowPass ? pool.ShadowGroups : pool.Groups)

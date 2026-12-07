@@ -1,8 +1,7 @@
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -63,16 +62,16 @@ public sealed partial class SceneRenderer
             ApplyGameMaterial(material);
             if (material.Transparent)
             {
-                Enable(GlCapability.Blend);
-                BlendFunc(GL_SRC_ALPHA, material.Additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+                Enable(Capability.Blend);
+                BlendFunc(BlendFactor.SrcAlpha, material.Additive ? BlendFactor.One : BlendFactor.OneMinusSrcAlpha);
                 DepthMask(false);
             }
             WorldUniform(Uniform("uBakedLighting"), 0);
             WorldUniform(Uniform("uAlphaCutoff"), material.AlphaCutoff);
             WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
             WorldUniform(Uniform("uTint"), float3.One);
-            BindTexture(GL_TEXTURE_2D, texture);
-            FrontFace(source.Clockwise ^ projectileInstances[0].Pose.GetDeterminant() < 0 ? GlFrontFace.Clockwise : GlFrontFace.CounterClockwise);
+            BindTexture(TextureTarget.Texture2D, texture);
+            FrontFace(source.Clockwise ^ projectileInstances[0].Pose.GetDeterminant() < 0 ? FrontFaceMode.Clockwise : FrontFaceMode.CounterClockwise);
             WorldUniform(Uniform("uRigidInstances"), 1);
             pending.ProjectileInstances.Draw(CollectionsMarshal.AsSpan(projectileInstances));
             drawCalls++;
@@ -80,7 +79,7 @@ public sealed partial class SceneRenderer
             if (material.Transparent)
             {
                 DepthMask(true);
-                Disable(GlCapability.Blend);
+                Disable(Capability.Blend);
             }
             projectileInstances.Clear();
         }

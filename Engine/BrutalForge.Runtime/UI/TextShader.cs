@@ -1,25 +1,27 @@
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.UI;
 
 public sealed unsafe class TextShader : IDisposable
 {
-    private GlProgram program;
+    private GpuProgram program;
     public double? PresentationTime;
     private static readonly ImDrawCallback begin = Begin, end = End;
-    private static GlProgram previous;
-    private struct Parameters
+    private static GpuProgram previous;
+    internal struct Parameters
     {
-        public GlProgram Program; public float Time; public float2 Position, Size;
+        public GpuProgram Program; public float Time; public float2 Position, Size;
     }
+    /// <summary>The draw callbacks' addresses, by which the graphics layer's UI renderer recognises them.</summary>
+    internal static nint BeginCallback => System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(begin);
+    internal static nint EndCallback => System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(end);
     public void Initialize()
     {
-        using var vertex = CreateShader(GlShaderType.Vertex);
-        using var fragment = CreateShader(GlShaderType.Fragment);
+        using var vertex = CreateShader(ShaderType.Vertex);
+        using var fragment = CreateShader(ShaderType.Fragment);
         var source = Path.Combine(BrutalForge.Runtime.EnginePaths.Shaders, "ui-text.glsl");
         ShaderSourceLoader.Compile(vertex, source, ShaderStage.Vertex);
         ShaderSourceLoader.Compile(fragment, source, ShaderStage.Fragment);
@@ -40,8 +42,8 @@ public sealed unsafe class TextShader : IDisposable
     private static void Begin(ImDrawList* list, ImDrawCmd* command)
     {
         Span<int> current = stackalloc int[1];
-        GetIntegerv(GL_CURRENT_PROGRAM, current);
-        previous = new GlProgram((uint)current[0]);
+        GetIntegerv(StateQuery.CurrentProgram, current);
+        previous = new GpuProgram((uint)current[0]);
         var data = *(Parameters*)command->UserCallbackData;
         var shader = data.Program;
         shader.Use();

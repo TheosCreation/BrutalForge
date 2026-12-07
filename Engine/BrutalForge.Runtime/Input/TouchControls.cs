@@ -117,18 +117,29 @@ public sealed partial class TouchControls : IVirtualGamepad
     /// </summary>
     public void Update(GlfwWindow window, InputManager input, bool gameplay, bool controllerConnected)
     {
-        var show = Supported && gameplay && !controllerConnected;
+        var show = Supported && gameplay && !controllerConnected && !Editing;
         if (show != active)
         {
             active = show;
             Showing = show;
             fingers.Clear();
+        }
+        // Touches stay mouse clicks for menus, except while the controls or the layout editor read them directly.
+        if ((active || Editing) != rawTouches)
+        {
+            rawTouches = active || Editing;
             if (OperatingSystem.IsAndroid())
-                bf_android_set_touch_mouse(show ? 0 : 1);
+                bf_android_set_touch_mouse(rawTouches ? 0 : 1);
         }
         var size = window.Size;
         screen = new(size.X, size.Y);
         var count = OperatingSystem.IsAndroid() ? bf_android_get_touches(touches, touches.Length) : 0;
+        if (Editing)
+        {
+            state = default;
+            UpdateEditor(count);
+            return;
+        }
         if (!active)
         {
             state = default;
@@ -226,6 +237,11 @@ public sealed partial class TouchControls : IVirtualGamepad
     /// <summary>Draws the controls over the frame (inside the UI frame, before it renders).</summary>
     public unsafe void Draw()
     {
+        if (Editing)
+        {
+            DrawEditor();
+            return;
+        }
         if (!active)
             return;
         var draw = ImGui.GetForegroundDrawList(null);

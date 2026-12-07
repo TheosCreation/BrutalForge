@@ -1,9 +1,8 @@
 using Brutal.Numerics;
 using Brutal.ImGuiApi;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Splash Renderer.</summary>
@@ -20,16 +19,16 @@ public sealed class SplashRenderer : IDisposable
             var decoded = TextureImage.Decode(slide.Brutal ? RuntimeContent.Read(slide.Image) : File.ReadAllBytes(slide.Image));
             if (decoded.IsCompressed)
                 throw new InvalidDataException("Startup logos require PNG, JPEG, BMP or TGA images.");
-            Span<GlTexture> created = stackalloc GlTexture[1];
+            Span<GpuTexture> created = stackalloc GpuTexture[1];
             GenTextures(created);
             var texture = created[0];
-            BindTexture(GL_TEXTURE_2D, texture.Id);
+            BindTexture(TextureTarget.Texture2D, texture.Id);
             fixed (byte* pixels = decoded.Pixels)
-                TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, decoded.Width, decoded.Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
+                TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba8, decoded.Width, decoded.Height, 0, PixelLayout.Rgba, PixelType.UnsignedByte, pixels);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.ClampToEdge);
             image = (texture.Id, decoded.Width, decoded.Height);
             images[slide.Image] = image;
         }
@@ -41,7 +40,7 @@ public sealed class SplashRenderer : IDisposable
     public void Dispose()
     {
         foreach (var image in images.Values)
-            DeleteTextures([new GlTexture(image.Texture)]);
+            DeleteTextures([new GpuTexture(image.Texture)]);
         images.Clear();
     }
 }

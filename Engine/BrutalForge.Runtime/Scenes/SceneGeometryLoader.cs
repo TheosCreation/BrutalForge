@@ -22,6 +22,9 @@ public class SceneGeometryLoader
         throw new InvalidDataException("The scene needs an assets.json catalog.");
     }
 
+    /// <summary>Whether the level's lighting bake (<c>.bvl</c> beside it) is applied; off for baking it again.</summary>
+    public bool LoadLightingBake { get; init; } = true;
+
     public virtual SceneGeometry Load(string path)
     {
         var document = GameAssetCatalog.ReadDocument(path);
@@ -186,7 +189,8 @@ public class SceneGeometryLoader
             scene.Max = new(100);
         }
         SceneGeometryExtensions.Append(scene, document, catalog);
-        StaticLighting.TryLoad(scene, Path.ChangeExtension(path.EndsWith(".bfbin", StringComparison.OrdinalIgnoreCase) ? path[..^6] : path, ".bvl"));
+        if (LoadLightingBake)
+            StaticLighting.TryLoad(scene, Path.ChangeExtension(path.EndsWith(".bfbin", StringComparison.OrdinalIgnoreCase) ? path[..^6] : path, ".bvl"));
         Finish(scene, document, catalog);
         return scene;
     }

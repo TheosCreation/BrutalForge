@@ -51,6 +51,17 @@ public sealed class Slider : UiComponent
         return Binding.Set(events, source, Math.Clamp(value, Minimum, Maximum));
     }
 
+    public override string? Narration(UiDrawContext context)
+    {
+        var key = Binding.IsConfigured ? context.Id + "/value" : UiDrawHelpers.Value(context.Component, "binding");
+        var value = Binding.IsConfigured && context.Model.Events != null && !context.Preview
+            ? GetValue(context.Model.Events, context.Id) : context.Model.Get(key) is float number ? number : DefaultValue;
+        var span = Maximum - Minimum;
+        return span is > 0 and <= 1.0001f && Minimum >= 0
+            ? $"{(value - Minimum) / span * 100:0}%"
+            : value.ToString(span <= 10 ? "0.##" : "0", System.Globalization.CultureInfo.CurrentCulture);
+    }
+
     public override void Draw(UiDrawContext context)
     {
         var key = Binding.IsConfigured ? context.Id + "/value" : UiDrawHelpers.Value(context.Component, "binding");

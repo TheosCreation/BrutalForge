@@ -4,8 +4,8 @@ using Brutal.Numerics;
 using BrutalForge.Runtime.Text;
 using BrutalForge.Runtime.Projects;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
+using BrutalForge.Graphics;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Startup Configuration.</summary>
@@ -85,7 +85,7 @@ public static class StartupSplash
                     skipped = true;
                 Viewport(0, 0, size.X, size.Y);
                 ClearColor(new float4(slide.Background.X, slide.Background.Y, slide.Background.Z, 1));
-                Clear(Brutal.OpenGlApi.GlClearBit.Color);
+                Clear(BrutalForge.Graphics.ClearMask.Color);
                 var viewport = ImGui.GetMainViewport();
                 ImGui.SetNextWindowPos(viewport.Pos);
                 ImGui.SetNextWindowSize(viewport.Size);
@@ -118,7 +118,10 @@ public static class StartupSplash
                 ui.Render();
                 if (!shown)
                     FrameRendered?.Invoke(slide);
-                window.SwapBuffers();
+                if (BrutalForge.Graphics.GraphicsDevice.For(window) is { } graphics)
+                    graphics.EndFrame();
+                else
+                    window.SwapBuffers();
                 connection?.FramePresented();
                 if (!shown)
                 {

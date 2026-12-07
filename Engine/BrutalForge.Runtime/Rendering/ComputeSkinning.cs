@@ -1,14 +1,13 @@
 using System.Runtime.InteropServices;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 // Rest geometry stays resident. Only bone palettes cross the CPU/GPU boundary during playback.
 internal sealed unsafe class ComputeSkinning : IDisposable
 {
     private const uint Storage = 0x90D2;
-    private readonly GlProgram program;
+    private readonly GpuProgram program;
     internal int Dispatches
     {
         get; private set;
@@ -33,7 +32,7 @@ internal sealed unsafe class ComputeSkinning : IDisposable
     }
     private ComputeSkinning()
     {
-        using var shader = CreateShader(GlShaderType.Compute);
+        using var shader = CreateShader(ShaderType.Compute);
         ShaderSourceLoader.CompileSource(shader, Source, ShaderStage.Compute);
         program = CreateProgram();
         try
@@ -44,23 +43,23 @@ internal sealed unsafe class ComputeSkinning : IDisposable
     }
     public sealed class StorageBuffers : IDisposable
     {
-        internal readonly GlBuffer Rest = GenBuffer(), Palette = GenBuffer();
+        internal readonly GpuBuffer Rest = GenBuffer(), Palette = GenBuffer();
         internal readonly GameModel.SkinMatrix[] LastMatrices;
         internal long LastPoseRevision = -1;
         internal SceneMeshBuffer? LastDestination;
         internal StorageBuffers(GameModel.SkinPart part)
         {
             LastMatrices = new GameModel.SkinMatrix[part.Matrices.Length];
-            Native.glBindBuffer((GlEnum)Storage, Rest);
+            BindBuffer((BufferTarget)Storage, Rest);
             fixed (GameModel.SkinVertex* data = part.Vertices)
-                Native.glBufferData((GlEnum)Storage, part.Vertices.Length * Marshal.SizeOf<GameModel.SkinVertex>(), data, (GlEnum)0x88E4);
-            Native.glBindBuffer((GlEnum)Storage, Palette);
-            Native.glBufferData((GlEnum)Storage, part.Matrices.Length * Marshal.SizeOf<GameModel.SkinMatrix>(), null, (GlEnum)0x88E8);
-            Native.glBindBuffer((GlEnum)Storage, default);
+                BufferData((BufferTarget)Storage, part.Vertices.Length * Marshal.SizeOf<GameModel.SkinVertex>(), data, (BufferUsageHint)0x88E4);
+            BindBuffer((BufferTarget)Storage, Palette);
+            BufferData((BufferTarget)Storage, part.Matrices.Length * Marshal.SizeOf<GameModel.SkinMatrix>(), null, (BufferUsageHint)0x88E8);
+            BindBuffer((BufferTarget)Storage, default);
         }
         /// <summary>Rest vertices with normals averaged over coincident vertices, and their skinned output (see
         /// <see cref="DispatchOutlineNormals"/>); created when the part is first outlined.</summary>
-        internal GlBuffer OutlineRest, OutlineOutput;
+        internal GpuBuffer OutlineRest, OutlineOutput;
         public void Dispose()
         {
             DeleteBuffers([Rest, Palette]);
@@ -69,25 +68,25 @@ internal sealed unsafe class ComputeSkinning : IDisposable
         }
     }
     /// <summary>Skins <paramref name="part"/> into <paramref name="destination"/>, then makes <paramref name="restore"/> current (when given; otherwise the compute program stays in use).</summary>
-    internal void Dispatch(GameModel.SkinPart part, StorageBuffers storage, SceneMeshBuffer destination, GlProgram restore = default)
+    internal void Dispatch(GameModel.SkinPart part, StorageBuffers storage, SceneMeshBuffer destination, GpuProgram restore = default)
     {
         // Shared visuals can reuse the exact GPU result until a palette or CPU pose upload changes it.
         if (ReferenceEquals(storage.LastDestination, destination) && storage.LastPoseRevision == destination.PoseRevision
             && part.Matrices.AsSpan().SequenceEqual(storage.LastMatrices))
             return;
-        Native.glBindBuffer((GlEnum)Storage, storage.Palette);
+        BindBuffer((BufferTarget)Storage, storage.Palette);
         fixed (GameModel.SkinMatrix* data = part.Matrices)
-            Native.glBufferSubData((GlEnum)Storage, 0, part.Matrices.Length * Marshal.SizeOf<GameModel.SkinMatrix>(), data);
+            BufferSubData((BufferTarget)Storage, 0, part.Matrices.Length * Marshal.SizeOf<GameModel.SkinMatrix>(), data);
         program.Use();
         program.Uniform("uCount"u8, (uint)part.Vertices.Length);
-        Native.glBindBufferBase((GlEnum)Storage, 0, storage.Rest);
-        Native.glBindBufferBase((GlEnum)Storage, 1, storage.Palette);
-        Native.glBindBufferBase((GlEnum)Storage, 2, destination.VertexBuffer);
-        Native.glDispatchCompute((uint)((part.Vertices.Length + 63) / 64), 1, 1);
-        Native.glMemoryBarrier((GlBitfield)0x2001);
+        BindBufferBase((BufferTarget)Storage, 0, storage.Rest);
+        BindBufferBase((BufferTarget)Storage, 1, storage.Palette);
+        BindBufferBase((BufferTarget)Storage, 2, destination.VertexBuffer);
+        DispatchCompute((uint)((part.Vertices.Length + 63) / 64), 1, 1);
+        MemoryBarrier((MemoryBarrierMask)0x2001);
         for (uint i = 0; i < 3; i++)
-            Native.glBindBufferBase((GlEnum)Storage, i, default);
-        Native.glBindBuffer((GlEnum)Storage, default);
+            BindBufferBase((BufferTarget)Storage, i, default);
+        BindBuffer((BufferTarget)Storage, default);
         if (restore.Id != 0)
             restore.Use();
         Dispatches++;
@@ -101,7 +100,7 @@ internal sealed unsafe class ComputeSkinning : IDisposable
     /// bone weights, so this equals averaging the posed normals: outline hulls extrude along it and stay closed at hard
     /// edges. Call after <see cref="Dispatch"/> for the same pose, which leaves the bone palette uploaded.
     /// </summary>
-    internal GlBuffer DispatchOutlineNormals(GameModel.SkinPart part, StorageBuffers storage)
+    internal GpuBuffer DispatchOutlineNormals(GameModel.SkinPart part, StorageBuffers storage)
     {
         var length = part.Vertices.Length;
         if (storage.OutlineRest.Id == 0)
@@ -120,23 +119,23 @@ internal sealed unsafe class ComputeSkinning : IDisposable
                 rest[i] = part.Vertices[i] with { Normal = new(normals[i].X, normals[i].Y, normals[i].Z, 0) };
             storage.OutlineRest = GenBuffer();
             storage.OutlineOutput = GenBuffer();
-            Native.glBindBuffer((GlEnum)Storage, storage.OutlineRest);
+            BindBuffer((BufferTarget)Storage, storage.OutlineRest);
             fixed (GameModel.SkinVertex* data = rest)
-                Native.glBufferData((GlEnum)Storage, length * Marshal.SizeOf<GameModel.SkinVertex>(), data, (GlEnum)0x88E4);
-            Native.glBindBuffer((GlEnum)Storage, storage.OutlineOutput);
-            Native.glBufferData((GlEnum)Storage, length * OutputFloats * sizeof(float), null, (GlEnum)0x88EA);
-            Native.glBindBuffer((GlEnum)Storage, default);
+                BufferData((BufferTarget)Storage, length * Marshal.SizeOf<GameModel.SkinVertex>(), data, (BufferUsageHint)0x88E4);
+            BindBuffer((BufferTarget)Storage, storage.OutlineOutput);
+            BufferData((BufferTarget)Storage, length * OutputFloats * sizeof(float), null, (BufferUsageHint)0x88EA);
+            BindBuffer((BufferTarget)Storage, default);
         }
         // Leaves the compute program in use: the caller draws the outline with its own program next.
         program.Use();
         program.Uniform("uCount"u8, (uint)length);
-        Native.glBindBufferBase((GlEnum)Storage, 0, storage.OutlineRest);
-        Native.glBindBufferBase((GlEnum)Storage, 1, storage.Palette);
-        Native.glBindBufferBase((GlEnum)Storage, 2, storage.OutlineOutput);
-        Native.glDispatchCompute((uint)((length + 63) / 64), 1, 1);
-        Native.glMemoryBarrier((GlBitfield)0x2001);
+        BindBufferBase((BufferTarget)Storage, 0, storage.OutlineRest);
+        BindBufferBase((BufferTarget)Storage, 1, storage.Palette);
+        BindBufferBase((BufferTarget)Storage, 2, storage.OutlineOutput);
+        DispatchCompute((uint)((length + 63) / 64), 1, 1);
+        MemoryBarrier((MemoryBarrierMask)0x2001);
         for (uint i = 0; i < 3; i++)
-            Native.glBindBufferBase((GlEnum)Storage, i, default);
+            BindBufferBase((BufferTarget)Storage, i, default);
         Dispatches++;
         return storage.OutlineOutput;
     }

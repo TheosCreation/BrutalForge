@@ -1,5 +1,4 @@
-using Brutal.OpenGlApi;
-
+using BrutalForge.Graphics;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Measures GPU frame duration with asynchronous OpenGL timestamp queries.</summary>
@@ -7,7 +6,7 @@ namespace BrutalForge.Runtime.Rendering;
 public sealed class GpuFrameTimer : IDisposable
 {
     private const int QueryResultAvailable = 0x8867, QueryResult = 0x8866, Timestamp = 0x8E28;
-    private readonly GlQuery[] starts = new GlQuery[4], ends = new GlQuery[4];
+    private readonly GpuQuery[] starts = new GpuQuery[4], ends = new GpuQuery[4];
     private readonly bool[] pending = new bool[4];
     private int next;
     /// <summary>Last completed GPU measurement, or NaN until a result becomes available.</summary>
@@ -15,8 +14,8 @@ public sealed class GpuFrameTimer : IDisposable
     /// <summary>Allocates timestamp queries on the current OpenGL context.</summary>
     public GpuFrameTimer()
     {
-        OpenGl.GenQueries(starts);
-        OpenGl.GenQueries(ends);
+        Gpu.GenQueries(starts);
+        Gpu.GenQueries(ends);
     }
     /// <summary>Polls completed results and returns a query slot, or -1 when disabled or busy.</summary>
     public int BeginFrame(bool enabled)
@@ -29,7 +28,7 @@ public sealed class GpuFrameTimer : IDisposable
             var slot = (next + offset) % pending.Length;
             if (pending[slot])
                 continue;
-            OpenGl.QueryCounter(starts[slot].Id, (GlEnum)Timestamp);
+            Gpu.QueryCounter(starts[slot]);
             return slot;
         }
         return -1;
@@ -39,7 +38,7 @@ public sealed class GpuFrameTimer : IDisposable
     {
         if (slot < 0)
             return;
-        OpenGl.QueryCounter(ends[slot].Id, (GlEnum)Timestamp);
+        Gpu.QueryCounter(ends[slot]);
         pending[slot] = true;
         next = (slot + 1) % pending.Length;
     }
@@ -52,11 +51,11 @@ public sealed class GpuFrameTimer : IDisposable
         {
             if (!pending[slot])
                 continue;
-            OpenGl.GetQueryObjectiv(ends[slot].Id, (GlEnum)QueryResultAvailable, available);
+            Gpu.GetQueryObjectiv(ends[slot].Id, BrutalForge.Graphics.QueryResult.ResultAvailable, available);
             if (available[0] == 0)
                 continue;
-            OpenGl.GetQueryObjectui64v(starts[slot].Id, (GlEnum)QueryResult, start);
-            OpenGl.GetQueryObjectui64v(ends[slot].Id, (GlEnum)QueryResult, end);
+            Gpu.GetQueryObjectui64v(starts[slot].Id, BrutalForge.Graphics.QueryResult.Result, start);
+            Gpu.GetQueryObjectui64v(ends[slot].Id, BrutalForge.Graphics.QueryResult.Result, end);
             Milliseconds = (float)((end[0] - start[0]) / 1_000_000d);
             pending[slot] = false;
         }
@@ -64,7 +63,7 @@ public sealed class GpuFrameTimer : IDisposable
     /// <summary>Releases queries on their owning OpenGL context.</summary>
     public void Dispose()
     {
-        OpenGl.DeleteQueries(starts);
-        OpenGl.DeleteQueries(ends);
+        Gpu.DeleteQueries(starts);
+        Gpu.DeleteQueries(ends);
     }
 }

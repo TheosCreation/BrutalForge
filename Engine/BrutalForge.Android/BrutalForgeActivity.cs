@@ -25,13 +25,16 @@ namespace BrutalForge.Android;
 /// becomes <see cref="EnginePaths.ContentRoot"/>.
 /// </para>
 /// </remarks>
-public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, global::Android.Hardware.Input.InputManager.IInputDeviceListener
+public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, global::Android.Hardware.Input.InputManager.IInputDeviceListener,
+    global::Android.Hardware.Display.DisplayManager.IDisplayListener, View.IOnApplyWindowInsetsListener
 {
     private const string LogTag = "BrutalForge";
     private SurfaceView? surfaceView;
     // One player per process: Android recreates the activity (screen on/off, multi-window) while the game keeps running.
     private static Thread? gameThread;
     private readonly Dictionary<int, GamepadState> gamepads = [];
+    // The highest refresh rate the display offers at its current resolution; 0 until known.
+    private float highestRefreshRate;
 
     /// <summary>The activity on screen, or null before the first one is created. Android recreates the activity while the game
     /// keeps running, so plugins that need an <see cref="Activity"/> (sign-in, platform UI) read this each time.</summary>
@@ -49,6 +52,20 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
     /// <summary>Command-line arguments for the player.</summary>
     protected virtual string[] PlayerArguments => [];
 
+    /// <summary>The intent action Firebase Test Lab uses to start a Game Loop test.</summary>
+    public const string TestLoopAction = "com.google.intent.action.TEST_LOOP";
+
+    /// <summary>
+    /// Extra player arguments for Game Loop test <paramref name="scenario"/> (1-based, Test Lab's <c>--scenario-numbers</c>),
+    /// for example a level to load. Return an empty array for scenarios the game does not define.
+    /// </summary>
+    protected virtual string[] TestLoopArguments(int scenario) => [];
+
+    /// <summary>How long a Game Loop test runs, counted from launch (content unpacking included), before the app closes itself.</summary>
+    protected virtual int TestLoopSeconds => 120;
+
+    private static string[]? playerArguments;
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
@@ -58,13 +75,18 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
         ApplyIntentEnvironment();
         Window?.AddFlags(WindowManagerFlags.KeepScreenOn | WindowManagerFlags.Fullscreen);
         RequestHighestRefreshRate();
+        (GetSystemService(DisplayService) as global::Android.Hardware.Display.DisplayManager)?.RegisterDisplayListener(this, null);
+        ReportRefreshRate();
         surfaceView = new GameSurfaceView(this) { Focusable = true, FocusableInTouchMode = true };
         surfaceView.Holder?.AddCallback(this);
+        surfaceView.SetOnApplyWindowInsetsListener(this);
         SetContentView(surfaceView);
         surfaceView.RequestFocus();
         HideSystemBars();
         if (gameThread != null)
             return;
+        playerArguments = PlayerArguments;
+        StartTestLoop();
         // A big stack: the desktop main thread has 8 MB and deep scene loading relies on it.
         gameThread = new Thread(GameMain, 16 * 1024 * 1024) { Name = "BrutalForge game" };
         gameThread.Start();
@@ -83,8 +105,13 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
             Trace($"content ready in {content}");
             EnginePaths.UseContentRoot(content);
             Directory.SetCurrentDirectory(content);
+            // Content-relative file arguments (Game Loop scenarios) become absolute under the content root. Resolving them
+            // against the working folder would give /data/data/... (symlinks resolved), which games compare unequal to
+            // the content root's /data/user/0/... paths.
+            if (playerArguments != null)
+                playerArguments = [.. playerArguments.Select(arg => !Path.IsPathRooted(arg) && File.Exists(Path.Combine(content, arg)) ? Path.Combine(content, arg) : arg)];
             Trace("starting the player");
-            RunPlayer(PlayerArguments);
+            RunPlayer(playerArguments ?? PlayerArguments);
             Trace("the player exited");
         }
         catch (Exception error)
@@ -103,6 +130,34 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
     {
         FinishAndRemoveTask();
         global::Android.OS.Process.KillProcess(global::Android.OS.Process.MyPid());
+    }
+
+    /// <summary>
+    /// Firebase Test Lab Game Loop tests start the activity with <see cref="TestLoopAction"/> and a <c>scenario</c> extra. The
+    /// player then gets that scenario's <see cref="TestLoopArguments"/>, logs frame figures to logcat every 2 seconds
+    /// (BRUTALFORGE_FRAME_LOG) and the app closes after <see cref="TestLoopSeconds"/>, which ends the test.
+    /// </summary>
+    private void StartTestLoop()
+    {
+        if (Intent?.Action != TestLoopAction)
+            return;
+        var scenario = Intent.GetIntExtra("scenario", 1);
+        // Scenario entries of the form BRUTALFORGE_NAME=value set environment variables (renderer switches, diagnostics).
+        var arguments = TestLoopArguments(scenario);
+        foreach (var setting in arguments.Where(arg => arg.StartsWith("BRUTALFORGE_", StringComparison.Ordinal) && arg.Contains('=')))
+        {
+            var split = setting.IndexOf('=');
+            System.Environment.SetEnvironmentVariable(setting[..split], setting[(split + 1)..]);
+        }
+        playerArguments = [.. PlayerArguments, .. arguments.Where(arg => !(arg.StartsWith("BRUTALFORGE_", StringComparison.Ordinal) && arg.Contains('=')))];
+        if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("BRUTALFORGE_FRAME_LOG")))
+            System.Environment.SetEnvironmentVariable("BRUTALFORGE_FRAME_LOG", "2");
+        Trace($"Game Loop test scenario {scenario}: {string.Join(' ', arguments)}; closing in {TestLoopSeconds} s");
+        new Handler(Looper.MainLooper!).PostDelayed(() =>
+        {
+            Trace("Game Loop test finished");
+            Exit();
+        }, TestLoopSeconds * 1000L);
     }
 
     /// <summary>
@@ -289,6 +344,9 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
     protected override void OnResume()
     {
         base.OnResume();
+        // Some vendors drop the app's display mode request while it is in the background.
+        RequestHighestRefreshRate();
+        ReportRefreshRate();
         AndroidPlatform.SetFocus(1);
         Runtime.Audio.AudioEngine.SetOutputSuspended(false);
         // Controllers count as connected as soon as Android reports them, so the game can switch to them (and hide the
@@ -296,6 +354,21 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
         DeviceManager?.RegisterInputDeviceListener(this, null);
         foreach (var id in InputDevice.GetDeviceIds() ?? [])
             OnInputDeviceAdded(id);
+        ReportKeyboards();
+    }
+
+    /// <summary>
+    /// Tells the engine whether a hardware keyboard is attached (<see cref="Runtime.Input.PhysicalKeyboard"/>): a full
+    /// (alphabetic) one that is not the phone's own virtual or built-in keys.
+    /// </summary>
+    private static void ReportKeyboards()
+    {
+        var attached = false;
+        foreach (var id in InputDevice.GetDeviceIds() ?? [])
+            if (InputDevice.GetDevice(id) is { IsVirtual: false } device && device.KeyboardType == InputKeyboardType.Alphabetic
+                && (!OperatingSystem.IsAndroidVersionAtLeast(29) || device.IsExternal))
+                attached = true;
+        Runtime.Input.PhysicalKeyboard.Report(attached);
     }
 
     private global::Android.Hardware.Input.InputManager? DeviceManager => GetSystemService(InputService) as global::Android.Hardware.Input.InputManager;
@@ -307,15 +380,17 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
         if (InputDevice.GetDevice(deviceId) is { } device && AndroidInputMapping.IsGamepad(device) && !device.IsVirtual
             && (!OperatingSystem.IsAndroidVersionAtLeast(29) || device.IsExternal))
             Gamepad(device).Publish();
+        ReportKeyboards();
     }
 
     public void OnInputDeviceRemoved(int deviceId)
     {
         if (gamepads.Remove(deviceId, out var pad))
             pad.Disconnect();
+        ReportKeyboards();
     }
 
-    public void OnInputDeviceChanged(int deviceId) { }
+    public void OnInputDeviceChanged(int deviceId) => ReportKeyboards();
 
     /// <summary>Shows or hides the on-screen keyboard for the game's text fields (UI thread).</summary>
     internal void SetKeyboardVisible(bool visible)
@@ -346,6 +421,7 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
     {
         if (ReferenceEquals(Current, this))
             Current = null;
+        (GetSystemService(DisplayService) as global::Android.Hardware.Display.DisplayManager)?.UnregisterDisplayListener(this);
         if (IsFinishing)
             AndroidPlatform.RequestClose();
         base.OnDestroy();
@@ -354,8 +430,10 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
     public override void OnConfigurationChanged(Configuration newConfig) => base.OnConfigurationChanged(newConfig);
 
     /// <summary>
-    /// Android runs apps at 60 Hz unless they ask for more, even on 120/144 Hz panels and with vsync off. Pick the display
-    /// mode with the highest refresh rate at the current resolution.
+    /// Android runs apps at 60 Hz unless they ask for more, even on 120/144/165 Hz panels and with vsync off. Pick the
+    /// display mode with the highest refresh rate at the current resolution. The game surface also votes for that rate
+    /// (<see cref="RequestSurfaceFrameRate"/>): on Android 11+ the per-surface vote is what the refresh rate policy follows.
+    /// Vsync then caps the game at the panel's rate; with vsync off the game runs uncapped.
     /// </summary>
     private void RequestHighestRefreshRate()
     {
@@ -368,14 +446,121 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
         foreach (var mode in modes)
             if (mode.PhysicalWidth == current.PhysicalWidth && mode.PhysicalHeight == current.PhysicalHeight && mode.RefreshRate > best.RefreshRate)
                 best = mode;
-        if (best.ModeId == current.ModeId && window.Attributes?.PreferredDisplayModeId == best.ModeId)
-            return;
+        highestRefreshRate = best.RefreshRate;
         var attributes = window.Attributes;
-        if (attributes == null)
+        if (attributes == null || (attributes.PreferredDisplayModeId == best.ModeId && attributes.PreferredRefreshRate == best.RefreshRate))
             return;
         attributes.PreferredDisplayModeId = best.ModeId;
+        attributes.PreferredRefreshRate = best.RefreshRate;
         window.Attributes = attributes;
-        Trace($"display mode {best.PhysicalWidth}x{best.PhysicalHeight} @ {best.RefreshRate:0} Hz");
+        Trace($"display mode {best.PhysicalWidth}x{best.PhysicalHeight} @ {best.RefreshRate:0} Hz (current {current.RefreshRate:0} Hz)");
+    }
+
+    /// <summary>
+    /// Tells the engine the rate the panel runs at now (<see cref="Runtime.Rendering.DisplayRefreshRate"/>). It can differ from
+    /// the mode requested: the system or a vendor's game mode (Red Magic's Game Space pins games to 60 Hz unless the
+    /// player picks more) has the last word, and may change it while the game runs.
+    /// </summary>
+    private void ReportRefreshRate()
+    {
+        var display = OperatingSystem.IsAndroidVersionAtLeast(30) ? Display : WindowManager?.DefaultDisplay;
+        if (display != null)
+            Runtime.Rendering.DisplayRefreshRate.Report(display.RefreshRate);
+    }
+
+    void global::Android.Hardware.Display.DisplayManager.IDisplayListener.OnDisplayChanged(int displayId) => ReportRefreshRate();
+
+    /// <summary>
+    /// Tells the engine which edges of the game's window the screen cuts (<see cref="Runtime.Rendering.DisplaySafeArea"/>):
+    /// camera cut-outs and, on Android 12+, rounded corners. A corner of radius r centred at (cx, cy) clips a top left
+    /// rectangle unless it starts at least cx - r/sqrt(2) across and cy - r/sqrt(2) down; the other corners mirror that.
+    /// </summary>
+    /// <remarks>
+    /// Read from the window's root insets whenever the surface changes size: the decor view can consume dispatched insets
+    /// before they reach the game's view, so the listener alone may never run.
+    /// </remarks>
+    WindowInsets View.IOnApplyWindowInsetsListener.OnApplyWindowInsets(View view, WindowInsets insets)
+    {
+        ReportSafeArea(insets, view.Width, view.Height);
+        return view.OnApplyWindowInsets(insets) ?? insets;
+    }
+
+    private void ReportSafeArea(WindowInsets? insets, int viewWidth, int viewHeight)
+    {
+        if (insets == null || viewWidth <= 0 || viewHeight <= 0)
+        {
+            Trace($"safe area unknown (insets {(insets == null ? "missing" : "present")}, view {viewWidth}x{viewHeight})");
+            return;
+        }
+        try
+        {
+            float left = 0, top = 0, right = 0, bottom = 0;
+            if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                var cutout = insets.GetInsetsIgnoringVisibility(WindowInsets.Type.DisplayCutout());
+                (left, top, right, bottom) = (cutout.Left, cutout.Top, cutout.Right, cutout.Bottom);
+            }
+            else if (OperatingSystem.IsAndroidVersionAtLeast(28) && insets.DisplayCutout is { } cutout)
+                (left, top, right, bottom) = (cutout.SafeInsetLeft, cutout.SafeInsetTop, cutout.SafeInsetRight, cutout.SafeInsetBottom);
+            if (OperatingSystem.IsAndroidVersionAtLeast(31))
+            {
+                const float Diagonal = 0.70710678f;
+                float width = viewWidth, height = viewHeight;
+                void Corner(RoundedCornerPosition position, bool atLeft, bool atTop)
+                {
+                    if (insets.GetRoundedCorner((int)position) is not { } corner || corner.Center is not { } centre)
+                        return;
+                    var reach = corner.Radius * Diagonal;
+                    var across = atLeft ? centre.X - reach : width - (centre.X + reach);
+                    var down = atTop ? centre.Y - reach : height - (centre.Y + reach);
+                    if (atLeft) left = Math.Max(left, across); else right = Math.Max(right, across);
+                    if (atTop) top = Math.Max(top, down); else bottom = Math.Max(bottom, down);
+                }
+                Corner(RoundedCornerPosition.TopLeft, true, true);
+                Corner(RoundedCornerPosition.TopRight, false, true);
+                Corner(RoundedCornerPosition.BottomLeft, true, false);
+                Corner(RoundedCornerPosition.BottomRight, false, false);
+            }
+            Runtime.Rendering.DisplaySafeArea.Report(left, top, right, bottom, viewWidth, viewHeight);
+            Trace($"safe area insets {left:0} {top:0} {right:0} {bottom:0} of {viewWidth}x{viewHeight}");
+        }
+        catch (Exception error)
+        {
+            Log.Warn(LogTag, $"Could not read the window insets: {error.Message}");
+        }
+    }
+    void global::Android.Hardware.Display.DisplayManager.IDisplayListener.OnDisplayAdded(int displayId) { }
+    void global::Android.Hardware.Display.DisplayManager.IDisplayListener.OnDisplayRemoved(int displayId) { }
+
+    /// <summary>
+    /// Asks the compositor to run the display at <see cref="highestRefreshRate"/> while <paramref name="surface"/> (a JNI
+    /// reference to the game's android.view.Surface) is shown. Android 11+; earlier versions only use the display mode.
+    /// </summary>
+    private void RequestSurfaceFrameRate(nint surface)
+    {
+        if (highestRefreshRate <= 0 || !OperatingSystem.IsAndroidVersionAtLeast(30))
+            return;
+        var surfaceClass = JNIEnv.GetObjectClass(surface);
+        try
+        {
+            // Surface.FRAME_RATE_COMPATIBILITY_DEFAULT (0): the app renders at this rate. CHANGE_FRAME_RATE_ALWAYS (1):
+            // switch even when the change is visible (games prefer the higher rate over a seamless switch).
+            if (OperatingSystem.IsAndroidVersionAtLeast(31))
+                JNIEnv.CallVoidMethod(surface, JNIEnv.GetMethodID(surfaceClass, "setFrameRate", "(FII)V"),
+                    new JValue(highestRefreshRate), new JValue(0), new JValue(1));
+            else
+                JNIEnv.CallVoidMethod(surface, JNIEnv.GetMethodID(surfaceClass, "setFrameRate", "(FI)V"),
+                    new JValue(highestRefreshRate), new JValue(0));
+            Trace($"surface frame rate {highestRefreshRate:0} Hz");
+        }
+        catch (Java.Lang.Throwable error)
+        {
+            Trace($"surface frame rate request failed: {error.Message}");
+        }
+        finally
+        {
+            JNIEnv.DeleteLocalRef(surfaceClass);
+        }
     }
 
     // ---- Surface ----
@@ -386,6 +571,8 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
     {
         HandSurface(holder);
         AndroidPlatform.WindowResized();
+        // The safe area is measured against the surface's size, which may not have been known when the insets first arrived.
+        ReportSafeArea(surfaceView?.RootWindowInsets, width, height);
     }
 
     public void SurfaceDestroyed(ISurfaceHolder holder) => AndroidPlatform.SetWindow(0, 0);
@@ -399,6 +586,7 @@ public abstract class BrutalForgeActivity : Activity, ISurfaceHolderCallback, gl
         JNIEnv.DeleteLocalRef(holderClass);
         if (surface == 0)
             return;
+        RequestSurfaceFrameRate(surface);
         var window = AndroidPlatform.ANativeWindow_fromSurface(JNIEnv.Handle, surface);
         JNIEnv.DeleteLocalRef(surface);
         if (window == 0)

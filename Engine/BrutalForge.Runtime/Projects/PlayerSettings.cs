@@ -78,6 +78,21 @@ public sealed class PlayerSettings
     public string PhysicsBackend2DId = "box2d";
     /// <summary>The project's render pipeline asset id (rendering path, shading model, lights); empty uses the built-in forward Lambert pipeline.</summary>
     public string RenderPipeline = "";
+    /// <summary>
+    /// Render pipelines that replace <see cref="RenderPipeline"/> on one platform, keyed by a <see cref="RenderPlatforms"/>
+    /// name (for example a forward pipeline for phones, whose tile-based GPUs pay heavily for a deferred G-buffer).
+    /// </summary>
+    public Dictionary<string, string> PlatformRenderPipelines { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Platform names a render pipeline override can name, as <see cref="CurrentPlatform"/> reports them.</summary>
+    public static readonly string[] RenderPlatforms = ["windows", "linux", "macos", "android", "ios"];
+    /// <summary>The platform this process runs on, as a <see cref="RenderPlatforms"/> name.</summary>
+    public static string CurrentPlatform => OperatingSystem.IsAndroid() ? "android" : OperatingSystem.IsIOS() ? "ios"
+        : OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
+    /// <summary>The render pipeline asset id <paramref name="platform"/> uses: its override, otherwise <see cref="RenderPipeline"/>.</summary>
+    public string RenderPipelineFor(string platform)
+        => PlatformRenderPipelines.TryGetValue(platform, out var pipeline) && pipeline.Length > 0 ? pipeline : RenderPipeline;
+    /// <summary>Every render pipeline asset id the settings name: the default and each platform's (builds include them all).</summary>
+    public IEnumerable<string> AllRenderPipelines => PlatformRenderPipelines.Values.Prepend(RenderPipeline).Where(id => id.Length > 0).Distinct();
     /// <summary>The Input Actions asset (catalog ID or asset-root path) the engine binds when a player starts; empty: none.</summary>
     public string InputActions = "";
     /// <summary>Control-scheme groups players may rebind, separated by ';' (e.g. Keyboard&amp;Mouse). Other groups' bindings are fixed. Empty: all rebindable.</summary>
@@ -140,13 +155,21 @@ public sealed class PlayerSettings
     public static string ReadRenderPipeline(string projectRoot)
     {
         var path = Documents.AssetDocument.ResolvePath(Path.Combine(projectRoot, "ProjectSettings", "Player.json"));
-        return File.Exists(path) ? (string?)GameProject.ReadDocument(path).Child("rendering")?.Property("pipeline") ?? "" : "";
+        return File.Exists(path) ? RenderPipelineFor(GameProject.ReadDocument(path).Child("rendering"), CurrentPlatform) : "";
+    }
+
+    private static string RenderPipelineFor(AssetNode? rendering, string platform)
+    {
+        var platformPipeline = rendering?.Children("platform")
+            .FirstOrDefault(node => string.Equals((string?)node.Property("name"), platform, StringComparison.OrdinalIgnoreCase));
+        return (string?)platformPipeline?.Property("pipeline") is { Length: > 0 } id ? id : (string?)rendering?.Property("pipeline") ?? "";
     }
     /// <summary>
     /// Saves only the render pipeline selection into existing Player Settings, leaving every other saved value as it is, so
     /// choosing a pipeline applies at once (editor views watch this file). Returns false when there is no settings file yet.
     /// </summary>
-    public static bool WriteRenderPipeline(GameProject project, string pipeline)
+    /// <param name="platform">A <see cref="RenderPlatforms"/> name to set that platform's override (empty removes it); null sets the default pipeline.</param>
+    public static bool WriteRenderPipeline(GameProject project, string pipeline, string? platform = null)
     {
         var path = Documents.AssetDocument.ResolvePath(PathFor(project));
         if (!File.Exists(path))
@@ -154,10 +177,18 @@ public sealed class PlayerSettings
         var xml = GameProject.ReadDocument(path);
         if (xml.Name != "player-settings" || (int?)xml.Property("version") != 1)
             return false;
-        if (xml.Child("rendering") is { } rendering)
+        if (xml.Child("rendering") is not { } rendering)
+            xml.Add(rendering = new AssetNode("rendering", new AssetProperty("pipeline", "")));
+        if (platform == null)
             rendering.SetProperty("pipeline", pipeline);
         else
-            xml.Add(new AssetNode("rendering", new AssetProperty("pipeline", pipeline)));
+        {
+            foreach (var node in rendering.Children("platform")
+                         .Where(node => string.Equals((string?)node.Property("name"), platform, StringComparison.OrdinalIgnoreCase)).ToArray())
+                node.Remove();
+            if (pipeline.Length > 0)
+                rendering.Add(new AssetNode("platform", new AssetProperty("name", platform), new AssetProperty("pipeline", pipeline)));
+        }
         Documents.AssetDocument.Save(path, xml);
         return true;
     }
@@ -206,6 +237,9 @@ public sealed class PlayerSettings
             }
         }
         settings.RenderPipeline = (string?)xml.Child("rendering")?.Property("pipeline") ?? "";
+        foreach (var platform in xml.Child("rendering")?.Children("platform") ?? [])
+            if ((string?)platform.Property("name") is { Length: > 0 } name && (string?)platform.Property("pipeline") is { Length: > 0 } pipeline)
+                settings.PlatformRenderPipelines[name] = pipeline;
         if (xml.Child("input") is { } input)
         {
             settings.InputActions = (string?)input.Property("actions") ?? "";
@@ -360,7 +394,9 @@ public sealed class PlayerSettings
         var xml = new AssetNode("player-settings", new AssetProperty("version", 1), new AssetProperty("productName", ProductName), new AssetProperty("companyName", CompanyName), new AssetProperty("icon", Icon), new AssetProperty("feedbackEmail", FeedbackEmail), new AssetProperty("feedbackEndpoint", FeedbackEndpoint),
             cursorNode,
             new AssetNode("subsystems", new AssetProperty("audioBackend", AudioBackendId), new AssetProperty("physicsBackend3D", PhysicsBackend3DId), new AssetProperty("physicsBackend2D", PhysicsBackend2DId)),
-            new AssetNode("rendering", new AssetProperty("pipeline", RenderPipeline)),
+            new AssetNode("rendering", new AssetProperty("pipeline", RenderPipeline),
+                PlatformRenderPipelines.Where(pair => pair.Value.Length > 0).OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .Select(pair => new AssetNode("platform", new AssetProperty("name", pair.Key), new AssetProperty("pipeline", pair.Value)))),
             new AssetNode("input", new AssetProperty("actions", InputActions), new AssetProperty("rebindableGroups", RebindableInputGroups)),
             new AssetNode("window", new AssetProperty("width", Width), new AssetProperty("height", Height)),
             new AssetNode("discord", new AssetProperty("enabled", Discord.Enabled), new AssetProperty("applicationId", Discord.ApplicationId), new AssetProperty("details", Discord.Details), new AssetProperty("largeImage", Discord.LargeImage), new AssetProperty("largeImageText", Discord.LargeImageText)),
@@ -390,7 +426,7 @@ public sealed class PlayerSettings
     }
 
     /// <summary>Encodes 8-bit RGBA pixels as a PNG.</summary>
-    private static byte[] Png(byte[] rgba, int width, int height)
+    internal static byte[] Png(byte[] rgba, int width, int height)
     {
         using var raw = new MemoryStream();
         using (var zlib = new System.IO.Compression.ZLibStream(raw, System.IO.Compression.CompressionLevel.Optimal, true))

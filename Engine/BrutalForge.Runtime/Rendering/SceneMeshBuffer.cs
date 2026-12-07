@@ -1,8 +1,7 @@
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Scene Mesh Buffer.</summary>
@@ -17,10 +16,10 @@ public class SceneMeshBuffer : IDisposable
         VertexCount = indexed.Vertices.Length;
         count = indexed.Indices.Length;
         vao = GenVertexArray().Bind();
-        buffer = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
-        BufferData<SceneVertex>(GlBindTarget.ArrayBuffer, indexed.Vertices, GlBufferUsage.StaticDraw);
-        indexBuffer = GenBuffer().Bind(GlBindTarget.ElementArrayBuffer);
-        BufferData<int>(GlBindTarget.ElementArrayBuffer, indexed.Indices, GlBufferUsage.StaticDraw);
+        buffer = GenBuffer().Bind(BufferTarget.Vertex);
+        BufferData<SceneVertex>(BufferTarget.Vertex, indexed.Vertices, BufferUsageHint.StaticDraw);
+        indexBuffer = GenBuffer().Bind(BufferTarget.Index);
+        BufferData<int>(BufferTarget.Index, indexed.Indices, BufferUsageHint.StaticDraw);
         BindAttributes();
     }
 
@@ -34,10 +33,10 @@ public class SceneMeshBuffer : IDisposable
         InputVertexCount = VertexCount = vertices.Length;
         count = Chunked.IndexData.Length;
         vao = GenVertexArray().Bind();
-        buffer = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
-        BufferData<SceneVertex>(GlBindTarget.ArrayBuffer, vertices, GlBufferUsage.StaticDraw);
-        indexBuffer = GenBuffer().Bind(GlBindTarget.ElementArrayBuffer);
-        BufferData<uint>(GlBindTarget.ElementArrayBuffer, Chunked.IndexData, GlBufferUsage.StaticDraw);
+        buffer = GenBuffer().Bind(BufferTarget.Vertex);
+        BufferData<SceneVertex>(BufferTarget.Vertex, vertices, BufferUsageHint.StaticDraw);
+        indexBuffer = GenBuffer().Bind(BufferTarget.Index);
+        BufferData<uint>(BufferTarget.Index, Chunked.IndexData, BufferUsageHint.StaticDraw);
         BindAttributes();
         Chunked.Select(ChunkLodView.FullDetail, null, float4x4.Identity, chunkDraws);
     }
@@ -45,18 +44,18 @@ public class SceneMeshBuffer : IDisposable
     private void BindAttributes()
     {
         var stride = Marshal.SizeOf<SceneVertex>();
-        VertexAttribute(new(0, 3, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 0));
-        VertexAttribute(new(1, 3, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 12));
-        VertexAttribute(new(2, 2, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 24));
-        VertexAttribute(new(3, 3, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 32));
-        VertexAttribute(new(4, 2, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 44));
+        VertexAttribute(new(0, 3, PixelType.Float, AttributeScaling.Float, stride, 0));
+        VertexAttribute(new(1, 3, PixelType.Float, AttributeScaling.Float, stride, 12));
+        VertexAttribute(new(2, 2, PixelType.Float, AttributeScaling.Float, stride, 24));
+        VertexAttribute(new(3, 3, PixelType.Float, AttributeScaling.Float, stride, 32));
+        VertexAttribute(new(4, 2, PixelType.Float, AttributeScaling.Float, stride, 44));
         for (uint i = 0; i < 5; i++)
             EnableVertexAttribArray(i);
         // Location 12: SceneVertex.Transparency. Vertex arrays that leave it disabled read 0 (opaque).
-        VertexAttribute(new(12, 1, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 52));
+        VertexAttribute(new(12, 1, PixelType.Float, AttributeScaling.Float, stride, 52));
         EnableVertexAttribArray(12);
         // Location 13: SceneVertex.Occlusion (baked AO). Disabled arrays read 0 (unoccluded).
-        VertexAttribute(new(13, 1, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 56));
+        VertexAttribute(new(13, 1, PixelType.Float, AttributeScaling.Float, stride, 56));
         EnableVertexAttribArray(13);
     }
 
@@ -84,9 +83,9 @@ public class SceneMeshBuffer : IDisposable
             return;
         PoseRevision++;
         vao.Bind();
-        indexBuffer.Bind(GlBindTarget.ElementArrayBuffer);
+        indexBuffer.Bind(BufferTarget.Index);
         fixed (uint* indices = &data[first])
-            BufferSubData((GlEnum)GL_ELEMENT_ARRAY_BUFFER, (nint)(first * sizeof(uint)), (nint)(length * sizeof(uint)), indices);
+            BufferSubData(BufferTarget.Index, (nint)(first * sizeof(uint)), (nint)(length * sizeof(uint)), indices);
     }
 
     /// <summary>Replaces vertices <paramref name="first"/>..+<paramref name="length"/> of a chunked buffer from the full
@@ -102,19 +101,19 @@ public class SceneMeshBuffer : IDisposable
         if (length == 0)
             return;
         PoseRevision++;
-        buffer.Bind(GlBindTarget.ArrayBuffer);
+        buffer.Bind(BufferTarget.Vertex);
         fixed (SceneVertex* data = &vertices[first])
-            BufferSubData((GlEnum)GL_ARRAY_BUFFER, (nint)(first * sizeof(SceneVertex)), (nint)(length * sizeof(SceneVertex)), data);
+            BufferSubData(BufferTarget.Vertex, (nint)(first * sizeof(SceneVertex)), (nint)(length * sizeof(SceneVertex)), data);
         Chunked.Refresh(vertices, first, length);
     }
-    protected GlVertexArray vao;
-    protected GlBuffer buffer;
-    internal GlBuffer VertexBuffer => buffer;
+    protected GpuVertexArray vao;
+    protected GpuBuffer buffer;
+    internal GpuBuffer VertexBuffer => buffer;
     internal long PoseRevision
     {
         get; private set;
     }
-    protected GlBuffer indexBuffer;
+    protected GpuBuffer indexBuffer;
     protected int count;
     public bool Clockwise;
     private bool animated;
@@ -146,12 +145,12 @@ public class SceneMeshBuffer : IDisposable
         if (!animated)
         {
             // Preserve each authored vertex identity: coincident rest vertices may have different skin weights.
-            indexBuffer.Bind(GlBindTarget.ElementArrayBuffer);
-            BufferData<int>(GlBindTarget.ElementArrayBuffer, Enumerable.Range(0, vertices.Length).ToArray(), GlBufferUsage.StaticDraw);
+            indexBuffer.Bind(BufferTarget.Index);
+            BufferData<int>(BufferTarget.Index, Enumerable.Range(0, vertices.Length).ToArray(), BufferUsageHint.StaticDraw);
             animated = true;
         }
-        buffer.Bind(GlBindTarget.ArrayBuffer);
-        BufferData<SceneVertex>(GlBindTarget.ArrayBuffer, vertices, GlBufferUsage.StreamDraw);
+        buffer.Bind(BufferTarget.Vertex);
+        BufferData<SceneVertex>(BufferTarget.Vertex, vertices, BufferUsageHint.StreamDraw);
     }
 
     /// <summary>True after <see cref="UpdatePose"/>: the buffer holds input vertices in order, so ranges can be replaced.</summary>
@@ -169,16 +168,16 @@ public class SceneMeshBuffer : IDisposable
             return;
         PoseRevision++;
         var stride = sizeof(SceneVertex);
-        buffer.Bind(GlBindTarget.ArrayBuffer);
+        buffer.Bind(BufferTarget.Vertex);
         fixed (SceneVertex* data = vertices)
-            BufferSubData((GlEnum)GL_ARRAY_BUFFER, (nint)(offset * stride), (nint)(vertices.Length * stride), data);
+            BufferSubData(BufferTarget.Vertex, (nint)(offset * stride), (nint)(vertices.Length * stride), data);
     }
 
     /// <summary>Vertex attribute holding averaged normals for outline extrusion (unused by the world shader).</summary>
     public const uint OutlineNormalLocation = 14;
     private enum OutlineNormalSource { None, Static, Uploaded, External }
     private OutlineNormalSource outlineSource;
-    private GlBuffer outlineNormals;
+    private GpuBuffer outlineNormals;
     private int[]? outlineGroups;
     private int outlineGroupCount;
     private float3[] outlineScratch = [];
@@ -196,16 +195,16 @@ public class SceneMeshBuffer : IDisposable
         if (outlineSource == OutlineNormalSource.Static)
             return true;
         var vertices = new SceneVertex[VertexCount];
-        buffer.Bind(GlBindTarget.ArrayBuffer);
+        buffer.Bind(BufferTarget.Vertex);
         fixed (SceneVertex* data = vertices)
-            Native.glGetBufferSubData((GlEnum)GL_ARRAY_BUFFER, 0, vertices.Length * sizeof(SceneVertex), data);
+            GetBufferSubData(BufferTarget.Vertex, 0, vertices.Length * sizeof(SceneVertex), data);
         var normals = AveragedNormals(vertices);
         vao.Bind();
         if (outlineNormals.Id == 0)
             outlineNormals = GenBuffer();
-        outlineNormals.Bind(GlBindTarget.ArrayBuffer);
-        BufferData<float3>(GlBindTarget.ArrayBuffer, normals, GlBufferUsage.StaticDraw);
-        VertexAttribute(new(OutlineNormalLocation, 3, (GlEnum)GL_FLOAT, GlScaling.Float, sizeof(float3), 0));
+        outlineNormals.Bind(BufferTarget.Vertex);
+        BufferData<float3>(BufferTarget.Vertex, normals, BufferUsageHint.StaticDraw);
+        VertexAttribute(new(OutlineNormalLocation, 3, PixelType.Float, AttributeScaling.Float, sizeof(float3), 0));
         EnableVertexAttribArray(OutlineNormalLocation);
         outlineSource = OutlineNormalSource.Static;
         return true;
@@ -235,9 +234,9 @@ public class SceneMeshBuffer : IDisposable
         vao.Bind();
         if (outlineNormals.Id == 0)
             outlineNormals = GenBuffer();
-        outlineNormals.Bind(GlBindTarget.ArrayBuffer);
-        BufferData<float3>(GlBindTarget.ArrayBuffer, normals, GlBufferUsage.StreamDraw);
-        VertexAttribute(new(OutlineNormalLocation, 3, (GlEnum)GL_FLOAT, GlScaling.Float, sizeof(float3), 0));
+        outlineNormals.Bind(BufferTarget.Vertex);
+        BufferData<float3>(BufferTarget.Vertex, normals, BufferUsageHint.StreamDraw);
+        VertexAttribute(new(OutlineNormalLocation, 3, PixelType.Float, AttributeScaling.Float, sizeof(float3), 0));
         EnableVertexAttribArray(OutlineNormalLocation);
         outlineSource = OutlineNormalSource.Uploaded;
         return true;
@@ -245,11 +244,11 @@ public class SceneMeshBuffer : IDisposable
 
     /// <summary>Reads outline normals from another buffer (e.g. GPU-skinned averaged normals), at <paramref name="offset"/>
     /// bytes into each <paramref name="stride"/>-byte vertex.</summary>
-    public void UseOutlineNormals(GlBuffer source, int stride, int offset)
+    public void UseOutlineNormals(GpuBuffer source, int stride, int offset)
     {
         vao.Bind();
-        source.Bind(GlBindTarget.ArrayBuffer);
-        VertexAttribute(new(OutlineNormalLocation, 3, (GlEnum)GL_FLOAT, GlScaling.Float, stride, offset));
+        source.Bind(BufferTarget.Vertex);
+        VertexAttribute(new(OutlineNormalLocation, 3, PixelType.Float, AttributeScaling.Float, stride, offset));
         EnableVertexAttribArray(OutlineNormalLocation);
         outlineSource = OutlineNormalSource.External;
     }
@@ -277,14 +276,14 @@ public class SceneMeshBuffer : IDisposable
         if (animated)
             return false;
         var vertices = new SceneVertex[VertexCount];
-        buffer.Bind(GlBindTarget.ArrayBuffer);
+        buffer.Bind(BufferTarget.Vertex);
         fixed (SceneVertex* data = vertices)
-            Native.glGetBufferSubData((GlEnum)GL_ARRAY_BUFFER, 0, vertices.Length * sizeof(SceneVertex), data);
+            GetBufferSubData(BufferTarget.Vertex, 0, vertices.Length * sizeof(SceneVertex), data);
         var indices = new int[count];
         vao.Bind();
-        indexBuffer.Bind(GlBindTarget.ElementArrayBuffer);
+        indexBuffer.Bind(BufferTarget.Index);
         fixed (int* data = indices)
-            Native.glGetBufferSubData((GlEnum)GL_ELEMENT_ARRAY_BUFFER, 0, indices.Length * sizeof(int), data);
+            GetBufferSubData(BufferTarget.Index, 0, indices.Length * sizeof(int), data);
         var (p, n) = Split(vertices);
         return (outlineShell = IsShell(p, n, indices)).Value;
     }
@@ -407,10 +406,10 @@ public class SceneMeshBuffer : IDisposable
         InputVertexCount = VertexCount = vertices.Length;
         count = indices.Length;
         vao = GenVertexArray().Bind();
-        buffer = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
-        BufferData<SceneVertex>(GlBindTarget.ArrayBuffer, vertices, GlBufferUsage.StaticDraw);
-        indexBuffer = GenBuffer().Bind(GlBindTarget.ElementArrayBuffer);
-        BufferData<uint>(GlBindTarget.ElementArrayBuffer, indices, GlBufferUsage.StaticDraw);
+        buffer = GenBuffer().Bind(BufferTarget.Vertex);
+        BufferData<SceneVertex>(BufferTarget.Vertex, vertices, BufferUsageHint.StaticDraw);
+        indexBuffer = GenBuffer().Bind(BufferTarget.Index);
+        BufferData<uint>(BufferTarget.Index, indices, BufferUsageHint.StaticDraw);
         BindAttributes();
     }
 
@@ -419,25 +418,46 @@ public class SceneMeshBuffer : IDisposable
     /// <paramref name="firstCommand"/> of <paramref name="commands"/>, which a compute pass filled; culled commands have a
     /// zero count.
     /// </summary>
-    internal unsafe void MultiDrawIndirect(GlBuffer commands, int firstCommand, int drawCount, bool clockwise)
+    internal unsafe void MultiDrawIndirect(GpuBuffer commands, int firstCommand, int drawCount, bool clockwise)
     {
-        FrontFace(clockwise ? GlFrontFace.Clockwise : GlFrontFace.CounterClockwise);
+        FrontFace(clockwise ? FrontFaceMode.Clockwise : FrontFaceMode.CounterClockwise);
         vao.Bind();
-        Native.glBindBuffer((GlEnum)0x8F3F, commands);
-        Native.glMultiDrawElementsIndirect((GlEnum)GL_TRIANGLES, (GlEnum)GL_UNSIGNED_INT, (void*)(firstCommand * 20), drawCount, 20);
-        Native.glBindBuffer((GlEnum)0x8F3F, default);
+        BindBuffer(BufferTarget.DrawIndirect, commands);
+        SceneRenderer.BeforeWorldDraw();
+        MultiDrawIndexedIndirect(Topology.Triangles, IndexType.UInt, firstCommand * 20, drawCount, 20);
+        BindBuffer(BufferTarget.DrawIndirect, default);
     }
+
+    /// <summary>
+    /// Device diagnostics (see SceneRenderer.Diagnostics): when set, the next draw calls it once with its bound vertex
+    /// array, first index byte offset, index count and base vertex, before drawing.
+    /// </summary>
+    internal static Action<int, int, int>? DiagnosticDrawCapture;
 
     public virtual void Draw()
     {
-        FrontFace(Clockwise ? GlFrontFace.Clockwise : GlFrontFace.CounterClockwise);
+        FrontFace(Clockwise ? FrontFaceMode.Clockwise : FrontFaceMode.CounterClockwise);
         vao.Bind();
         if (Chunked == null)
         {
-            OpenGl.DrawIndexed(GlTopology.Triangles, GlIndexType.UInt, count, 1, 0, 0, 0);
+            CaptureDiagnosticDraw(0, count, 0);
+            SceneRenderer.BeforeWorldDraw();
+            Gpu.DrawIndexed(Topology.Triangles, IndexType.UInt, count, 1, 0, 0, 0);
             return;
         }
+        SceneRenderer.BeforeWorldDraw();
         foreach (var draw in chunkDraws)
-            OpenGl.DrawIndexed(GlTopology.Triangles, GlIndexType.UInt, draw.IndexCount, 1, draw.FirstIndex * sizeof(uint), draw.BaseVertex, 0);
+        {
+            CaptureDiagnosticDraw(draw.FirstIndex * sizeof(uint), draw.IndexCount, draw.BaseVertex);
+            Gpu.DrawIndexed(Topology.Triangles, IndexType.UInt, draw.IndexCount, 1, draw.FirstIndex * sizeof(uint), draw.BaseVertex, 0);
+        }
+    }
+
+    private static void CaptureDiagnosticDraw(int firstIndexBytes, int indexCount, int baseVertex)
+    {
+        if (DiagnosticDrawCapture is not { } capture || indexCount < 3)
+            return;
+        DiagnosticDrawCapture = null;
+        capture(firstIndexBytes, indexCount, baseVertex);
     }
 }

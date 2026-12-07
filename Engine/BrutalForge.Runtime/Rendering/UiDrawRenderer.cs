@@ -1,9 +1,8 @@
 using System.Runtime.InteropServices;
 using Brutal.ImGuiApi;
 using Brutal.ImGuiApi.Backends;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 // BRUTAL's current backend manages dynamic font textures but skips user draw
@@ -11,31 +10,45 @@ namespace BrutalForge.Runtime.Rendering;
 // here so font shaders, clipping, and UI layering all work together.
 internal sealed unsafe class UiDrawRenderer : IDisposable
 {
-    private GlProgram program;
-    private GlVertexArray vao;
-    private GlBuffer vertices, indices;
+    private GpuProgram program;
+    // Looked up once: location queries make threaded drivers wait for queued work.
+    private int displayPosition, displaySize, textureSampler;
+    private GpuVertexArray vao;
+    private GpuBuffer vertices, indices;
+    private readonly HashSet<uint> textures = [];
     private void Initialize()
     {
         if (program.Id != 0)
             return;
-        using var vertex = CreateShader(GlShaderType.Vertex);
-        using var fragment = CreateShader(GlShaderType.Fragment);
+        using var vertex = CreateShader(ShaderType.Vertex);
+        using var fragment = CreateShader(ShaderType.Fragment);
         ShaderSourceLoader.Compile(vertex, Path.Combine(EnginePaths.Shaders, "ui-text.glsl"), ShaderStage.Vertex);
         ShaderSourceLoader.Compile(fragment, Path.Combine(EnginePaths.Shaders, "ui-plain.frag"), ShaderStage.Fragment);
         program = CreateProgram();
         program.Attach(vertex).Attach(fragment).Link();
+        displayPosition = program.GetUniformLocation("uDisplayPos\0"u8);
+        displaySize = program.GetUniformLocation("uDisplaySize\0"u8);
+        textureSampler = program.GetUniformLocation("Texture\0"u8);
         vao = GenVertexArray().Bind();
-        vertices = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
-        indices = GenBuffer().Bind(GlBindTarget.ElementArrayBuffer);
-        VertexAttribute(new(0, 2, (GlEnum)GL_FLOAT, GlScaling.Float, 20, 0));
-        VertexAttribute(new(1, 2, (GlEnum)GL_FLOAT, GlScaling.Float, 20, 8));
-        VertexAttribute(new(2, 4, (GlEnum)GL_UNSIGNED_BYTE, GlScaling.Normalized, 20, 16));
+        vertices = GenBuffer().Bind(BufferTarget.Vertex);
+        indices = GenBuffer().Bind(BufferTarget.Index);
+        VertexAttribute(new(0, 2, PixelType.Float, AttributeScaling.Float, 20, 0));
+        VertexAttribute(new(1, 2, PixelType.Float, AttributeScaling.Float, 20, 8));
+        VertexAttribute(new(2, 4, PixelType.UnsignedByte, AttributeScaling.Normalized, 20, 16));
         EnableVertexAttribArray(0);
         EnableVertexAttribArray(1);
         EnableVertexAttribArray(2);
     }
-    public void Render(OpenGlBackend backend, ImDrawDataPtr data)
+    /// <summary>Draws with ImGui's OpenGL backend handling its textures (kept for callers that still create one).</summary>
+    public void Render(OpenGlBackend backend, ImDrawDataPtr data) => Render(data);
+
+    /// <summary>
+    /// Draws the draw data into the bound framebuffer through the graphics layer, managing ImGui's own textures (call
+    /// <see cref="ImGuiTextures.Enable"/> once after creating the context).
+    /// </summary>
+    public void Render(ImDrawDataPtr data)
     {
+        ImGuiTextures.Update(data, textures);
         var width = (int)(data.DisplaySize.X * data.FramebufferScale.X);
         var height = (int)(data.DisplaySize.Y * data.FramebufferScale.Y);
         if (width <= 0 || height <= 0)
@@ -46,42 +59,33 @@ internal sealed unsafe class UiDrawRenderer : IDisposable
         // Only when a texture needs work: the backend saves and restores GL state
         // with glGet* queries, which make threaded drivers wait for queued work.
         var count = data.CmdListsCount;
-        if (TexturesPending(data))
-        {
-            data.CmdListsCount = 0;
-            try
-            {
-                backend.RenderDrawData(data);
-            }
-            finally { data.CmdListsCount = count; }
-        }
         void Setup()
         {
-            Enable(GlCapability.Blend);
-            BlendEquation((GlEnum)GL_FUNC_ADD);
-            BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            Disable(GlCapability.CullFace);
-            Disable(GlCapability.DepthTest);
-            Disable(GlCapability.StencilTest);
-            Enable(GlCapability.ScissorTest);
+            Enable(Capability.Blend);
+            BlendEquation(BlendOp.Add);
+            BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
+            Disable(Capability.CullFace);
+            Disable(Capability.DepthTest);
+            Disable(Capability.StencilTest);
+            Enable(Capability.ScissorTest);
             Viewport(0, 0, width, height);
-            ActiveTexture(GL_TEXTURE0);
+            ActiveTexture(0);
             BindSampler(0, default);
             vao.Bind();
             program.Use();
-            program.Uniform(program.GetUniformLocation("uDisplayPos\0"u8), data.DisplayPos);
-            program.Uniform(program.GetUniformLocation("uDisplaySize\0"u8), data.DisplaySize);
-            program.Uniform(program.GetUniformLocation("Texture\0"u8), 0);
+            program.Uniform(displayPosition, data.DisplayPos);
+            program.Uniform(displaySize, data.DisplaySize);
+            program.Uniform(textureSampler, 0);
         }
         Setup();
         for (var listIndex = 0; listIndex < count; listIndex++)
         {
             var list = data.CmdLists.Data[listIndex];
             vao.Bind();
-            vertices.Bind(GlBindTarget.ArrayBuffer);
-            indices.Bind(GlBindTarget.ElementArrayBuffer);
-            BufferData<ImDrawVert>(GlBindTarget.ArrayBuffer, list.VtxBuffer.Span, GlBufferUsage.StreamDraw);
-            BufferData<ushort>(GlBindTarget.ElementArrayBuffer, list.IdxBuffer.Span, GlBufferUsage.StreamDraw);
+            vertices.Bind(BufferTarget.Vertex);
+            indices.Bind(BufferTarget.Index);
+            BufferData<ImDrawVert>(BufferTarget.Vertex, list.VtxBuffer.Span, BufferUsageHint.StreamDraw);
+            BufferData<ushort>(BufferTarget.Index, list.IdxBuffer.Span, BufferUsageHint.StreamDraw);
             for (var commandIndex = 0; commandIndex < list.CmdBuffer.Count; commandIndex++)
             {
                 var command = list.CmdBuffer.DataRaw + commandIndex;
@@ -104,12 +108,12 @@ internal sealed unsafe class UiDrawRenderer : IDisposable
                     continue;
                 Scissor(left, height - bottom, right - left, bottom - top);
                 var texture = ImGui.PInvoke.ImDrawCmd_GetTexID(command);
-                BindTexture(GL_TEXTURE_2D, (uint)(nint)texture);
+                BindTexture(TextureTarget.Texture2D, (uint)(nint)texture);
                 // BRUTAL forwards firstIndex as a byte offset to glDrawElements.
-                DrawIndexed(GlTopology.Triangles, GlIndexType.UShort, (int)command->ElemCount, 1, (int)command->IdxOffset * sizeof(ushort), (int)command->VtxOffset, 0);
+                DrawIndexed(Topology.Triangles, IndexType.UShort, (int)command->ElemCount, 1, (int)command->IdxOffset * sizeof(ushort), (int)command->VtxOffset, 0);
             }
         }
-        Disable(GlCapability.ScissorTest);
+        Disable(Capability.ScissorTest);
     }
     private static bool TexturesPending(ImDrawDataPtr data)
     {
@@ -124,6 +128,7 @@ internal sealed unsafe class UiDrawRenderer : IDisposable
     }
     public void Dispose()
     {
+        ImGuiTextures.Destroy(textures);
         if (program.Id == 0)
             return;
         program.Dispose();

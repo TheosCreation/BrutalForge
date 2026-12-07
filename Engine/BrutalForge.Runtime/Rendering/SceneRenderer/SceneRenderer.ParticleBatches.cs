@@ -1,9 +1,8 @@
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -17,8 +16,8 @@ public sealed partial class SceneRenderer
         SceneVertex V(float x, float y, float u, float v) => new(new(x, y, 0), float3.UnitZ, new(u, v), float3.One);
         var gradient = d.Data.Element.Children("field").FirstOrDefault(f => (string?)f.Property("name") == "TrailModule.colorOverTrail.maxGradient");
         var grad = Upload(new TextureImage(256, 1, GradientPixels(d.Data.Integer("TrailModule.colorOverTrail.minMaxState") is 0 or 2 ? null : gradient)));
-        BindTexture(GL_TEXTURE_2D, grad);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
+        BindTexture(TextureTarget.Texture2D, grad);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.ClampToEdge);
         visual = new(Texture(d.Material), Texture(d.TrailMaterial), grad, new(this, [V(-.5f, -.5f, 0, 1), V(.5f, -.5f, 1, 1), V(.5f, .5f, 1, 0), V(-.5f, -.5f, 0, 1), V(.5f, .5f, 1, 0), V(-.5f, .5f, 0, 0)], "unity-particle"));
         particleVisuals[d.Id] = visual;
         return visual;
@@ -41,18 +40,18 @@ public sealed partial class SceneRenderer
     internal void ParticleMaterial(GameMaterial material, uint texture, float4 color)
     {
         ApplyGameMaterial(material);
-        Disable(GlCapability.CullFace);
-        Enable(GlCapability.Blend);
+        Disable(Capability.CullFace);
+        Enable(Capability.Blend);
         DepthMask(false);
-        BlendFunc(GL_SRC_ALPHA, material.Additive || material.Shader.Contains("Additive", StringComparison.OrdinalIgnoreCase) ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        BlendFunc(BlendFactor.SrcAlpha, material.Additive || material.Shader.Contains("Additive", StringComparison.OrdinalIgnoreCase) ? BlendFactor.One : BlendFactor.OneMinusSrcAlpha);
         WorldUniform(Uniform("uUnlit"), 1);
         WorldUniform(Uniform("uHasTexture"), texture != 0 ? 1 : 0);
         WorldUniform(Uniform("uBakedLighting"), 0);
         WorldUniform(Uniform("uAlphaCutoff"), -1f);
         WorldUniform(Uniform("uTint"), new float3(1));
         WorldUniform(Uniform("uMaterialColor"), new float4(color.X, color.Y, color.Z, color.W));
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_2D, texture);
+        ActiveTexture(0);
+        BindTexture(TextureTarget.Texture2D, texture);
     }
     internal void DrawAuthoredParticleBatches(ParticlePlayback playback, IReadOnlyList<AuthoredParticle>? particles = null)
     {
@@ -79,17 +78,17 @@ public sealed partial class SceneRenderer
                 WorldUniform(Uniform("uParticleTrailHasTexture"), visual.TrailTexture != 0 ? 1 : 0);
                 float4 st = active.TrailMaterial.TextureST;
                 WorldUniform(Uniform("uParticleTrailTextureST"), new float4(st.X, st.Y, st.Z, st.W));
-                ActiveTexture(GL_TEXTURE6);
-                BindTexture(GL_TEXTURE_2D, visual.TrailTexture);
-                ActiveTexture(GL_TEXTURE0);
+                ActiveTexture(6);
+                BindTexture(TextureTarget.Texture2D, visual.TrailTexture);
+                ActiveTexture(0);
             }
             if (activePaired || activeTrail)
             {
                 WorldUniform(Uniform("uTrail"), activePaired ? 0 : 1);
                 WorldUniform(Uniform("uTrailGradient"), 4);
-                ActiveTexture(GL_TEXTURE4);
-                BindTexture(GL_TEXTURE_2D, visual.Gradient);
-                ActiveTexture(GL_TEXTURE0);
+                ActiveTexture(4);
+                BindTexture(TextureTarget.Texture2D, visual.Gradient);
+                ActiveTexture(0);
             }
             DrawParticleInstances(QuadParticleInstances());
         }
@@ -169,7 +168,7 @@ public sealed partial class SceneRenderer
             WorldUniform(Uniform("uParticlePairedTextures"), 0);
             WorldUniform(Uniform("uTrail"), 0);
             DepthMask(true);
-            Disable(GlCapability.Blend);
+            Disable(Capability.Blend);
         }
     }
 }

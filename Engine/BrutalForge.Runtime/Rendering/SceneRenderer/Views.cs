@@ -1,10 +1,9 @@
 using Brutal.TextureApi;
 using BrutalForge.Runtime.Scenes;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -16,14 +15,14 @@ public sealed partial class SceneRenderer
     internal void SetSourceEnvironment(SceneGeometry? scene)
     {
         foreach (var texture in cubeTextures.Values)
-            DeleteTextures([new GlTexture(texture)]);
+            DeleteTextures([new GpuTexture(texture)]);
         cubeTextures.Clear();
         sourceState = scene?.RuntimeState;
         skyMaterial = null;
         SceneEnvironmentChanged(scene);
         if (skyPanorama != 0)
         {
-            DeleteTextures([new GlTexture(skyPanorama)]);
+            DeleteTextures([new GpuTexture(skyPanorama)]);
             skyPanorama = 0;
         }
         if (scene?.GameData?.Child("environment")?.Property("skybox")?.Value is { Length: > 0 } id && scene.GameAssets != null)
@@ -31,8 +30,8 @@ public sealed partial class SceneRenderer
         if (scene?.GameData?.Child("environment")?.Property("panorama")?.Value is { Length: > 0 } panorama && scene.GameAssets != null)
         {
             skyPanorama = Upload(TextureImage.Decode(File.ReadAllBytes(scene.GameAssets.Resolve(panorama))));
-            BindTexture(GL_TEXTURE_2D, skyPanorama);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
+            BindTexture(TextureTarget.Texture2D, skyPanorama);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.ClampToEdge);
         }
     }
 
@@ -52,11 +51,11 @@ public sealed partial class SceneRenderer
         // The caller (a render feature) bound this target, so it is read back once per view.
         var previousTarget = sceneTarget;
         Span<int> state = stackalloc int[9];
-        GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, state[..1]);
-        GetIntegerv(GL_VIEWPORT, state[1..5]);
-        GetIntegerv(GL_SCISSOR_BOX, state[5..]);
-        sceneTarget = ((uint)state[0], new int4(state[1], state[2], state[3], state[4]), IsEnabled(GL_SCISSOR_TEST),
-            new int4(state[5], state[6], state[7], state[8]), IsEnabled(GL_CULL_FACE));
+        GetIntegerv(StateQuery.DrawFramebufferBinding, state[..1]);
+        GetIntegerv(StateQuery.Viewport, state[1..5]);
+        GetIntegerv(StateQuery.ScissorBox, state[5..]);
+        sceneTarget = ((uint)state[0], new int4(state[1], state[2], state[3], state[4]), IsEnabled(Capability.ScissorTest),
+            new int4(state[5], state[6], state[7], state[8]), IsEnabled(Capability.CullFace));
         try
         {
             DrawScene(world, eye, forward, up, ObliqueProjection(projection, view, clip), alpha, size, clip,

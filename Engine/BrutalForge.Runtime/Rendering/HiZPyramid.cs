@@ -1,7 +1,6 @@
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -11,7 +10,7 @@ namespace BrutalForge.Runtime.Rendering;
 /// </summary>
 internal sealed unsafe class HiZPyramid : IDisposable
 {
-    private readonly GlProgram program;
+    private readonly GpuProgram program;
     private readonly int fromDepth, sourceSize, targetSize, source;
     private int2 size;
     internal uint Texture { get; private set; }
@@ -19,7 +18,7 @@ internal sealed unsafe class HiZPyramid : IDisposable
 
     internal HiZPyramid()
     {
-        using var shader = CreateShader(GlShaderType.Compute);
+        using var shader = CreateShader(ShaderType.Compute);
         ShaderSourceLoader.CompileSource(shader, Source, ShaderStage.Compute);
         program = CreateProgram();
         try
@@ -51,10 +50,10 @@ internal sealed unsafe class HiZPyramid : IDisposable
         var texture = 0u;
         fixed (int* data = value)
         {
-            Native.glGetFramebufferAttachmentParameteriv((GlEnum)0x8CA9, (GlEnum)0x8D00, (GlEnum)0x8CD0, data);
+            value[0] = GetFramebufferAttachmentParameter(FramebufferTarget.Draw, Attachment.Depth, FramebufferAttachmentParameter.ObjectType);
             if (value[0] == 0x1702)
             {
-                Native.glGetFramebufferAttachmentParameteriv((GlEnum)0x8CA9, (GlEnum)0x8D00, (GlEnum)0x8CD1, data);
+                value[0] = GetFramebufferAttachmentParameter(FramebufferTarget.Draw, Attachment.Depth, FramebufferAttachmentParameter.ObjectName);
                 texture = (uint)value[0];
             }
         }
@@ -68,28 +67,29 @@ internal sealed unsafe class HiZPyramid : IDisposable
         var baseSize = new int2(Math.Max(1, (depthSize.X + 1) / 2), Math.Max(1, (depthSize.Y + 1) / 2));
         Ensure(baseSize);
         program.Use();
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_2D, depthTexture);
+        ActiveTexture(0);
+        BindTexture(TextureTarget.Texture2D, depthTexture);
         program.Uniform(source, 0);
         var from = depthSize;
         var to = baseSize;
         for (var level = 0; level < Levels; level++)
         {
             program.Uniform(fromDepth, level == 0 ? 1 : 0);
-            Native.glUniform2i(sourceSize, from.X, from.Y);
-            Native.glUniform2i(targetSize, to.X, to.Y);
+            program.Uniform(sourceSize, from);
+            program.Uniform(targetSize, to);
             if (level > 0)
-                Native.glBindImageTexture(0, Texture, level - 1, false, 0, (GlEnum)0x88B8, (GlEnum)0x822E);
-            Native.glBindImageTexture(1, Texture, level, false, 0, (GlEnum)0x88B9, (GlEnum)0x822E);
-            Native.glDispatchCompute((uint)((to.X + 7) / 8), (uint)((to.Y + 7) / 8), 1);
+                BindImageTexture(0, Texture, level - 1, false, 0, ImageAccess.ReadOnly, GpuFormat.R32F);
+            BindImageTexture(1, Texture, level, false, 0, ImageAccess.WriteOnly, GpuFormat.R32F);
+            DispatchCompute((uint)((to.X + 7) / 8), (uint)((to.Y + 7) / 8), 1);
             // The next level reads this one as an image; the culler samples the finished pyramid as a texture.
-            Native.glMemoryBarrier((GlBitfield)(0x20 | 0x8));
+            MemoryBarrier((MemoryBarrierMask)(0x20 | 0x8));
             from = to;
-            to = new(Math.Max(1, (to.X + 1) / 2), Math.Max(1, (to.Y + 1) / 2));
+            // Match the allocated mip dimensions. The shader's footprint still includes odd edge texels.
+            to = new(Math.Max(1, from.X / 2), Math.Max(1, from.Y / 2));
         }
-        Native.glBindImageTexture(0, 0u, 0, false, 0, (GlEnum)0x88B8, (GlEnum)0x822E);
-        Native.glBindImageTexture(1, 0u, 0, false, 0, (GlEnum)0x88B9, (GlEnum)0x822E);
-        BindTexture(GL_TEXTURE_2D, 0);
+        BindImageTexture(0, 0u, 0, false, 0, ImageAccess.ReadOnly, GpuFormat.R32F);
+        BindImageTexture(1, 0u, 0, false, 0, ImageAccess.WriteOnly, GpuFormat.R32F);
+        BindTexture(TextureTarget.Texture2D, 0);
     }
 
     private void Ensure(int2 baseSize)
@@ -97,23 +97,23 @@ internal sealed unsafe class HiZPyramid : IDisposable
         if (Texture != 0 && size.X == baseSize.X && size.Y == baseSize.Y)
             return;
         if (Texture != 0)
-            DeleteTextures([new GlTexture(Texture)]);
+            DeleteTextures([new GpuTexture(Texture)]);
         size = baseSize;
         Levels = 1 + (int)MathF.Floor(MathF.Log2(Math.Max(baseSize.X, baseSize.Y)));
-        Span<GlTexture> ids = stackalloc GlTexture[1];
+        Span<GpuTexture> ids = stackalloc GpuTexture[1];
         GenTextures(ids);
         Texture = ids[0].Id;
-        BindTexture(GL_TEXTURE_2D, Texture);
-        Native.glTexStorage2D((GlEnum)GL_TEXTURE_2D, Levels, (GlEnum)0x822E, baseSize.X, baseSize.Y);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_NEAREST_MIPMAP_NEAREST);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_NEAREST);
-        BindTexture(GL_TEXTURE_2D, 0);
+        BindTexture(TextureTarget.Texture2D, Texture);
+        TexStorage2D(TextureTarget.Texture2D, Levels, GpuFormat.R32F, baseSize.X, baseSize.Y);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.NearestMipmapNearest);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Nearest);
+        BindTexture(TextureTarget.Texture2D, 0);
     }
 
     public void Dispose()
     {
         if (Texture != 0)
-            DeleteTextures([new GlTexture(Texture)]);
+            DeleteTextures([new GpuTexture(Texture)]);
         program.Dispose();
     }
 

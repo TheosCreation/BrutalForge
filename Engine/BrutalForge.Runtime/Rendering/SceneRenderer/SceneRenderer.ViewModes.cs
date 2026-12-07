@@ -1,7 +1,6 @@
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -25,6 +24,6 @@ public sealed partial class SceneRenderer
     internal unsafe void WireframeEdges(bool edges)
     {
         if (WireframeView)
-            Native.glPolygonMode(GlFace.FrontAndBack, (GlEnum)(edges ? GL_LINE : GL_FILL));
+            PolygonMode(PolygonFace.FrontAndBack, (PolygonFill)(edges ? PolygonFill.Line : PolygonFill.Fill));
     }
 }

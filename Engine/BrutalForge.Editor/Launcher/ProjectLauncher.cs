@@ -3,11 +3,10 @@ using System.Text;
 using Brutal.GlfwApi;
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Rendering;
 using BrutalForge.Runtime.Text;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Editor;
 
 internal static class ProjectLauncher
@@ -143,7 +142,7 @@ internal static class ProjectLauncher
             var size = window.FramebufferSize;
             Viewport(0, 0, size.X, size.Y);
             ClearColor(new float4(.08f, .09f, .11f, 1));
-            Clear(GlClearBit.Color);
+            Clear(ClearMask.Color);
             ui.Render();
             window.SwapBuffers();
         }

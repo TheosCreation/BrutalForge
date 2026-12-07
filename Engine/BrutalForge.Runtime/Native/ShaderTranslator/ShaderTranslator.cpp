@@ -11,6 +11,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #define BF_EXPORT extern "C" __declspec(dllexport)
@@ -191,3 +192,92 @@ BF_EXPORT char* bf_shader_translate(const char* source, int stage, int esVersion
 }
 
 BF_EXPORT void bf_shader_translator_free(void* memory) { std::free(memory); }
+
+/// Compiles the stages of one program (desktop GLSL, as the engine writes it) to SPIR-V for Vulkan, under Vulkan's
+/// relaxed GLSL rules (GL_EXT_vulkan_glsl_relaxed): loose uniforms go into one default uniform block (descriptor set
+/// 1, binding 0), samplers and blocks without a binding get one, gl_VertexID/gl_InstanceID keep their OpenGL meaning,
+/// and the stages are linked together so their inputs and outputs get matching locations. stages uses the same numbers
+/// as bf_shader_translate. On success returns 1 and sets spirv[i] (free with bf_shader_translator_free) and words[i]
+/// (its length in 32-bit words) for each stage; on failure returns 0 with *error set.
+BF_EXPORT int bf_shader_compile_vulkan(int count, const char* const* sources, const int* stages, unsigned** spirv, int* words, char** error)
+{
+    if (error != nullptr)
+        *error = nullptr;
+    if (count <= 0 || sources == nullptr || stages == nullptr || spirv == nullptr || words == nullptr)
+    {
+        Fail(error, "No shader stages.");
+        return 0;
+    }
+    static std::once_flag initialized;
+    std::call_once(initialized, [] { glslang_initialize_process(); });
+
+    std::vector<glslang_shader_t*> shaders;
+    std::vector<glslang_input_t> inputs(count);
+    auto cleanup = [&](glslang_program_t* program)
+    {
+        if (program != nullptr)
+            glslang_program_delete(program);
+        for (auto* shader : shaders)
+            glslang_shader_delete(shader);
+    };
+    const auto messages = static_cast<glslang_messages_t>(GLSLANG_MSG_SPV_RULES_BIT | GLSLANG_MSG_VULKAN_RULES_BIT);
+    for (int i = 0; i < count; i++)
+    {
+        glslang_input_t& input = inputs[i];
+        input = {};
+        input.language = GLSLANG_SOURCE_GLSL;
+        input.stage = Stage(stages[i]);
+        input.client = GLSLANG_CLIENT_VULKAN;
+        input.client_version = GLSLANG_TARGET_VULKAN_1_1;
+        input.target_language = GLSLANG_TARGET_SPV;
+        input.target_language_version = GLSLANG_TARGET_SPV_1_3;
+        input.code = sources[i];
+        input.default_version = 450;
+        input.default_profile = GLSLANG_CORE_PROFILE;
+        input.messages = messages;
+        input.resource = glslang_default_resource();
+        glslang_shader_t* shader = glslang_shader_create(&input);
+        shaders.push_back(shader);
+        glslang_shader_set_options(shader, GLSLANG_SHADER_AUTO_MAP_BINDINGS | GLSLANG_SHADER_AUTO_MAP_LOCATIONS | GLSLANG_SHADER_VULKAN_RULES_RELAXED);
+        glslang_shader_set_default_uniform_block_set_and_binding(shader, 1, 0);
+        if (!glslang_shader_preprocess(shader, &input) || !glslang_shader_parse(shader, &input))
+        {
+            std::string log = std::string("stage ") + std::to_string(stages[i]) + ": " + glslang_shader_get_info_log(shader);
+            cleanup(nullptr);
+            Fail(error, log);
+            return 0;
+        }
+    }
+    glslang_program_t* program = glslang_program_create();
+    for (auto* shader : shaders)
+        glslang_program_add_shader(program, shader);
+    if (!glslang_program_link(program, messages) || !glslang_program_map_io(program))
+    {
+        std::string log = glslang_program_get_info_log(program);
+        cleanup(program);
+        Fail(error, log.empty() ? "The stages did not link." : log);
+        return 0;
+    }
+    for (int i = 0; i < count; i++)
+    {
+        glslang_spv_options_t options{};
+        options.disable_optimizer = true;
+        options.validate = false;
+        glslang_program_SPIRV_generate_with_options(program, inputs[i].stage, &options);
+        const size_t size = glslang_program_SPIRV_get_size(program);
+        auto* copy = static_cast<unsigned*>(std::malloc(size * sizeof(unsigned)));
+        if (copy == nullptr)
+        {
+            for (int j = 0; j < i; j++)
+                std::free(spirv[j]);
+            cleanup(program);
+            Fail(error, "Out of memory.");
+            return 0;
+        }
+        glslang_program_SPIRV_get(program, copy);
+        spirv[i] = copy;
+        words[i] = static_cast<int>(size);
+    }
+    cleanup(program);
+    return 1;
+}

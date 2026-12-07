@@ -1,15 +1,14 @@
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using Brutal.TextureApi;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Editor;
 
 internal sealed class ContentTexturePreview : IDisposable
 {
-    private GlTexture texture;
+    private GpuTexture texture;
     private string path = "";
     private int width, height;
     private unsafe void Load(string imagePath)
@@ -20,10 +19,10 @@ internal sealed class ContentTexturePreview : IDisposable
         var image = TextureImage.Decode(File.ReadAllBytes(imagePath));
         width = image.Width;
         height = image.Height;
-        Span<GlTexture> created = stackalloc GlTexture[1];
+        Span<GpuTexture> created = stackalloc GpuTexture[1];
         GenTextures(created);
         texture = created[0];
-        BindTexture(GL_TEXTURE_2D, texture.Id);
+        BindTexture(TextureTarget.Texture2D, texture.Id);
         fixed (byte* pixels = image.Pixels)
         {
             if (image.IsCompressed)
@@ -35,13 +34,13 @@ internal sealed class ContentTexturePreview : IDisposable
                     TextureFormat.BC2_UNorm_Block => 0x83F2u,
                     _ => 0x83F3u
                 };
-                CompressedTexImage2D(GL_TEXTURE_2D, 0, (GlEnum)format, width, height, 0, image.Pixels.Length, pixels);
+                CompressedTexImage2D(TextureTarget.Texture2D, 0, (GpuFormat)format, width, height, 0, image.Pixels.Length, pixels);
             }
             else
-                TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba8, width, height, 0, PixelLayout.Rgba, PixelType.UnsignedByte, pixels);
         }
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_NEAREST);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_NEAREST);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Nearest);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Nearest);
         path = imagePath;
     }
     public void Draw(string imagePath, float available)
@@ -80,7 +79,7 @@ internal sealed class ContentTexturePreview : IDisposable
     }
 
     internal void LoadInternal(string imagePath) => Load(imagePath);
-    internal GlTexture Texture => texture;
+    internal GpuTexture Texture => texture;
     internal int Width => width;
     internal int Height => height;
     public void DrawIconSizes(string imagePath)

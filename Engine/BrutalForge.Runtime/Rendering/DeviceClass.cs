@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Logging;
 
 namespace BrutalForge.Runtime.Rendering;
@@ -59,9 +59,7 @@ public static class DeviceClass
 
     private static unsafe string RendererName()
     {
-        if (OpenGl.Native.glGetString == null)
-            return "";
-        return System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)OpenGl.Native.glGetString((GlEnum)0x1F01)) ?? "";
+        return Gpu.GetString(StringName.Renderer);
     }
 
     // MemTotal from /proc/meminfo (Linux and Android), in gigabytes; 0 when unknown.

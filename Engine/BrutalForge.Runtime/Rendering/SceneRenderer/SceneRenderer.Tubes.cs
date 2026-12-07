@@ -1,9 +1,8 @@
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -65,7 +64,7 @@ public sealed partial class SceneRenderer
             WorldUniform(Uniform("uBakedLighting"), 0);
             WorldUniform(Uniform("uTint"), new float3(1));
             WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
-            BindTexture(GL_TEXTURE_2D, texture);
+            BindTexture(TextureTarget.Texture2D, texture);
             mesh.Mesh.Draw();
         }
         DrawMaterial(tube.Material);

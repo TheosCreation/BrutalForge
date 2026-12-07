@@ -9,6 +9,10 @@ namespace BrutalForge.Runtime.UI;
 public class UiDrawContext
 {
     public Canvas Canvas { get; set; } = null!;
+    /// <summary>Translates English source text into the canvas language; authored text is translated before its values are expanded.</summary>
+    public string Localize(string text) => Canvas?.Translate(text) ?? text;
+    /// <summary>Translates English source text for narration, in reading order.</summary>
+    public string Speech(string text) => Canvas?.SpeechText(text) ?? text;
     public UiRect Rect
     {
         get; set;

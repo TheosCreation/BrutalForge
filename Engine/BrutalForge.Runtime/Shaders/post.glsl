@@ -30,14 +30,14 @@ vec3 sampleColor(vec2 p){
  vec2 offset=(p-.5)*uChromatic*.015;
  return vec3(texture(uColor,clamp(p+offset,0.0,1.0)).r,texture(uColor,p).g,texture(uColor,clamp(p-offset,0.0,1.0)).b);
 }
+// Soft and depth-of-field blur, with chromatic aberration on the centre tap only: its fringes do not show in a blur
+// this small, and three chromatic reads inside every blur tap doubled the pass on mobile GPUs (Adreno 840).
 vec3 blurredColor(vec2 p,float radius){
  vec3 c=sampleColor(p);
  if(radius>.01){
-  c*=.25;
-  c+=sampleColor(clamp(p+vec2(1,0)*uTexel*radius,0.0,1.0))*.1875;
-  c+=sampleColor(clamp(p-vec2(1,0)*uTexel*radius,0.0,1.0))*.1875;
-  c+=sampleColor(clamp(p+vec2(0,1)*uTexel*radius,0.0,1.0))*.1875;
-  c+=sampleColor(clamp(p-vec2(0,1)*uTexel*radius,0.0,1.0))*.1875;
+  vec2 x=vec2(uTexel.x*radius,0),y=vec2(0,uTexel.y*radius);
+  c=c*.25+(texture(uColor,clamp(p+x,0.0,1.0)).rgb+texture(uColor,clamp(p-x,0.0,1.0)).rgb
+   +texture(uColor,clamp(p+y,0.0,1.0)).rgb+texture(uColor,clamp(p-y,0.0,1.0)).rgb)*.1875;
  }
  return c;
 }
@@ -67,7 +67,8 @@ void main(){
    // Reject motion samples across foreground silhouettes.
    float sd=texture(uDepth,p).r;
    float w=abs(sd-d)<.015 ? 1.0 : .05;
-   color+=blurredColor(p,radius)*w;weight+=w;
+   // The motion already smears these taps; a soft blur on each would add nothing visible for five times the reads.
+   color+=sampleColor(p)*w;weight+=w;
   }
   color/=weight;
  }

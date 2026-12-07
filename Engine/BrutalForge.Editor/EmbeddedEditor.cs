@@ -178,7 +178,7 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
             Try(RefreshViewport); EnsureContentIndex();
         }
         ApplyCameraRequest();
-        CompleteDocumentLoad(); CompleteNavigationBuild(); CompleteAcousticsBake(); RefreshPrefabInstances();
+        CompleteDocumentLoad(); CompleteNavigationBuild(); CompleteAcousticsBake(); CompleteLightingBake(); RefreshPrefabInstances();
         embeddedOptions.Gizmos?.Invoke(AuthoringContext());
         SceneGizmo.Begin(); DrawEditorControls();
         if ((ImGui.IsKeyPressed(ImGuiKey.F5, false) || Sandbox && ImGui.IsKeyPressed(ImGuiKey.F6, false)) && !ImGui.GetIO().WantTextInput) Try(EmbeddedPlay);

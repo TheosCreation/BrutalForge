@@ -1,13 +1,12 @@
 using System.Runtime.CompilerServices;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Logging;
 using BrutalForge.Runtime.Scenes;
 using BrutalForge.Runtime.Text;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -26,7 +25,7 @@ public sealed partial class SceneRenderer
     internal SceneGeometry? outlineMap;
     internal (string Id, AssetNode Component)[] outlineCandidates = [];
     internal long nextOutlineScan;
-    internal GlProgram outlineProgram;
+    internal GpuProgram outlineProgram;
     internal bool outlineProgramFailed;
     internal readonly Dictionary<string, int> outlineUniforms = new(StringComparer.Ordinal);
 
@@ -130,26 +129,26 @@ public sealed partial class SceneRenderer
     /// <summary>GL state for drawing hulls; <see cref="EndOutlineState"/> restores the world's.</summary>
     private static void BeginOutlineState(OutlineSettings outline)
     {
-        Enable(GlCapability.DepthTest);
+        Enable(Capability.DepthTest);
         DepthMask(true);
-        Disable(GlCapability.Blend);
+        Disable(Capability.Blend);
         // Front faces are discarded in the shader; winding is not reliable for double-sided level surfaces.
-        Disable(GlCapability.CullFace);
+        Disable(Capability.CullFace);
         // The hull is shifted sideways on screen, so at any pixel its depth is that of a surface point up to Width pixels
         // away. Pushing it back by its depth slope times that distance keeps it behind the surface it came from (the
         // visible back faces of double-sided walls, rooms and enclosures) while it still shows against what lies behind.
-        Enable(GlCapability.PolygonOffsetFill);
+        Enable(Capability.PolygonOffsetFill);
         PolygonOffset(outline.Width + 1, 4);
         // The offset can push a steep hull past the far plane, where its depth clamps to 1: equal still passes against
         // empty background (cleared to 1), so edges against the sky or behind the viewmodel are kept.
-        DepthFunc(GlFunc.LessEqual);
+        DepthFunc(CompareFunc.LessEqual);
     }
 
     private static void EndOutlineState()
     {
         PolygonOffset(0, 0);
-        Disable(GlCapability.PolygonOffsetFill);
-        DepthFunc(GlFunc.Less);
+        Disable(Capability.PolygonOffsetFill);
+        DepthFunc(CompareFunc.Less);
     }
 
     /// <summary>Draws the outline hulls of this view's opaque level geometry; leaves the world program in use.</summary>
@@ -230,7 +229,7 @@ public sealed partial class SceneRenderer
             else
                 smooth = mesh.PosedInInputOrder ? mesh.UploadOutlineNormals(posed) : mesh.BindOutlineNormals();
         }
-        var cull = IsEnabled(GL_CULL_FACE);
+        var cull = IsEnabled(Capability.CullFace);
         outlineProgram.Use();
         outlineProgram.Uniform(OutlineUniform("uModel"), currentModel);
         outlineProgram.Uniform(OutlineUniform("uVertexResolution"), RetroEffects ? material.VertexResolution : 0f);
@@ -240,7 +239,7 @@ public sealed partial class SceneRenderer
         mesh.Draw();
         EndOutlineState();
         if (cull)
-            Enable(GlCapability.CullFace);
+            Enable(Capability.CullFace);
         worldProgram.Use();
     }
 

@@ -50,6 +50,19 @@ public sealed class Dropdown : UiComponent
         return Options;
     }
 
+    public override string? Narration(UiDrawContext context)
+    {
+        var typed = Binding.IsConfigured && context.Model.Events != null && !context.Preview;
+        var key = Binding.IsConfigured ? context.Id + "/value" : UiDrawHelpers.Value(context.Component, "binding");
+        if (key.Length == 0)
+            key = context.Id + "/value";
+        var choices = typed ? GetOptions(context.Model.Events!, context.Id) : context.Model.Choices.GetValueOrDefault(key) ?? Options;
+        if (choices.Length == 0)
+            return null;
+        var value = typed ? GetValue(context.Model.Events!, context.Id) : context.Model.Get(key) is int selected ? selected : DefaultValue;
+        return context.Speech(choices[Math.Clamp(value, 0, choices.Length - 1)]);
+    }
+
     public override void Draw(UiDrawContext context)
     {
         var typed = Binding.IsConfigured;
@@ -80,11 +93,11 @@ public sealed class Dropdown : UiComponent
             // dropdown showing the same choice would share an ImGui ID.
             var idText = "##" + context.Id;
             Span<byte> idBuffer = idText.Length <= 256 ? stackalloc byte[1024] : new byte[System.Text.Encoding.UTF8.GetMaxByteCount(idText.Length) + 1];
-            if (ImGui.BeginCombo(U8.Get(idText, idBuffer), U8.Get(choices[value])))
+            if (ImGui.BeginCombo(U8.Get(idText, idBuffer), U8.Get(context.Localize(choices[value]))))
             {
                 for (var i = 0; i < choices.Length; i++)
                 {
-                    if (ImGui.Selectable(U8.Get(choices[i]), value == i) && value != i)
+                    if (ImGui.Selectable(U8.Get(context.Localize(choices[i])), value == i) && value != i)
                     {
                         if (typed && context.Model.Events != null && !context.Preview)
                             SetValue(context.Model.Events, context.Id, i);

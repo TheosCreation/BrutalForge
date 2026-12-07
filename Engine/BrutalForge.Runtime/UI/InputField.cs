@@ -37,6 +37,8 @@ public sealed class InputField : UiComponent
     [JsonSerialization]
     public Color BorderColor = new(.35f, .48f, .6f, .9f);
 
+    public override string? Narration(UiDrawContext context) => context.Speech(Placeholder.Length > 0 ? Placeholder : "Text field");
+
     public override void Draw(UiDrawContext context)
     {
         var binding = string.IsNullOrWhiteSpace(ValueBinding) ? context.Id + "/value" : ValueBinding;

@@ -1,7 +1,6 @@
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -18,19 +17,15 @@ internal readonly record struct OcclusionTest(int Phase, HiZPyramid? Pyramid, fl
 /// </summary>
 internal sealed unsafe class ClusterCuller : IDisposable
 {
-    internal const uint Storage = 0x90D2;
-    private readonly GlProgram program;
+    internal const BufferTarget Storage = BufferTarget.Storage;
+    private readonly GpuProgram program;
     private readonly int planes, eye, cones, count, phase, viewProjection, hiZ, hiZLevels, shadowPass;
 
     internal static ClusterCuller? TryCreate()
     {
-        Span<int> version = stackalloc int[2];
-        GetIntegerv((GlEnum)0x821B, version[..1]);
-        GetIntegerv((GlEnum)0x821C, version[1..]);
-        if (version[0] < 4 || version[0] == 4 && version[1] < 3 || Native.glDispatchCompute == null || Native.glMultiDrawElementsIndirect == null
-            || Native.glMemoryBarrier == null || Native.glBindBufferBase == null)
+        if (!Supports(GpuFeature.Compute) || !Supports(GpuFeature.MultiDrawIndirect))
         {
-            Logging.DebugConsole.Renderer.Warning($"GPU-driven rendering unavailable on OpenGL {version[0]}.{version[1]} (needs 4.3); static geometry draws batch by batch.");
+            Logging.DebugConsole.Renderer.Warning($"GPU-driven rendering unavailable on {GetString(StringName.Version)} (needs compute shaders and multi-draw indirect); static geometry draws batch by batch.");
             return null;
         }
         try
@@ -46,7 +41,7 @@ internal sealed unsafe class ClusterCuller : IDisposable
 
     private ClusterCuller()
     {
-        using var shader = CreateShader(GlShaderType.Compute);
+        using var shader = CreateShader(ShaderType.Compute);
         ShaderSourceLoader.CompileSource(shader, Source, ShaderStage.Compute);
         program = CreateProgram();
         try
@@ -68,8 +63,7 @@ internal sealed unsafe class ClusterCuller : IDisposable
     internal void Cull(SceneRenderer.StaticGeometryPool pool, ReadOnlySpan<float4> frustum, float3 eyePosition, bool coneCulling, OcclusionTest? occlusion, bool shadowMap)
     {
         program.Use();
-        fixed (float4* data = frustum)
-            Native.glUniform4fv(planes, 6, (float*)data);
+        program.UniformArray(planes, frustum[..6]);
         program.Uniform(eye, eyePosition);
         program.Uniform(cones, coneCulling ? 1 : 0);
         program.Uniform(shadowPass, shadowMap ? 1 : 0);
@@ -80,22 +74,22 @@ internal sealed unsafe class ClusterCuller : IDisposable
         {
             var matrix = test.ViewProjection;
             program.Uniform(viewProjection, matrix);
-            ActiveTexture(GL_TEXTURE0);
-            BindTexture(GL_TEXTURE_2D, pyramid.Texture);
+            ActiveTexture(0);
+            BindTexture(TextureTarget.Texture2D, pyramid.Texture);
             program.Uniform(hiZ, 0);
             program.Uniform(hiZLevels, pyramid.Levels);
         }
-        Native.glBindBufferBase((GlEnum)Storage, 0, pool.ClusterBuffer);
-        Native.glBindBufferBase((GlEnum)Storage, 1, pool.BatchBuffer);
-        Native.glBindBufferBase((GlEnum)Storage, 2, pool.CommandBuffer);
-        Native.glBindBufferBase((GlEnum)Storage, 3, pool.VisibilityBuffer);
-        Native.glDispatchCompute((uint)((pool.Clusters + 63) / 64), 1, 1);
+        BindBufferBase((BufferTarget)Storage, 0, pool.ClusterBuffer);
+        BindBufferBase((BufferTarget)Storage, 1, pool.BatchBuffer);
+        BindBufferBase((BufferTarget)Storage, 2, pool.CommandBuffer);
+        BindBufferBase((BufferTarget)Storage, 3, pool.VisibilityBuffer);
+        DispatchCompute((uint)((pool.Clusters + 63) / 64), 1, 1);
         // Commands are read by the draws; visibility by the next cull.
-        Native.glMemoryBarrier((GlBitfield)(0x40 | 0x2000));
+        MemoryBarrier((MemoryBarrierMask)(0x40 | 0x2000));
         for (uint i = 0; i < 4; i++)
-            Native.glBindBufferBase((GlEnum)Storage, i, default);
+            BindBufferBase((BufferTarget)Storage, i, default);
         if (test.Phase == 2)
-            BindTexture(GL_TEXTURE_2D, 0);
+            BindTexture(TextureTarget.Texture2D, 0);
     }
 
     public void Dispose() => program.Dispose();

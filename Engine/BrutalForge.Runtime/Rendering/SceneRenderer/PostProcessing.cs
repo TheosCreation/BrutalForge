@@ -10,10 +10,10 @@ using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Scenes;
 using Brutal.Numerics;
 using System.Runtime.CompilerServices;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Rendering;
 using BrutalForge.Runtime.Text;
-using static Brutal.OpenGlApi.OpenGl;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -21,8 +21,8 @@ public sealed partial class SceneRenderer
     // Low-end GPUs draw the world into 8-bit colour: half the memory traffic of half floats, at the cost of clipping light
     // above 1 before tone mapping (and bloom, which only sees light above its threshold).
     internal readonly RenderTarget worldPostTarget = new() { Hdr = DeviceClass.Tier != DeviceTier.Low, SampleDepth = true };
-    internal GlProgram postProgram;
-    internal GlVertexArray postVao;
+    internal GpuProgram postProgram;
+    internal GpuVertexArray postVao;
     public PostProcessingSettings PostProcessing { get; } = PostProcessingSettings.Load();
     internal bool renderingPostWorld, postHistoryValid;
     internal float4x4 previousPostView;
@@ -32,11 +32,11 @@ public sealed partial class SceneRenderer
     internal readonly Dictionary<string, int> postUniforms = [];
     // Half-resolution ping-pong pair: bright pass into [0], then alternating blur passes.
     internal readonly RenderTarget[] bloomTargets = [new() { Hdr = true }, new() { Hdr = true }];
-    internal GlProgram bloomProgram;
+    internal GpuProgram bloomProgram;
     internal int bloomMode, bloomDirection, bloomThreshold, bloomKnee;
     /// <summary>Extracts the HDR colour above the bloom threshold from <paramref name="source"/> and blurs it;
     /// returns the blurred texture, which the post pass adds before tone mapping.</summary>
-    internal GlTexture RenderBloom(RenderTarget source, int2 size, PostProcessingSettings settings)
+    internal GpuTexture RenderBloom(RenderTarget source, int2 size, PostProcessingSettings settings)
     {
         if (bloomProgram.Id == 0)
         {
@@ -50,35 +50,35 @@ public sealed partial class SceneRenderer
         foreach (var target in bloomTargets)
             target.Resize(half.X, half.Y);
         Viewport(0, 0, half.X, half.Y);
-        Disable(GlCapability.DepthTest);
-        Disable(GlCapability.CullFace);
-        Disable(GlCapability.Blend);
+        Disable(Capability.DepthTest);
+        Disable(Capability.CullFace);
+        Disable(Capability.Blend);
         DepthMask(false);
         bloomProgram.Use();
         bloomProgram.Uniform(bloomProgram.GetUniformLocation("uSource"u8), 0);
         bloomProgram.Uniform(bloomThreshold, settings.BloomThreshold);
         bloomProgram.Uniform(bloomKnee, Math.Max(.0001f, settings.BloomThreshold * settings.BloomSoftKnee));
         postVao.Bind();
-        ActiveTexture(GL_TEXTURE0);
-        BindFramebuffer(GL_FRAMEBUFFER, bloomTargets[0].Framebuffer);
-        BindTexture(GL_TEXTURE_2D, source.Texture.Id);
+        ActiveTexture(0);
+        BindFramebuffer(FramebufferTarget.Framebuffer, bloomTargets[0].Framebuffer);
+        BindTexture(TextureTarget.Texture2D, source.Texture.Id);
         bloomProgram.Uniform(bloomMode, 0);
         bloomProgram.Uniform(bloomDirection, new float2(1f / size.X, 1f / size.Y));
-        DrawArrays(GlTopology.Triangles, 3);
+        DrawArrays(Topology.Triangles, 3);
         bloomProgram.Uniform(bloomMode, 1);
         var texel = new float2(1f / half.X, 1f / half.Y) * settings.BloomSpread;
         for (var pass = 0; pass < settings.BloomPasses * 2; pass++)
         {
             var horizontal = pass % 2 == 0;
-            BindFramebuffer(GL_FRAMEBUFFER, bloomTargets[horizontal ? 1 : 0].Framebuffer);
-            BindTexture(GL_TEXTURE_2D, bloomTargets[horizontal ? 0 : 1].Texture.Id);
+            BindFramebuffer(FramebufferTarget.Framebuffer, bloomTargets[horizontal ? 1 : 0].Framebuffer);
+            BindTexture(TextureTarget.Texture2D, bloomTargets[horizontal ? 0 : 1].Texture.Id);
             bloomProgram.Uniform(bloomDirection, horizontal ? new float2(texel.X, 0) : new float2(0, texel.Y));
-            DrawArrays(GlTopology.Triangles, 3);
+            DrawArrays(Topology.Triangles, 3);
         }
         // An even number of passes always ends with the vertical blur written to [0].
         return bloomTargets[0].Texture;
     }
-    internal void ApplyPostProcessing(RenderTarget source, GlFramebuffer destination, int2 size, float4x4 view, float3 eye, bool history)
+    internal void ApplyPostProcessing(RenderTarget source, GpuFramebuffer destination, int2 size, float4x4 view, float3 eye, bool history)
     {
         if (postProgram.Id == 0)
             postProgram = Compile("post");
@@ -91,11 +91,11 @@ public sealed partial class SceneRenderer
         var settings = PostProcessing;
         settings.Validate();
         var bloom = settings.Enabled && settings.Bloom && settings.BloomIntensity > 0 ? RenderBloom(source, size, settings) : default;
-        BindFramebuffer(GL_FRAMEBUFFER, destination);
+        BindFramebuffer(FramebufferTarget.Framebuffer, destination);
         Viewport(0, 0, size.X, size.Y);
-        Disable(GlCapability.DepthTest);
-        Disable(GlCapability.CullFace);
-        Disable(GlCapability.Blend);
+        Disable(Capability.DepthTest);
+        Disable(Capability.CullFace);
+        Disable(Capability.Blend);
         DepthMask(false);
         postProgram.Use();
         int U(string name)
@@ -106,13 +106,13 @@ public sealed partial class SceneRenderer
         }
         postProgram.Uniform(U("uColor"), 0);
         postProgram.Uniform(U("uDepth"), 1);
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_2D, source.Texture.Id);
-        ActiveTexture(GL_TEXTURE1);
-        BindTexture(GL_TEXTURE_2D, source.DepthTexture.Id);
+        ActiveTexture(0);
+        BindTexture(TextureTarget.Texture2D, source.Texture.Id);
+        ActiveTexture(1);
+        BindTexture(TextureTarget.Texture2D, source.DepthTexture.Id);
         postProgram.Uniform(U("uBloom"), 2);
-        ActiveTexture(GL_TEXTURE2);
-        BindTexture(GL_TEXTURE_2D, bloom.Id);
+        ActiveTexture(2);
+        BindTexture(TextureTarget.Texture2D, bloom.Id);
         postProgram.Uniform(U("uBloomIntensity"), bloom.Id != 0 ? settings.BloomIntensity : 0);
         float4x4.Invert(view, out float4x4 inverse);
         postProgram.Uniform(U("uInverse"), (inverse));
@@ -133,11 +133,11 @@ public sealed partial class SceneRenderer
             feature.ApplyPostProcessing(postProgram, U);
         // The shader uses gl_VertexID; HUD attributes can point at an empty streaming buffer.
         postVao.Bind();
-        DrawArrays(GlTopology.Triangles, 3);
+        DrawArrays(Topology.Triangles, 3);
         DepthMask(true);
-        ActiveTexture(GL_TEXTURE2);
-        BindTexture(GL_TEXTURE_2D, 0);
-        ActiveTexture(GL_TEXTURE0);
+        ActiveTexture(2);
+        BindTexture(TextureTarget.Texture2D, 0);
+        ActiveTexture(0);
         worldProgram.Use();
         WorldUniform(Uniform("uPostProcessHdr"), 0);
         // Preserve world depth for guidance and editor selections drawn after the composite.
@@ -145,12 +145,12 @@ public sealed partial class SceneRenderer
             CopyDepth(source, destination);
         else
         {
-            BindFramebuffer(GL_READ_FRAMEBUFFER, source.Framebuffer);
-            BindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
-            BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, size.X, size.Y, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+            BindFramebuffer(FramebufferTarget.Read, source.Framebuffer);
+            BindFramebuffer(FramebufferTarget.Draw, destination);
+            BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, size.X, size.Y, ClearMask.Depth, TextureFilterMode.Nearest);
         }
-        BindFramebuffer(GL_FRAMEBUFFER, destination);
-        Enable(GlCapability.DepthTest);
+        BindFramebuffer(FramebufferTarget.Framebuffer, destination);
+        Enable(Capability.DepthTest);
         if (history)
         {
             previousPostView = view;
@@ -160,18 +160,18 @@ public sealed partial class SceneRenderer
             postHistoryValid = true;
         }
     }
-    private GlProgram depthCopyProgram;
+    private GpuProgram depthCopyProgram;
 
     /// <summary>
     /// Copies the world depth into <paramref name="destination"/> by drawing it (gl_FragDepth) instead of blitting.
     /// OpenGL ES only blits depth between identical formats, and the window's depth buffer (EGL's depth-stencil) differs
     /// from the render target's; the failed blit left guidance arrows drawn over everything.
     /// </summary>
-    private void CopyDepth(RenderTarget source, GlFramebuffer destination)
+    private void CopyDepth(RenderTarget source, GpuFramebuffer destination)
     {
         if (depthCopyProgram.Id == 0)
         {
-            using var vertex = CreateShader(GlShaderType.Vertex);
+            using var vertex = CreateShader(ShaderType.Vertex);
             ShaderSourceLoader.CompileSource(vertex, """
                 #version 330 core
                 out vec2 uv;
@@ -182,7 +182,7 @@ public sealed partial class SceneRenderer
                     gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
                 }
                 """, ShaderStage.Vertex);
-            using var fragment = CreateShader(GlShaderType.Fragment);
+            using var fragment = CreateShader(ShaderType.Fragment);
             ShaderSourceLoader.CompileSource(fragment, """
                 #version 330 core
                 uniform sampler2D uDepth;
@@ -196,19 +196,19 @@ public sealed partial class SceneRenderer
                 """, ShaderStage.Fragment);
             depthCopyProgram = CreateProgram().Attach(vertex).Attach(fragment).Link();
         }
-        BindFramebuffer(GL_FRAMEBUFFER, destination);
+        BindFramebuffer(FramebufferTarget.Framebuffer, destination);
         ColorMask(false, false, false, false);
         DepthMask(true);
-        Enable(GlCapability.DepthTest);
-        DepthFunc(GlFunc.Always);
+        Enable(Capability.DepthTest);
+        DepthFunc(CompareFunc.Always);
         depthCopyProgram.Use();
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_2D, source.DepthTexture.Id);
+        ActiveTexture(0);
+        BindTexture(TextureTarget.Texture2D, source.DepthTexture.Id);
         postVao.Bind();
-        DrawArrays(GlTopology.Triangles, 3);
-        DepthFunc(GlFunc.Less);
+        DrawArrays(Topology.Triangles, 3);
+        DepthFunc(CompareFunc.Less);
         ColorMask(true, true, true, true);
-        BindTexture(GL_TEXTURE_2D, 0);
+        BindTexture(TextureTarget.Texture2D, 0);
         worldProgram.Use();
     }
 

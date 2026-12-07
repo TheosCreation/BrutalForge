@@ -52,6 +52,11 @@ public sealed record MapSurface(string Material, SceneVertex[] Vertices, uint[] 
     {
         get; init;
     }
+    /// <summary>Lit by the level's lighting bake: its vertices carry lightmap coordinates (see <see cref="StaticLighting"/>).</summary>
+    public bool BakedLight
+    {
+        get; init;
+    }
     /// <summary>Optional split into separately culled (and, for grids, level-of-detail) chunks. Such a surface is never merged into a static batch.</summary>
     public SurfaceChunk[]? Chunks
     {

@@ -2,14 +2,13 @@ using System.Diagnostics;
 using System.Collections.Concurrent;
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Editor.Contracts;
 using BrutalForge.Runtime.Audio;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Projects;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Editor;
 
 // Only visible assets request work. GPU textures are bounded and never evicted
@@ -234,11 +233,11 @@ internal sealed class ContentThumbnails : IDisposable
     }
     private static unsafe AssetPreviewImage Uncompress(TextureImage image)
     {
-        Span<GlTexture> created = stackalloc GlTexture[1];
+        Span<GpuTexture> created = stackalloc GpuTexture[1];
         GenTextures(created);
         try
         {
-            BindTexture(GL_TEXTURE_2D, created[0].Id);
+            BindTexture(TextureTarget.Texture2D, created[0].Id);
             var format = image.Format switch
             {
                 Brutal.TextureApi.TextureFormat.BC1Rgb_UNorm_Block => 0x83F0u,
@@ -247,8 +246,8 @@ internal sealed class ContentThumbnails : IDisposable
                 _ => 0x83F3u
             };
             fixed (byte* p = image.Pixels)
-                CompressedTexImage2D(GL_TEXTURE_2D, 0, (GlEnum)format, image.Width, image.Height, 0, image.Pixels.Length, p);
-            GenerateMipmap(GL_TEXTURE_2D);
+                CompressedTexImage2D(TextureTarget.Texture2D, 0, (GpuFormat)format, image.Width, image.Height, 0, image.Pixels.Length, p);
+            GenerateMipmap(TextureTarget.Texture2D);
             var level = 0;
             var w = image.Width;
             var h = image.Height;
@@ -260,7 +259,7 @@ internal sealed class ContentThumbnails : IDisposable
             }
             var pixels = new byte[w * h * 4];
             fixed (byte* p = pixels)
-                GetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, p);
+                GetTexImage(TextureTarget.Texture2D, level, PixelLayout.Rgba, PixelType.UnsignedByte, p);
             return new(w, h, pixels);
         }
         finally { DeleteTextures(created); }
@@ -305,25 +304,25 @@ internal sealed class ContentThumbnails : IDisposable
     }
     private static unsafe uint Upload(AssetPreviewImage image)
     {
-        Span<GlTexture> created = stackalloc GlTexture[1];
+        Span<GpuTexture> created = stackalloc GpuTexture[1];
         GenTextures(created);
-        BindTexture(GL_TEXTURE_2D, created[0].Id);
+        BindTexture(TextureTarget.Texture2D, created[0].Id);
         fixed (byte* p = image.Pixels)
-            TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, image.Width, image.Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, p);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
+            TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba8, image.Width, image.Height, 0, PixelLayout.Rgba, PixelType.UnsignedByte, p);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
         return created[0].Id;
     }
     private void Remove(string path)
     {
         if (cache.Remove(path, out var entry) && entry.Texture != 0)
-            DeleteTextures([new GlTexture(entry.Texture)]);
+            DeleteTextures([new GpuTexture(entry.Texture)]);
     }
     private void Clear()
     {
         foreach (var entry in cache.Values)
         if (entry.Texture != 0)
-            DeleteTextures([new GlTexture(entry.Texture)]);
+            DeleteTextures([new GpuTexture(entry.Texture)]);
         cache.Clear();
     }
     public void Dispose()

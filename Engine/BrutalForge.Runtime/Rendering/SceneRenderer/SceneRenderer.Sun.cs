@@ -2,12 +2,12 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Brutal.GlfwApi;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using Brutal.TextureApi;
 using BrutalForge.Runtime.Diagnostics;
 using BrutalForge.Runtime.Logging;
 using BrutalForge.Runtime.Physics;
-using static Brutal.OpenGlApi.OpenGl;
+using static BrutalForge.Graphics.Gpu;
 using BrutalForge.Runtime.Text;
 using Brutal.Numerics;
 using BrutalForge.Runtime.Assets;
@@ -64,6 +64,8 @@ public sealed partial class SceneRenderer
         if (Sun(world) is { } sun)
         {
             WorldUniform(Uniform("uHasSun"), 1);
+            // Lightmapped surfaces already hold a Mixed sun (with its shadows); only the rest take it in real time.
+            WorldUniform(Uniform("uSunBaked"), sunBakedIntoStatic ? 1 : 0);
             WorldUniform(Uniform("uSunDirection"), sun.Direction);
             WorldUniform(Uniform("uSunColor"), sun.Color);
         }
@@ -94,8 +96,11 @@ public sealed partial class SceneRenderer
         sunThisFrame = (viewFrame, world.Scene, sun);
         return sun;
     }
+    /// <summary>Whether the sun <see cref="ReadSun"/> last found is in the scene's lighting bake (a Mixed sun of a baked level).</summary>
+    internal bool sunBakedIntoStatic;
     internal (float3 Direction, float3 Color)? ReadSun(IRenderWorld world)
     {
+        sunBakedIntoStatic = false;
         var map = world.Scene;
         if (!ReferenceEquals(map, sunMap) || LightingDetached(map?.GameData))
         {
@@ -128,6 +133,16 @@ public sealed partial class SceneRenderer
                 transform = state.RuntimeWorld(id);
             var towards = float3.TransformNormal(float3.UnitZ, transform);
             if (towards.LengthSquared() < 1e-10f) continue;
+            // Imported levels' own lightmaps hold their sun already, whatever the light's mode.
+            if (map?.LegacyBakedLighting == true)
+                sunBakedIntoStatic = true;
+            else if (map?.BakedLighting == true && light.BakedIntoStatic && StaticLighting.AuthoredInBake(entity, component))
+            {
+                // A Baked sun lights only the bake: no real-time sun, so no shadow maps either.
+                if (light.Mode == LightMode.Baked)
+                    return null;
+                sunBakedIntoStatic = true;
+            }
             return (float3.Normalize(towards), new float3(light.Color.R, light.Color.G, light.Color.B) * Math.Max(0, light.Intensity) * SunScale);
         }
         return null;

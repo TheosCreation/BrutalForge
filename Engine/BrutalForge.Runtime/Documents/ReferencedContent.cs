@@ -63,7 +63,7 @@ internal sealed class ReferencedContent
             Add(scene.Path);
         // Assets the project settings name (render pipeline, input actions) are loaded by the player, not by any scene.
         var settings = Projects.PlayerSettings.Load(project);
-        foreach (var reference in new[] { settings.RenderPipeline, settings.InputActions })
+        foreach (var reference in settings.AllRenderPipelines.Append(settings.InputActions))
             if (reference.Length > 0 && assets.Assets.TryGetValue(reference, out var settingsAsset))
                 Add(assets.Resolve(settingsAsset.Path));
         foreach (var rule in rules.Children("include"))
@@ -204,6 +204,9 @@ internal sealed class ReferencedContent
             return;
         foreach (var sidecar in rules.Children("sidecar"))
             Add(Path.ChangeExtension(file, (string)sidecar.Property("extension")!));
+        // A level's lighting bake (StaticLighting) sits beside it.
+        if (document.Name is "level" or "scene")
+            Add(Path.ChangeExtension(file, ".bvl"));
         if (document.Name is "level" or "scene" && document.Property("name") is { } sceneName)
         {
             foreach (var rule in rules.Children("include").Where(rule => ((string?)rule.Property("path"))?.Contains("{scene-name}", StringComparison.Ordinal) == true))
@@ -227,10 +230,11 @@ internal sealed class ReferencedContent
         }
         void Reference(string value)
         {
-            // State settings and nested CodeAsset fields store JSON inside the document value.
+            // State settings and nested CodeAsset fields store JSON inside the document value (a CodeAsset string property
+            // is a quoted JSON string, e.g. a shading model's "Rendering/Shading/BlinnPhong.glsl").
             // Walk its string values before the scalar/path length checks below.
             var text = value.AsSpan().TrimStart();
-            if (text.Length > 0 && text[0] is '{' or '[')
+            if (text.Length > 0 && text[0] is '{' or '[' or '"')
             {
                 JsonDocument? json = null;
                 try

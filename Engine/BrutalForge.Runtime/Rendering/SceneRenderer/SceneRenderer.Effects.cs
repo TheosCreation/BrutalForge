@@ -1,11 +1,10 @@
 using Brutal.Numerics;
 using System.Runtime.InteropServices;
 using BrutalForge.Runtime.Documents;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -46,9 +45,9 @@ public sealed partial class SceneRenderer
         visual.Mesh.UpdatePose(vertices);
         Matrix("uModel", float4x4.Identity);
         ApplyGameMaterial(visual.Material);
-        Disable(GlCapability.CullFace);
-        Enable(GlCapability.Blend);
-        BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        Disable(Capability.CullFace);
+        Enable(Capability.Blend);
+        BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
         DepthMask(false);
         WorldUniform(Uniform("uTrail"), 1);
         WorldUniform(Uniform("uTrailGradient"), 4);
@@ -57,14 +56,14 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uAlphaCutoff"), -1f);
         WorldUniform(Uniform("uBakedLighting"), 0);
         WorldUniform(Uniform("uTint"), new float3(1));
-        ActiveTexture(GL_TEXTURE4);
-        BindTexture(GL_TEXTURE_2D, visual.Gradient);
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_2D, visual.Texture);
+        ActiveTexture(4);
+        BindTexture(TextureTarget.Texture2D, visual.Gradient);
+        ActiveTexture(0);
+        BindTexture(TextureTarget.Texture2D, visual.Texture);
         visual.Mesh.Draw();
         WorldUniform(Uniform("uTrail"), 0);
         DepthMask(true);
-        Disable(GlCapability.Blend);
+        Disable(Capability.Blend);
     }
     internal TrailVisual? TrailFor(string prefab)
     {
@@ -79,9 +78,9 @@ public sealed partial class SceneRenderer
         var gradient = component.Children("field").FirstOrDefault(f => (string?)f.Property("name") == "m_Parameters.colorGradient");
         var texture = material.Diffuse == null ? 0u : Upload(TextureImage.Decode(File.ReadAllBytes(gameAssets.ResolveExisting(material.Diffuse))));
         var gradientTexture = Upload(new TextureImage(256, 1, GradientPixels(gradient)));
-        BindTexture(GL_TEXTURE_2D, gradientTexture);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
+        BindTexture(TextureTarget.Texture2D, gradientTexture);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.ClampToEdge);
         var rootTransform = root.Child("entity")?.Child("transform");
         float3 scale = rootTransform?.Property("scale") is { } scaleValue ? GameAssetCatalog.Vector(scaleValue.Value) : float3.One;
         var width = data.Number("m_Parameters.widthMultiplier", .13f) * Math.Max(Math.Abs(scale.X), Math.Max(Math.Abs(scale.Y), Math.Abs(scale.Z)));
@@ -119,9 +118,9 @@ public sealed partial class SceneRenderer
         visual.Mesh.UpdatePose(vertices);
         Matrix("uModel", float4x4.Identity);
         ApplyGameMaterial(visual.Material);
-        Disable(GlCapability.CullFace);
-        Enable(GlCapability.Blend);
-        BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        Disable(Capability.CullFace);
+        Enable(Capability.Blend);
+        BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
         DepthMask(false);
         WorldUniform(Uniform("uTrail"), 1);
         WorldUniform(Uniform("uTrailGradient"), 4);
@@ -132,14 +131,14 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uRandomTrailColor"), 1);
         WorldUniform(Uniform("uTrailColor"), new float3(color.X, color.Y, color.Z));
         WorldUniform(Uniform("uTint"), new float3(1));
-        ActiveTexture(GL_TEXTURE4);
-        BindTexture(GL_TEXTURE_2D, visual.Gradient);
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_2D, visual.Texture);
+        ActiveTexture(4);
+        BindTexture(TextureTarget.Texture2D, visual.Gradient);
+        ActiveTexture(0);
+        BindTexture(TextureTarget.Texture2D, visual.Texture);
         visual.Mesh.Draw();
         WorldUniform(Uniform("uTrail"), 0);
         DepthMask(true);
-        Disable(GlCapability.Blend);
+        Disable(Capability.Blend);
     }
     internal static SceneVertex TrailVertex(float3 position, float age, float time, float duration, float v)
         => new(position, float3.UnitY, new((age - time) / Math.Max(.0001f, duration), v), float3.One);

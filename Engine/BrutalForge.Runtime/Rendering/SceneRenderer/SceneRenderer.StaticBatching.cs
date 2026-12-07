@@ -9,12 +9,11 @@ using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Scenes;
 using BrutalForge.Runtime.Text;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -293,7 +292,8 @@ public sealed partial class SceneRenderer
         try
         {
             foreach (var group in scene.Surfaces.Where(s => s.Entity != null && entities.Contains(s.Entity)
-                && s.Material.Equals(mesh.Material, StringComparison.OrdinalIgnoreCase) && s.Clockwise == mesh.Clockwise && s.CastShadows == mesh.CastShadows).GroupBy(s => s.Entity))
+                && s.Material.Equals(mesh.Material, StringComparison.OrdinalIgnoreCase) && s.Clockwise == mesh.Clockwise && s.CastShadows == mesh.CastShadows
+                && (!scene.BakedLighting || scene.LightmapLit(s) == mesh.BakedLighting)).GroupBy(s => s.Entity))
             {
                 var vertices = group.SelectMany(s => s.Indices.Select(i => s.Vertices[i])).ToArray();
                 result.Add(new(this, vertices, mesh.Material)
@@ -321,19 +321,19 @@ public sealed partial class SceneRenderer
             if (!started)
             {
                 started = true;
-                Enable(GlCapability.Blend);
-                Native.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+                Enable(Capability.Blend);
+                BlendFuncSeparate(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha, BlendFactor.Zero, BlendFactor.One);
                 DepthMask(false);
-                DepthFunc(GlFunc.LessEqual);
+                DepthFunc(CompareFunc.LessEqual);
             }
             DrawOpaqueMapMesh(mesh, world, alpha, eye, forward, frustum);
         }
         if (!started)
             return;
-        DepthFunc(GlFunc.Less);
+        DepthFunc(CompareFunc.Less);
         DepthMask(true);
-        BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        Disable(GlCapability.Blend);
+        BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
+        Disable(Capability.Blend);
     }
     internal void DrawOpaqueMapMesh(GpuMesh mesh, IRenderWorld world, float alpha, float3 eye, float3 forward, ViewFrustum frustum)
     {

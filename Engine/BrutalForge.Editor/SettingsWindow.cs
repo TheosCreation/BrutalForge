@@ -357,6 +357,20 @@ public sealed partial class EditorApp
                 settingsDirty = true;
         }), "RenderPipeline");
         ImGui.TextWrapped("The render pipeline asset (rendering path, shading model, real-time lights) the game and the Scene view use. Empty: forward shading with the built-in Lambert model."u8);
+        foreach (var platform in PlayerSettings.RenderPlatforms)
+        {
+            var label = platform switch { "macos" => "macOS", "ios" => "iOS", _ => char.ToUpperInvariant(platform[0]) + platform[1..] };
+            FieldLabel($"{label} Pipeline");
+            ImGui.PushID(platform);
+            ReferenceControl(playerSettings.PlatformRenderPipelines.GetValueOrDefault(platform, ""), id => Try(() =>
+            {
+                playerSettings.PlatformRenderPipelines[platform] = id;
+                if (!PlayerSettings.WriteRenderPipeline(project, id, platform))
+                    settingsDirty = true;
+            }), "RenderPipeline");
+            ImGui.PopID();
+        }
+        ImGui.TextWrapped("Optional per-platform pipelines that replace the one above on that platform, for example a forward pipeline for Android and iOS: phone GPUs pay heavily for a deferred G-buffer. Empty: the platform uses the Render Pipeline above."u8);
         ImGui.SeparatorText("Input"u8);
         FieldLabel("Input Actions");
         ReferenceControl(playerSettings.InputActions, id => { playerSettings.InputActions = id; settingsDirty = true; }, "Engine.InputSystem.InputActionAsset");

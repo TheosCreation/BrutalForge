@@ -13,8 +13,8 @@ using BrutalForge.Runtime.Scenes;
 using BrutalForge.Runtime.Rendering;
 using BrutalForge.Runtime.Threading;
 using BrutalForge.Editor.Contracts;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
+using BrutalForge.Graphics;
 namespace BrutalForge.Editor;
 
 public sealed partial class EditorApp : IDisposable
@@ -557,6 +557,8 @@ public sealed partial class EditorApp : IDisposable
             info.ArgumentList.Add("-p:PublishSingleFile=true");
             info.ArgumentList.Add("-p:IncludeNativeLibrariesForSelfExtract=false");
             info.ArgumentList.Add("-p:PublishTrimmed=false");
+            // Precompiled code: methods first run mid-game (a weapon's first shot) would otherwise stop to compile.
+            info.ArgumentList.Add("-p:PublishReadyToRun=true");
             info.ArgumentList.Add("-o");
             info.ArgumentList.Add(outputDirectory);
         }
@@ -665,7 +667,7 @@ public sealed partial class EditorApp : IDisposable
                 AddConsoleMessage(line, result.ExitCode == 0 ? ConsoleLog.Severity(line) : severity);
             status = job != null ? result.ExitCode == 0 ? job + " finished." : job + " failed."
                 : result.ExitCode == 0
-                ? publishing ? (uploaded ? "Player build and Steam upload succeeded: " : "Player build succeeded: ") + outputDirectory : "Game compilation succeeded."
+                ? publishing ? (uploaded ? "Player build and upload succeeded: ": "Player build succeeded: ") + outputDirectory : "Game compilation succeeded."
                 : publishing ? "Player build failed." : "Game compilation failed.";
             buildProgressMessage = status;
             if (result.ExitCode != 0)
@@ -1176,7 +1178,7 @@ public sealed partial class EditorApp : IDisposable
                 }
                 CompleteDocumentLoad();
                 CompleteNavigationBuild();
-                CompleteAcousticsBake();
+                CompleteAcousticsBake(); CompleteLightingBake();
                 RefreshPrefabInstances();
                 UpdateCodeCompilation();
                 UpdateBuildProgress();
@@ -1202,7 +1204,7 @@ public sealed partial class EditorApp : IDisposable
                 var size = window.FramebufferSize;
                 Viewport(0, 0, size.X, size.Y);
                 ClearColor(new float4(.08f, .09f, .11f, 1));
-                Clear(Brutal.OpenGlApi.GlClearBit.Color | Brutal.OpenGlApi.GlClearBit.Depth);
+                Clear(BrutalForge.Graphics.ClearMask.Color | BrutalForge.Graphics.ClearMask.Depth);
                 DrawEditorWindows(size, dt, frames, prefabSession);
                 if (playSmoke && frames == 5)
                     StartPlay();
@@ -1326,7 +1328,7 @@ public sealed partial class EditorApp : IDisposable
     {
         var frame = new byte[size.X * size.Y * 4];
         fixed (byte* p = frame)
-            ReadPixels(0, 0, size.X, size.Y, GL_RGBA, GL_UNSIGNED_BYTE, p);
+            ReadPixels(0, 0, size.X, size.Y, PixelLayout.Rgba, PixelType.UnsignedByte, p);
         using var file = File.Create(editorCapturePath);
         file.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{size.X} {size.Y}\n255\n"));
         for (var y = size.Y - 1; y >= 0; y--)

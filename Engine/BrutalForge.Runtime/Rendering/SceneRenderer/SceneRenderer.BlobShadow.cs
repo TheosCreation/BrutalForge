@@ -1,13 +1,12 @@
 using System.Runtime.InteropServices;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Scenes;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -32,11 +31,11 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uBlendMode"), 0);
         WorldUniform(Uniform("uTint"), new float3(1));
         Matrix("uModel", float4x4.Identity);
-        Enable(GlCapability.Blend);
-        BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        Enable(Capability.Blend);
+        BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
         DepthMask(false);
         DrawMesh(fakeShadowMesh, fakeShadowTexture, new(1, 1, 1, fakeShadowAlpha * fade));
         DepthMask(true);
-        Disable(GlCapability.Blend);
+        Disable(Capability.Blend);
     }
 }

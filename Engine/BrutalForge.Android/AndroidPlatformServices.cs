@@ -32,6 +32,7 @@ internal static class AndroidPlatformServices
         ExternalLinks.Handler = OpenLink;
         FilePicker.Handler = PickFiles;
         ProblemReports.Handler = (title, details) => OnUi(activity => activity.ShowProblem(title, details));
+        BrutalForge.Runtime.Accessibility.Narrator.Backend = new AndroidSpeech();
     }
 
     private static void OnUi(Action<BrutalForgeActivity> action)

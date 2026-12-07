@@ -38,6 +38,14 @@ public sealed class Toggle : UiComponent
     public bool GetValue(EventDispatcher events, string source) => Binding.Get(events, source, DefaultValue);
     public bool SetValue(EventDispatcher events, string source, bool value) => Binding.Set(events, source, value);
 
+    public override string? Narration(UiDrawContext context)
+    {
+        var key = Binding.IsConfigured ? context.Id + "/value" : UiDrawHelpers.Value(context.Component, "binding");
+        var state = Binding.IsConfigured && context.Model.Events != null && !context.Preview
+            ? GetValue(context.Model.Events, context.Id) : context.Model.Get(key) is bool value ? value : DefaultValue;
+        return context.Speech(state ? "On" : "Off");
+    }
+
     public override void Draw(UiDrawContext context)
     {
         var key = Binding.IsConfigured ? context.Id + "/value" : UiDrawHelpers.Value(context.Component, "binding");

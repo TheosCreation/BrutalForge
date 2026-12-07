@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using BrutalForge.Runtime.Scenes;
+using BrutalForge.Graphics;
 
 namespace BrutalForge.Runtime.Rendering;
 
@@ -57,7 +58,7 @@ public abstract class SceneRenderFeature : IDisposable
     /// <summary>First in the transparent pass, before blended surfaces (e.g. a level's fog floor).</summary>
     internal virtual void BeginTransparent(IRenderWorld world, float3 eye, float4 clip, float4x4 viewProjection) { }
     /// <summary>The post-processing program is bound with the engine's uniforms set: set the game's own (<paramref name="uniform"/> finds a location).</summary>
-    internal virtual void ApplyPostProcessing(Brutal.OpenGlApi.GlProgram program, Func<string, int> uniform) { }
+    internal virtual void ApplyPostProcessing(BrutalForge.Graphics.GpuProgram program, Func<string, int> uniform) { }
     /// <summary>The renderer's shaders were recompiled: rebuild programs compiled from the game's shaders.</summary>
     internal virtual void ShadersReloaded() { }
     /// <summary>In the transparent pass, before particles.</summary>

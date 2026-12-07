@@ -61,7 +61,7 @@ public sealed class Button : UiComponent
             context.Canvas.Image9Slice(Background, context.Rect.X, context.Rect.Y, context.Rect.Width, context.Rect.Height,
                 UiDrawHelpers.Tint(Color, context.Opacity));
         var textColor = UiDrawHelpers.Tint(Label.Color, context.Opacity);
-        var label = Label.Content.Length > 0 ? context.Model.Expand(Label.Content) : context.Text;
+        var label = Label.Content.Length > 0 ? context.Model.Expand(context.Localize(Label.Content), context.Canvas?.Localization) : context.Text;
         var font = (Label.AutoSize || context.AutoSize)
             ? UiDrawHelpers.FitFont(context, label, context.AutoSize ? context.AutoSizeMin : Label.MinSize,
                 context.AutoSize && context.AutoSizeMax > 0 ? context.AutoSizeMax : Label.MaxSize ?? Math.Max(Label.FontSize, context.Font), Label.RichText || context.RichText,

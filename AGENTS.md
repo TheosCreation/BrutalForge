@@ -26,6 +26,7 @@ Separate repositories share one folder: this engine repository ignores `Plugins/
 
 | Location | Responsibility |
 | --- | --- |
+| `Engine/BrutalForge.Graphics` | GPU layer under the renderer: OpenGL and Vulkan backends, no scene types (see GRAPHICS.md) |
 | `Engine/BrutalForge.Runtime` | Scenes, assets, animation, rendering, physics, navigation, audio, input, UI, player hosting |
 | `Engine/BrutalForge.Authoring` / `BrutalForge.Editor` | Shared editor library / standalone launcher; implementation remains in Editor source files |
 | `Engine/BrutalForge.Importing` | Reusable asset importer; `tools/BrutalForge.Import` is its CLI launcher |

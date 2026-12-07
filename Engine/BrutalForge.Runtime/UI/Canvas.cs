@@ -2,7 +2,8 @@ using System.Globalization;
 using System.Text;
 using Brutal.Numerics;
 using Brutal.ImGuiApi;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
+using BrutalForge.Runtime.Accessibility;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Input;
@@ -10,8 +11,7 @@ using BrutalForge.Runtime.Navigation;
 using BrutalForge.Runtime.Rendering;
 using BrutalForge.Runtime.Scenes;
 using BrutalForge.Runtime.Text;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>Determines whether a canvas keeps its reference dimensions or expands to the viewport.</summary>
@@ -116,6 +116,7 @@ public sealed class Canvas : UiComponent, IDisposable
     private static int nextWidgetTreeScope;
     private bool initialized;
     private bool cjkFallbackMerged;
+    private readonly HashSet<string> scriptFallbacksMerged = new(StringComparer.OrdinalIgnoreCase);
     [JsonSerialization]
     public bool AutoDraw = true;
     public Action? DrawCallback
@@ -189,6 +190,45 @@ public sealed class Canvas : UiComponent, IDisposable
         get; private set;
     }
     public GameLocalization Localization => localization;
+    /// <summary>Translates English source text into the selected language; text passes through unchanged without localization.</summary>
+    public string Translate(string text) => localization?.Translate(text) ?? text;
+
+    /// <summary>Text for <see cref="Narrator"/>: the translation in reading order (displayed right-to-left text is drawn reversed).</summary>
+    public string SpeechText(string text) => localization?.SpeechText(text) ?? text;
+
+    private string? narratedSelectable;
+    private string? narratedValue;
+    // Reads a focused toggle, slider, dropdown or text field: its row label once, then its value whenever it changes.
+    private void NarrateSelectable(string id, UiComponent ui, UiDrawContext context, AssetNode entity)
+    {
+        if (!Narrator.Enabled)
+            return;
+        var value = ui.Narration(context) ?? "";
+        if (id == narratedSelectable)
+        {
+            if (value != narratedValue)
+                Narrator.Speak(value);
+            narratedValue = value;
+            return;
+        }
+        narratedSelectable = id;
+        narratedValue = value;
+        var label = RowLabel(entity);
+        Narrator.Speak(label.Length > 0 ? label + ", " + value : value);
+    }
+
+    // The first text in the selectable's row (its parent entity), such as "Captions" beside a toggle.
+    private string RowLabel(AssetNode entity)
+    {
+        var row = entity.Parent;
+        if (row == null || row.Name != "entity")
+            return "";
+        for (var node = row.FirstChild; node != null; node = node.NextInSubtree(row))
+            if (node.Name == "component" && (string?)node.Property("type") is "Engine.UI.Text" or "Text" &&
+                Value(node, "content", Value(node, "text")) is { Length: > 0 } text && !text.Contains('{'))
+                return SpeechText(text);
+        return "";
+    }
     public float Scale
     {
         get
@@ -271,18 +311,24 @@ public sealed class Canvas : UiComponent, IDisposable
     }
     private void EnsureCjkFallback()
     {
-        if (cjkFallbackMerged || assets == null ||
-            !(localization.Locale.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ||
-              localization.Locale.StartsWith("ja", StringComparison.OrdinalIgnoreCase) ||
-              localization.Locale.StartsWith("ko", StringComparison.OrdinalIgnoreCase)))
+        // Every available locale's script is merged: language pickers show each language in its own script.
+        if (assets == null)
             return;
-        cjkFallbackMerged = ImGuiFontSupport.MergeCjkFallback(ImGui.GetIO().Fonts, ImGuiFontSupport.FindCjkFont(assets), 32);
+        if (!cjkFallbackMerged && localization.Locales.Any(locale => GameLocalization.IsCjk(locale) && !locale.StartsWith("ko", StringComparison.OrdinalIgnoreCase)))
+            cjkFallbackMerged = ImGuiFontSupport.MergeCjkFallback(ImGui.GetIO().Fonts, ImGuiFontSupport.FindCjkFont(assets), 32);
+        ImGuiFontSupport.MergeScriptFallbacks(ImGui.GetIO().Fonts, assets, localization.Locales, 32, scriptFallbacksMerged);
     }
     public float2 Point(float x, float y) => Offset + new float2(x, y) * Scale;
     public void Rect(float x, float y, float width, float height, ImColor8 color, float rounding = 0) => DrawList.AddRectFilled(Point(x, y), Point(x + width, y + height), color, rounding * Scale);
     internal void ScanlineImage(UiRect rect, Color background, Color lineColor, float spacing, float thickness, float scrollSpeed,
         float flickerAmount, float noiseAmount, float noiseScale, float2 noiseSpeed, float opacity)
     {
+        if (UiAccessibility.HighContrast)
+        {
+            // Moving scanlines and noise make text behind them harder to read.
+            Rect(rect.X, rect.Y, rect.Width, rect.Height, new ImColor8(0, 0, 0, (byte)(Math.Clamp(opacity, 0, 1) * 250)));
+            return;
+        }
         var time = PresentationTime ?? ImGui.GetTime();
         if (!double.IsFinite(time))
             time = ImGui.GetTime();
@@ -320,6 +366,15 @@ public sealed class Canvas : UiComponent, IDisposable
         if (center)
             x -= TextWidth(text, size) * .5f;
         var point = Point(x, y);
+        if (UiAccessibility.HighContrast)
+        {
+            // High contrast: a solid dark outline keeps text readable over any background; no colour fringing.
+            chromatic = false;
+            var outline = MathF.Max(1.5f, size * Scale * .06f);
+            ReadOnlySpan<float2> offsets = [new(-1, 0), new(1, 0), new(0, -1), new(0, 1), new(-.7f, -.7f), new(.7f, .7f), new(-.7f, .7f), new(.7f, -.7f)];
+            foreach (var offset in offsets)
+                DrawList.AddText(Font, size * Scale, point + offset * outline, new ImColor8(0, 0, 0), U8.Get(text)[..^1]);
+        }
         if (chromatic)
             textShader.Push(DrawList);
         // AddText draws every byte of the span: leave out the null terminator, which fonts without a NUL glyph show as '?'.
@@ -431,8 +486,15 @@ public sealed class Canvas : UiComponent, IDisposable
         if (suppressClicks)
             clicked = false;
         hoverStarted = buttonHoverTracker.Update(ImGui.GetFrameCount(), id, selected);
+        if (hoverStarted)
+            Narrator.Speak(SpeechText(label));
         PointerOverButton |= hovered;
         ImGui.PopStyleColor(4);
+        if (UiAccessibility.HighContrast && selected)
+        {
+            hoverTextColor = pressedTextColor = new ImColor8(255, 220, 0);
+            Outline(x, y, width, height, new ImColor8(255, 220, 0), 4, 3);
+        }
         var color = pressed ? pressedTextColor ?? new ImColor8(140, 215, 255, (byte)(Math.Clamp(highlightAlpha, 0, 1) * 255))
             : selected ? hoverTextColor ?? new ImColor8(140, 215, 255, (byte)(Math.Clamp(highlightAlpha, 0, 1) * 255))
             : textColor ?? new ImColor8(255, 255, 255);
@@ -759,7 +821,7 @@ public sealed class Canvas : UiComponent, IDisposable
     public void ForgetImage(string path)
     {
         if (images.Remove(path, out var image))
-            DeleteTextures([new GlTexture(image.Texture)]);
+            DeleteTextures([new GpuTexture(image.Texture)]);
     }
     private unsafe (uint Texture, int Width, int Height) Texture(string path, bool grayscale = false)
     {
@@ -771,16 +833,16 @@ public sealed class Canvas : UiComponent, IDisposable
             for (var index = 0; index + 3 < source.Pixels.Length; index += 4)
                 source.Pixels[index] = source.Pixels[index + 1] = source.Pixels[index + 2] =
                     (byte)((source.Pixels[index] * 77 + source.Pixels[index + 1] * 150 + source.Pixels[index + 2] * 29) >> 8);
-        Span<GlTexture> ids = stackalloc GlTexture[1];
+        Span<GpuTexture> ids = stackalloc GpuTexture[1];
         GenTextures(ids);
         var texture = ids[0].Id;
-        BindTexture(GL_TEXTURE_2D, texture);
+        BindTexture(TextureTarget.Texture2D, texture);
         fixed (byte* pixels = source.Pixels)
-            TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, source.Width, source.Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
+            TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba8, source.Width, source.Height, 0, PixelLayout.Rgba, PixelType.UnsignedByte, pixels);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.ClampToEdge);
         return images[key] = (texture, source.Width, source.Height);
     }
     public unsafe void Avatar(ulong userId, BrutalForge.Runtime.Plugins.PlatformAvatar? avatar, float x, float y, float width, float height)
@@ -793,19 +855,19 @@ public sealed class Canvas : UiComponent, IDisposable
         }
         if (!avatars.TryGetValue(userId, out var cached))
         {
-            Span<GlTexture> ids = stackalloc GlTexture[1];
+            Span<GpuTexture> ids = stackalloc GpuTexture[1];
             GenTextures(ids);
             cached = (ids[0].Id, []);
         }
         if (!ReferenceEquals(cached.Pixels, avatar.Rgba))
         {
-            BindTexture(GL_TEXTURE_2D, cached.Texture);
+            BindTexture(TextureTarget.Texture2D, cached.Texture);
             fixed (byte* pixels = avatar.Rgba)
-                TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, avatar.Width, avatar.Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
+                TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba8, avatar.Width, avatar.Height, 0, PixelLayout.Rgba, PixelType.UnsignedByte, pixels);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.ClampToEdge);
             avatars[userId] = (cached.Texture, avatar.Rgba);
         }
         DrawList.AddImage(new ImTextureRef { _TexID = new ImTextureID((nint)cached.Texture) }, Point(x, y), Point(x + width, y + height), new float2(0), new float2(1), new ImColor8(255, 255, 255));
@@ -816,10 +878,10 @@ public sealed class Canvas : UiComponent, IDisposable
         textShader.Dispose();
         scanlineShader.Dispose();
         foreach (var image in images.Values)
-            DeleteTextures([new GlTexture(image.Texture)]);
+            DeleteTextures([new GpuTexture(image.Texture)]);
         images.Clear();
         foreach (var avatar in avatars.Values)
-            DeleteTextures([new GlTexture(avatar.Texture)]);
+            DeleteTextures([new GpuTexture(avatar.Texture)]);
         avatars.Clear();
         inputBuffers.Clear();
     }
@@ -1052,7 +1114,7 @@ public sealed class Canvas : UiComponent, IDisposable
                     var textComponent = Component(entity, "Text");
                     var preserveAspect = Value(component, "preserveAspect", Value(component, "m_PreserveAspect")) == "true";
                     var componentText = Value(textSettings, "content", Value(textSettings, "text"));
-                    var text = data.Expand(type == "Text" ? ((Text)CachedUiComponent(typeof(Text), component)).Content : type == "Button" && componentText.Length == 0 ? Value(textComponent, "text") : Value(textSettings, "content", Value(textSettings, "text", Value(textComponent, "text"))));
+                    var text = data.Expand(Translate(type == "Text" ? ((Text)CachedUiComponent(typeof(Text), component)).Content : type == "Button" && componentText.Length == 0 ? Value(textComponent, "text") : Value(textSettings, "content", Value(textSettings, "text", Value(textComponent, "text")))), localization);
                     if (type == "Button")
                         font = Number(textSettings, "fontSize", Number(textComponent ?? component, "fontSize", 40, data), data);
                     if (type == "Text" && Component(entity, "Button") != null)
@@ -1135,6 +1197,12 @@ public sealed class Canvas : UiComponent, IDisposable
                             if (!selectable || !enabled || !interactive || visible || preview)
                                 ui.Draw(drawContext);
                             if (visible && ImGui.IsItemFocused()) focusedSelectable = id;
+                            if (visible && (ImGui.IsItemFocused() || ImGui.IsItemHovered()) && ui is not UI.Button)
+                            {
+                                NarrateSelectable(id, ui, drawContext, entity);
+                                if (UiAccessibility.HighContrast)
+                                    Outline(r.X - 3, r.Y - 3, r.Width + 6, r.Height + 6, new ImColor8(255, 220, 0), 4, 3);
+                            }
                             childHighlighted = drawContext.ChildHighlighted;
                         }
                         finally { ImGui.PopID(); }

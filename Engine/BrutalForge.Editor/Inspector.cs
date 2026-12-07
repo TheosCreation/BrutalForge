@@ -386,6 +386,8 @@ public sealed partial class EditorApp
                     InteractableTargetInspector(component);
                 if (type == "Engine.AcousticWorld")
                     AcousticWorldInspector(component);
+                if (type == "Engine.Light")
+                    LightingBakeInspector();
                 if (type == "Engine.AcousticProbeVolume")
                     ProbeVolumeInspector(component);
                 if (type == "Engine.Renderer")

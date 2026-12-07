@@ -95,15 +95,75 @@ public static class PlayerServiceRegistration
 /// </summary>
 public static class PlayerApplication
 {
+    private static PlayerSession? running;
+    private static string[]? restartArgs;
+
+    /// <summary>
+    /// Ends the running session after this frame so the game can start again with <paramref name="args"/> on a new window,
+    /// such as after the graphics backend changed (<see cref="Rendering.GraphicsBackendPreference.Switch"/>). The platform
+    /// sessions carry on. The game's launcher takes the arguments with <see cref="TakeRestart"/> once <see cref="Run"/>
+    /// returns and calls <see cref="Run"/> again.
+    /// </summary>
+    public static void RequestRestart(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        restartArgs = args;
+        running?.RequestStop();
+    }
+
+    /// <summary>
+    /// The arguments of a requested restart, cleared once taken; null when the game ended normally. Call after
+    /// <see cref="Run"/> returns: with arguments, run again (the window reopens without the startup splash); with null, the
+    /// player has been shut down.
+    /// </summary>
+    public static string[]? TakeRestart()
+    {
+        var args = restartArgs;
+        restartArgs = null;
+        if (args == null)
+            PlayerHost.ReleaseRetained();
+        return args;
+    }
+
     public static void Run(PlayerApplicationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         var project = new GameProject(options.ProjectFile);
         var settings = PlayerSettings.Load(project);
-        Rendering.SceneRenderer.ProjectRenderPipeline = settings.RenderPipeline;
-        using var host = PlayerHost.Open(options.ProjectFile, options.Args, options.ShowStartup, options.WindowOpened, options.StartupWork, options.StartupTrace);
+        Rendering.SceneRenderer.ProjectRenderPipeline = settings.RenderPipelineFor(PlayerSettings.CurrentPlatform);
+        var host = PlayerHost.Open(options.ProjectFile, options.Args, options.ShowStartup, options.WindowOpened, options.StartupWork, options.StartupTrace);
         if (host == null)
             return;
+        var restarting = false;
+        try
+        {
+            restarting = RunSession(options, project, settings, host);
+        }
+        finally
+        {
+            if (restarting)
+            {
+                host.RetainForRestart();
+                // The whole session was just released: return its memory before the next one loads (lower peak on phones).
+                System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                Logging.DebugConsole.Runtime.Info($"Restarting the player: {GC.GetTotalMemory(false) / (1024 * 1024)} MB managed memory left after the session, {GC.GetGCMemoryInfo().TotalCommittedBytes / (1024 * 1024)} MB committed by the collector, {process.PrivateMemorySize64 / (1024 * 1024)} MB in the process.");
+            }
+            else
+            {
+                // The window closed (or the run failed) before the restart: the player ends.
+                restartArgs = null;
+                host.Dispose();
+            }
+        }
+    }
+
+    /// <summary>Runs the session's services until the window closes; true when a restart was requested.</summary>
+    private static bool RunSession(PlayerApplicationOptions options, GameProject project, PlayerSettings settings, PlayerHost host)
+    {
         options.StartupTrace?.Invoke("player host");
         using var session = new PlayerSession();
         var engine = new EngineServiceOptions(project, settings) { NoAudio = options.NoAudio };
@@ -122,7 +182,7 @@ public static class PlayerApplication
         using var scope = services.CreateScope();
         options.StartupTrace?.Invoke("session scope created");
         if (options.Prepared?.Invoke(scope) == false)
-            return;
+            return false;
         session.Add(scope.Resolve<PlayerInputService>(), owned: false);
         foreach (var entry in scope.Resolve<IEnumerable<PlayerServiceEntry>>())
             session.Add(scope.Services.GetRequiredService(entry.Type), owned: false);
@@ -136,7 +196,13 @@ public static class PlayerApplication
         // Last: its overlays and the UI draw over the game's frame.
         session.Add(scope.Resolve<PlayerFrameEndService>(), owned: false);
         options.StartupTrace?.Invoke("frame services ready");
-        session.Run(host, options.StepSeconds ?? Physics.PhysicsSettings.Current.RuntimeTimestep, options.FrameLimit, options.IgnoreFocus);
+        running = session;
+        try
+        {
+            session.Run(host, options.StepSeconds ?? Physics.PhysicsSettings.Current.RuntimeTimestep, options.FrameLimit, options.IgnoreFocus);
+        }
+        finally { running = null; }
         options.Finished?.Invoke(scope);
+        return restartArgs != null && !host.Window.ShouldClose;
     }
 }

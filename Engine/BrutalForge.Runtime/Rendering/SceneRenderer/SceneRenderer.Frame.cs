@@ -1,7 +1,6 @@
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using Brutal.Numerics;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -48,16 +47,16 @@ public sealed partial class SceneRenderer
         checkedFrames++;
         if (worldProgram.Id == 0)
             Platform.ProblemReports.Report("The world shader is missing", $"{ShaderStatus}\n{GlesCompatibility.DeviceDescription}");
-        var status = CheckFramebufferStatus(GL_FRAMEBUFFER);
-        if (status != GL_FRAMEBUFFER_COMPLETE)
+        var status = CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+        if (status != FramebufferStatus.Complete)
             Platform.ProblemReports.Report("The scene target is incomplete", $"glCheckFramebufferStatus {status}\n{GlesCompatibility.DeviceDescription}");
         var error = GetError();
-        if (error != GL_NO_ERROR)
+        if (error != GpuError.None)
             Platform.ProblemReports.Report("A frame had an OpenGL error", $"glGetError {error} after drawing the world (frame {checkedFrames})\n{GlesCompatibility.DeviceDescription}");
     }
 
     internal void RenderWorldView(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 projection, int2 size,
-        GlFramebuffer output, float alpha, int viewKey, bool grid, bool history, Action? beforePost = null)
+        GpuFramebuffer output, float alpha, int viewKey, bool grid, bool history, Action? beforePost = null)
     {
         ApplyFinishedAmbientOcclusion();
         // Probes bake before an Unlit or Wireframe view turns lighting off: they are cached and shared with Lit views.
@@ -73,16 +72,16 @@ public sealed partial class SceneRenderer
             foreach (var feature in features)
                 feature.RenderViews(world, eye, forward, up, projection, size, alpha, viewKey);
             worldPostTarget.Resize(size.X, size.Y);
-            BindFramebuffer(GL_FRAMEBUFFER, worldPostTarget.Framebuffer);
+            BindFramebuffer(FramebufferTarget.Framebuffer, worldPostTarget.Framebuffer);
             Viewport(0, 0, size.X, size.Y);
-            Disable(GlCapability.ScissorTest);
-            Disable(GlCapability.Blend);
+            Disable(Capability.ScissorTest);
+            Disable(Capability.Blend);
             // Draw both sides of world surfaces, including after other renderers change GL state.
-            Disable(GlCapability.CullFace);
-            Enable(GlCapability.DepthTest);
+            Disable(Capability.CullFace);
+            Enable(Capability.DepthTest);
             DepthMask(true);
             ClearColor(ViewClearColor);
-            Clear(GlClearBit.Color | GlClearBit.Depth);
+            Clear(ClearMask.Color | ClearMask.Depth);
             renderingPostWorld = true;
             sceneTarget = (worldPostTarget.Framebuffer.Id, new int4(0, 0, size.X, size.Y), false, new int4(0, 0, size.X, size.Y), false);
             DrawScene(world, eye, forward, up, projection, alpha, size, float4.Zero, grid);
@@ -128,11 +127,11 @@ public sealed partial class SceneRenderer
         DrawGameFrameOverlay(world, camera, size);
         if (!scaled)
             return;
-        Disable(GlCapability.ScissorTest);
-        BindFramebuffer(GL_READ_FRAMEBUFFER, qualityTarget.Framebuffer);
-        BindFramebuffer(GL_DRAW_FRAMEBUFFER, default);
-        BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, outputSize.X, outputSize.Y, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-        BindFramebuffer(GL_FRAMEBUFFER, default);
+        Disable(Capability.ScissorTest);
+        BindFramebuffer(FramebufferTarget.Read, qualityTarget.Framebuffer);
+        BindFramebuffer(FramebufferTarget.Draw, default);
+        BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, outputSize.X, outputSize.Y, ClearMask.Color, TextureFilterMode.Linear);
+        BindFramebuffer(FramebufferTarget.Framebuffer, default);
         Viewport(0, 0, outputSize.X, outputSize.Y);
     }
 
@@ -163,11 +162,11 @@ public sealed partial class SceneRenderer
             var size = new int2(width, height);
             var projection = ViewProjection(camera.Fov, camera.OrthographicHeight, size);
             BeginGameView(world, alpha, frame: false);
-            BindFramebuffer(GL_FRAMEBUFFER, target.Framebuffer);
+            BindFramebuffer(FramebufferTarget.Framebuffer, target.Framebuffer);
             Viewport(0, 0, width, height);
             DepthMask(true);
             ClearColor(ViewClearColor);
-            Clear(GlClearBit.Color | GlClearBit.Depth);
+            Clear(ClearMask.Color | ClearMask.Depth);
             RenderWorldView(world, camera.Eye, camera.Forward, camera.Up, projection, size, target.Framebuffer, alpha, game ? 1 : 2, grid, history: false);
             if (!game && prefabPlacementPreview is { } placement)
                 DrawPrefabPlacementPreview(placement.PrefabId, placement.Position);
@@ -185,7 +184,7 @@ public sealed partial class SceneRenderer
             WireframeEdges(false);
             if (readback is { } pixels && pixels.Length >= width * height * 4)
                 fixed (byte* data = pixels)
-                    ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, data);
+                    ReadPixels(0, 0, width, height, PixelLayout.Rgba, PixelType.UnsignedByte, data);
             queuedReadback?.TryEnqueue(width, height);
             return target.Texture.Id;
         }
@@ -193,7 +192,7 @@ public sealed partial class SceneRenderer
         {
             WireframeEdges(false);
             activeViewMode = SceneViewMode.Lit;
-            BindFramebuffer(GL_FRAMEBUFFER, default);
+            BindFramebuffer(FramebufferTarget.Framebuffer, default);
             Viewport(0, 0, framebuffer.X, framebuffer.Y);
         }
     }

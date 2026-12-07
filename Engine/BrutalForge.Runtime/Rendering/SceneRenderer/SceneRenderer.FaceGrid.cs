@@ -1,10 +1,9 @@
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Scenes;
 using BrutalForge.Runtime.Text;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -23,10 +22,10 @@ public sealed partial class SceneRenderer
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct FaceGridVertex(float3 Position, float3 Normal);
-    internal GlProgram faceGridProgram;
+    internal GpuProgram faceGridProgram;
     internal bool faceGridProgramFailed;
-    internal GlVertexArray faceGridVao;
-    internal GlBuffer faceGridBuffer;
+    internal GpuVertexArray faceGridVao;
+    internal GpuBuffer faceGridBuffer;
     internal int faceGridVertexCount;
     internal bool faceGridDirty = true;
     internal SceneGeometry? faceGridMap;
@@ -56,16 +55,16 @@ public sealed partial class SceneRenderer
             return;
         float4x4 viewProjection = float4x4.CreateLookAt(camera.Eye, camera.Eye + camera.Forward, camera.Up) * projection;
         faceGridScene.Resize(size.X, size.Y);
-        BindFramebuffer(GL_READ_FRAMEBUFFER, target.Framebuffer);
-        BindFramebuffer(GL_DRAW_FRAMEBUFFER, faceGridScene.Framebuffer);
-        BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, size.X, size.Y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        BindFramebuffer(GL_FRAMEBUFFER, target.Framebuffer);
+        BindFramebuffer(FramebufferTarget.Read, target.Framebuffer);
+        BindFramebuffer(FramebufferTarget.Draw, faceGridScene.Framebuffer);
+        BlitFramebuffer(0, 0, size.X, size.Y, 0, 0, size.X, size.Y, ClearMask.Color, TextureFilterMode.Nearest);
+        BindFramebuffer(FramebufferTarget.Framebuffer, target.Framebuffer);
         Viewport(0, 0, size.X, size.Y);
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_2D, faceGridScene.Texture.Id);
+        ActiveTexture(0);
+        BindTexture(TextureTarget.Texture2D, faceGridScene.Texture.Id);
         // The shader reads a coarse mip level: the view blurred, so each line's colour follows the surface, not its texels.
-        GenerateMipmap(GL_TEXTURE_2D);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR_MIPMAP_LINEAR);
+        GenerateMipmap(TextureTarget.Texture2D);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.LinearMipmapLinear);
         faceGridProgram.Use();
         faceGridProgram.Uniform(FaceGridUniform("uScene"), 0);
         faceGridProgram.Uniform(FaceGridUniform("uViewSize"), new float2(size.X, size.Y));
@@ -74,24 +73,24 @@ public sealed partial class SceneRenderer
         faceGridProgram.Uniform(FaceGridUniform("uMajorSize"), Math.Max(FaceGridMajorSpacing, spacing));
         faceGridProgram.Uniform(FaceGridUniform("uEye"), camera.Eye);
         faceGridProgram.Uniform(FaceGridUniform("uOpacity"), Math.Clamp(FaceGridOpacity, 0, 1));
-        Enable(GlCapability.DepthTest);
-        DepthFunc(GlFunc.LessEqual);
+        Enable(Capability.DepthTest);
+        DepthFunc(CompareFunc.LessEqual);
         DepthMask(false);
-        Disable(GlCapability.CullFace);
-        Enable(GlCapability.Blend);
-        BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        Disable(Capability.CullFace);
+        Enable(Capability.Blend);
+        BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
         // Pull the grid onto the face it lies on: it is the same geometry, so it must win the depth test against it.
-        Enable(GlCapability.PolygonOffsetFill);
+        Enable(Capability.PolygonOffsetFill);
         PolygonOffset(-1, -2);
         faceGridVao.Bind();
-        DrawArrays(GlTopology.Triangles, faceGridVertexCount);
+        DrawArrays(Topology.Triangles, faceGridVertexCount);
         PolygonOffset(0, 0);
-        Disable(GlCapability.PolygonOffsetFill);
-        Disable(GlCapability.Blend);
+        Disable(Capability.PolygonOffsetFill);
+        Disable(Capability.Blend);
         DepthMask(true);
-        DepthFunc(GlFunc.Less);
+        DepthFunc(CompareFunc.Less);
         hudVao.Bind();
-        hudBuffer.Bind(GlBindTarget.ArrayBuffer);
+        hudBuffer.Bind(BufferTarget.Vertex);
         worldProgram.Use();
     }
 
@@ -124,18 +123,18 @@ public sealed partial class SceneRenderer
         if (faceGridVao.Id == 0)
         {
             faceGridVao = GenVertexArray().Bind();
-            faceGridBuffer = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
-            VertexAttribute(new(0, 3, (GlEnum)GL_FLOAT, GlScaling.Float, 24, 0));
-            VertexAttribute(new(1, 3, (GlEnum)GL_FLOAT, GlScaling.Float, 24, 12));
+            faceGridBuffer = GenBuffer().Bind(BufferTarget.Vertex);
+            VertexAttribute(new(0, 3, PixelType.Float, AttributeScaling.Float, 24, 0));
+            VertexAttribute(new(1, 3, PixelType.Float, AttributeScaling.Float, 24, 12));
             EnableVertexAttribArray(0);
             EnableVertexAttribArray(1);
         }
         else
             faceGridVao.Bind();
-        faceGridBuffer.Bind(GlBindTarget.ArrayBuffer);
-        BufferData<FaceGridVertex>(GlBindTarget.ArrayBuffer, CollectionsMarshal.AsSpan(faceGridVertices), GlBufferUsage.StaticDraw);
+        faceGridBuffer.Bind(BufferTarget.Vertex);
+        BufferData<FaceGridVertex>(BufferTarget.Vertex, CollectionsMarshal.AsSpan(faceGridVertices), BufferUsageHint.StaticDraw);
         hudVao.Bind();
-        hudBuffer.Bind(GlBindTarget.ArrayBuffer);
+        hudBuffer.Bind(BufferTarget.Vertex);
     }
 
     private bool EnsureFaceGridProgram()
@@ -147,9 +146,9 @@ public sealed partial class SceneRenderer
         try
         {
             var source = Path.Combine(EnginePaths.Shaders, "editor-face-grid.glsl");
-            using var vertex = CreateShader(GlShaderType.Vertex);
+            using var vertex = CreateShader(ShaderType.Vertex);
             ShaderSourceLoader.Compile(vertex, source, ShaderStage.Vertex);
-            using var fragment = CreateShader(GlShaderType.Fragment);
+            using var fragment = CreateShader(ShaderType.Fragment);
             ShaderSourceLoader.Compile(fragment, source, ShaderStage.Fragment);
             var program = CreateProgram();
             try

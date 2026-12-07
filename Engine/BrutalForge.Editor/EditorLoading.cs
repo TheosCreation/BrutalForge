@@ -4,8 +4,8 @@ using Brutal.Numerics;
 using BrutalForge.Runtime.Player;
 using BrutalForge.Runtime.Rendering;
 using BrutalForge.Runtime.Text;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
+using BrutalForge.Graphics;
 namespace BrutalForge.Editor;
 
 public sealed partial class EditorApp
@@ -23,7 +23,7 @@ public sealed partial class EditorApp
         var size = window.FramebufferSize;
         Viewport(0, 0, size.X, size.Y);
         ClearColor(new float4(.035f, .05f, .07f, 1));
-        Clear(Brutal.OpenGlApi.GlClearBit.Color);
+        Clear(BrutalForge.Graphics.ClearMask.Color);
         var viewport = ImGui.GetMainViewport();
         var origin = viewport.Pos;
         var extent = viewport.Size;

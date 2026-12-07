@@ -79,6 +79,8 @@ struct GLFWwindow
     GLFWtrackpadrotatefun trackpadRotateCallback;
     GLFWdropfun dropCallback;
     EGLSurface surface;
+    int noApi;        // made with GLFW_CLIENT_API = GLFW_NO_API: drawn with Vulkan, no EGL surface
+    int hasSurface;   // noApi windows: the activity's surface is there
 };
 
 struct GLFWcursor { int shape; };
@@ -86,6 +88,7 @@ struct GLFWmonitor { int unused; };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t windowChanged = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t windowReleased = PTHREAD_COND_INITIALIZER; // the game thread finished applying a surface change
 static ANativeWindow* nativeWindow;       // set by the activity; guarded by lock
 static int nativeWindowGeneration;        // bumps on every surface change; guarded by lock
 static float contentScale = 1.0f;         // guarded by lock
@@ -103,6 +106,8 @@ static struct GLFWmonitor* monitors[1] = { &monitor };
 static GLFWvidmode videoMode;
 static GLFWwindow* mainWindow;             // Android has one window
 static int appliedGeneration = -1;
+static int finishedGeneration = -1;        // last surface change the game thread finished applying; guarded by lock
+static pthread_t gameThread;               // made the window; applies surface changes
 static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLConfig config;
 static EGLContext context = EGL_NO_CONTEXT;
@@ -117,6 +122,7 @@ static char* clipboard;
 static double timeBase;
 static void* glesLibrary;
 static int hintContextMajor = 3, hintContextMinor = 2;
+static int hintNoApi;
 
 static void SetError(int code, const char* text)
 {
@@ -157,8 +163,19 @@ EXPORT void bf_android_set_window(ANativeWindow* window, float scale)
     nativeWindow = window;
     if (scale > 0)
         contentScale = scale;
-    nativeWindowGeneration++;
+    int generation = ++nativeWindowGeneration;
     pthread_cond_broadcast(&windowChanged);
+    // Android may free the surface's buffers as soon as surfaceDestroyed returns: wait until the game thread has stopped
+    // drawing into it (it applies the change when the frame ends). Bounded, so a frame stuck loading cannot freeze the app.
+    if (window == NULL && mainWindow != NULL && !pthread_equal(pthread_self(), gameThread))
+    {
+        struct timespec deadline;
+        clock_gettime(CLOCK_REALTIME, &deadline);
+        deadline.tv_sec += 2;
+        while (finishedGeneration < generation && !closeRequested)
+            if (pthread_cond_timedwait(&windowReleased, &lock, &deadline) != 0)
+                break;
+    }
     pthread_mutex_unlock(&lock);
 }
 
@@ -316,8 +333,29 @@ static void ApplyWindowLocked(GLFWwindow* window)
 {
     if (appliedGeneration == nativeWindowGeneration)
         return;
-    appliedGeneration = nativeWindowGeneration;
+    int generation = appliedGeneration = nativeWindowGeneration;
     ANativeWindow* target = nativeWindow;
+    if (window->noApi)
+    {
+        // Vulkan makes its own surface from the window (glfwCreateWindowSurface) and recreates it when
+        // bf_android_surface_generation changes.
+        window->hasSurface = target != NULL;
+        if (target != NULL)
+        {
+            pthread_mutex_unlock(&lock);
+            UpdateSize(window, ANativeWindow_getWidth(target), ANativeWindow_getHeight(target));
+            pthread_mutex_lock(&lock);
+        }
+        if (!window->hasSurface != window->iconified)
+        {
+            window->iconified = !window->hasSurface;
+            if (window->iconifyCallback != NULL)
+                window->iconifyCallback(window, window->iconified);
+        }
+        finishedGeneration = generation;
+        pthread_cond_broadcast(&windowReleased);
+        return;
+    }
     if (target != NULL)
         ANativeWindow_acquire(target);
     pthread_mutex_unlock(&lock);
@@ -346,6 +384,8 @@ static void ApplyWindowLocked(GLFWwindow* window)
             window->iconifyCallback(window, iconified);
     }
     pthread_mutex_lock(&lock);
+    finishedGeneration = generation;
+    pthread_cond_broadcast(&windowReleased);
 }
 
 // ---- Initialization -------------------------------------------------------------------------------------------------
@@ -433,9 +473,14 @@ EXPORT void glfwSetGammaRamp(GLFWmonitor* m, const GLFWgammaramp* ramp) { (void)
 
 // ---- Windows ----------------------------------------------------------------------------------------------------------
 
-EXPORT void glfwDefaultWindowHints(void) { hintContextMajor = 3; hintContextMinor = 2; }
-// Desktop context hints (core profile, 4.x) do not apply: the context is always the newest OpenGL ES 3.x.
-EXPORT void glfwWindowHint(int hint, int value) { (void)hint; (void)value; }
+EXPORT void glfwDefaultWindowHints(void) { hintContextMajor = 3; hintContextMinor = 2; hintNoApi = 0; }
+// Desktop context hints (core profile, 4.x) do not apply: the context is always the newest OpenGL ES 3.x. GLFW_NO_API
+// makes a window for Vulkan instead (no EGL at all).
+EXPORT void glfwWindowHint(int hint, int value)
+{
+    if (hint == GLFW_CLIENT_API)
+        hintNoApi = value == GLFW_NO_API;
+}
 EXPORT void glfwWindowHintString(int hint, const char* value) { (void)hint; (void)value; }
 
 /// Creates the single window. Blocks until the activity has a surface, so call it on the game thread.
@@ -452,7 +497,7 @@ EXPORT GLFWwindow* glfwCreateWindow(int width, int height, const char* title, GL
         SetError(GLFW_PLATFORM_ERROR, "Android supports one window.");
         return NULL;
     }
-    if (context == EGL_NO_CONTEXT && !CreateContext())
+    if (!hintNoApi && context == EGL_NO_CONTEXT && !CreateContext())
     {
         SetError(GLFW_API_UNAVAILABLE, "No OpenGL ES 3 context is available.");
         return NULL;
@@ -464,13 +509,16 @@ EXPORT GLFWwindow* glfwCreateWindow(int width, int height, const char* title, GL
     window->cursorMode = GLFW_CURSOR_NORMAL;
     window->primaryTouch = -1;
     window->surface = EGL_NO_SURFACE;
-    eglMakeCurrent(display, placeholderSurface, placeholderSurface, context);
+    window->noApi = hintNoApi;
+    if (!window->noApi)
+        eglMakeCurrent(display, placeholderSurface, placeholderSurface, context);
     pthread_mutex_lock(&lock);
     while (nativeWindow == NULL && !closeRequested)
         pthread_cond_wait(&windowChanged, &lock);
+    gameThread = pthread_self();
     ApplyWindowLocked(window);
-    pthread_mutex_unlock(&lock);
     mainWindow = window;
+    pthread_mutex_unlock(&lock);
     return window;
 }
 
@@ -478,11 +526,19 @@ EXPORT void glfwDestroyWindow(GLFWwindow* window)
 {
     if (window == NULL)
         return;
-    if (display != EGL_NO_DISPLAY)
+    if (display != EGL_NO_DISPLAY && !window->noApi)
     {
-        eglMakeCurrent(display, placeholderSurface, placeholderSurface, context);
+        // As on desktop, the context belongs to the window: its objects go with it, and the next window (perhaps drawn
+        // with Vulkan after a backend switch) starts clean.
+        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (window->surface != EGL_NO_SURFACE)
             eglDestroySurface(display, window->surface);
+        if (placeholderSurface != EGL_NO_SURFACE)
+            eglDestroySurface(display, placeholderSurface);
+        if (context != EGL_NO_CONTEXT)
+            eglDestroyContext(display, context);
+        placeholderSurface = EGL_NO_SURFACE;
+        context = EGL_NO_CONTEXT;
     }
     if (window == mainWindow)
     {
@@ -831,6 +887,19 @@ EXPORT GLFWwindow* glfwGetCurrentContext(void) { return eglGetCurrentContext() =
 /// the game neither renders into nothing nor runs its simulation in the background.
 EXPORT void glfwSwapBuffers(GLFWwindow* window)
 {
+    if (window->noApi)
+    {
+        // Vulkan presents by itself; this only applies surface changes and waits while there is none (paused).
+        pthread_mutex_lock(&lock);
+        ApplyWindowLocked(window);
+        while (!window->hasSurface && !closeRequested)
+        {
+            pthread_cond_wait(&windowChanged, &lock);
+            ApplyWindowLocked(window);
+        }
+        pthread_mutex_unlock(&lock);
+        return;
+    }
     if (window->surface != EGL_NO_SURFACE && !eglSwapBuffers(display, window->surface))
     {
         // EGL_BAD_SURFACE / EGL_CONTEXT_LOST: the surface went away underneath us; the next poll recreates it.
@@ -883,13 +952,61 @@ EXPORT GLFWglproc glfwGetProcAddress(const char* name)
     return (GLFWglproc)symbol;
 }
 
-// ---- Vulkan: not offered through this backend ---------------------------------------------------------------------------
-EXPORT int glfwVulkanSupported(void) { return GLFW_FALSE; }
-EXPORT const char** glfwGetRequiredInstanceExtensions(uint32_t* count) { if (count) *count = 0; return NULL; }
-EXPORT void* glfwGetInstanceProcAddress(void* instance, const char* name) { (void)instance; (void)name; return NULL; }
-EXPORT int glfwGetPhysicalDevicePresentationSupport(void* instance, void* device, uint32_t family) { (void)instance; (void)device; (void)family; return GLFW_FALSE; }
-EXPORT int glfwCreateWindowSurface(void* instance, GLFWwindow* window, const void* allocator, void* surface) { (void)instance; (void)window; (void)allocator; (void)surface; return -7; }
+// ---- Vulkan: windows made with GLFW_NO_API draw with the device's Vulkan driver (libvulkan.so) ------------------------
+typedef void* (*InstanceProcAddress)(void* instance, const char* name);
+typedef int (*CreateAndroidSurface)(void* instance, const void* info, const void* allocator, uint64_t* surface);
+static void* vulkanLibrary;
+static InstanceProcAddress vulkanProcAddress;
+static int LoadVulkan(void)
+{
+    if (vulkanProcAddress != NULL)
+        return 1;
+    vulkanLibrary = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (vulkanLibrary != NULL)
+        vulkanProcAddress = (InstanceProcAddress)dlsym(vulkanLibrary, "vkGetInstanceProcAddr");
+    return vulkanProcAddress != NULL;
+}
+EXPORT int glfwVulkanSupported(void) { return LoadVulkan() ? GLFW_TRUE : GLFW_FALSE; }
+static const char* requiredExtensions[2] = { "VK_KHR_surface", "VK_KHR_android_surface" };
+EXPORT const char** glfwGetRequiredInstanceExtensions(uint32_t* count)
+{
+    if (!LoadVulkan()) { if (count) *count = 0; return NULL; }
+    if (count) *count = 2;
+    return requiredExtensions;
+}
+EXPORT void* glfwGetInstanceProcAddress(void* instance, const char* name) { return LoadVulkan() ? vulkanProcAddress(instance, name) : NULL; }
+EXPORT int glfwGetPhysicalDevicePresentationSupport(void* instance, void* device, uint32_t family) { (void)instance; (void)device; (void)family; return GLFW_TRUE; }
+/// A VkSurfaceKHR for the activity's current surface (VK_ERROR_SURFACE_LOST_KHR without one).
+EXPORT int glfwCreateWindowSurface(void* instance, GLFWwindow* window, const void* allocator, uint64_t* surface)
+{
+    (void)window;
+    if (!LoadVulkan())
+        return -7; // VK_ERROR_EXTENSION_NOT_PRESENT
+    CreateAndroidSurface create = (CreateAndroidSurface)vulkanProcAddress(instance, "vkCreateAndroidSurfaceKHR");
+    if (create == NULL)
+        return -7;
+    pthread_mutex_lock(&lock);
+    ANativeWindow* target = nativeWindow;
+    if (target != NULL)
+        ANativeWindow_acquire(target);
+    pthread_mutex_unlock(&lock);
+    if (target == NULL)
+        return -1000000000; // VK_ERROR_SURFACE_LOST_KHR
+    // VkAndroidSurfaceCreateInfoKHR: sType 1000008000, pNext, flags, window.
+    struct { int sType; const void* next; uint32_t flags; ANativeWindow* window; } info = { 1000008000, NULL, 0, target };
+    int result = create(instance, &info, allocator, surface);
+    ANativeWindow_release(target);
+    return result;
+}
 EXPORT void glfwInitVulkanLoader(void* loader) { (void)loader; }
+/// Bumps whenever the activity's surface is replaced or resized: a Vulkan surface made before is then stale.
+EXPORT int bf_android_surface_generation(void)
+{
+    pthread_mutex_lock(&lock);
+    int generation = nativeWindowGeneration;
+    pthread_mutex_unlock(&lock);
+    return generation;
+}
 
 // ---- Native handles: none on Android -------------------------------------------------------------------------------------
 EXPORT void* glfwGetWin32Window(GLFWwindow* window) { (void)window; return NULL; }

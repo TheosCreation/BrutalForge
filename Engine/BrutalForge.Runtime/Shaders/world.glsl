@@ -77,23 +77,36 @@ vec3 windOffset(vec3 p, float bend) {
     return vec3(dir.x * amount, -0.3 * abs(amount), dir.y * amount);
 }
 
+#ifdef DIAG_PROBE
+flat out vec3 vDiagProbe;
+#endif
 void main() {
+#ifdef DIAG_PROBE
+    vDiagProbe=vec3(0.0);
+#endif
+#ifndef WORLD_NO_DEFERRED
     if(uDeferredResolve) {
         vec2 corner=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
         gl_Position=vec4(corner*2.0-1.0,0.0,1.0);
         return;
     }
+#endif
     vec3 position=aPosition;
+#ifndef WORLD_NO_SURFACE_EFFECTS
     surfaceVertexBefore(position, aUV);
+#endif
     mat4 model=uModel;
+#ifndef WORLD_NO_RIGID
     if(uRigidPartBatch) {
         model=uRigidPartMatrices[int(aRigidPart)];
         if(model[3][3]==0.0) {gl_Position=vec4(2,2,2,1);return;}
     }
     if(uRigidInstances) model=mat4(aParticle0,aParticle1,aParticle2,aParticle3);
+#endif
     vec2 uv=aUV;
     vec3 normal=aNormal;
     vParticleColor=vec4(1.0);vParticleTrail=0.0;
+#ifndef WORLD_NO_PARTICLES
     if(uParticleMode==1) {
         vParticleColor=aParticleColor;vParticleTrail=aParticleMetadata.x;
         if(aParticleMetadata.y>0.5) {
@@ -113,7 +126,10 @@ void main() {
         }
         position=p+aParticle0.xyz;model=mat4(1.0);vParticleColor=aParticleColor;
     }
+#endif
+#ifndef WORLD_NO_SURFACE_EFFECTS
     if(uParticleMode==0) surfaceVertexAfter(position, normal);
+#endif
     vec4 world = model * vec4(position, 1.0);
     if (uWindSway > 0.0 && uParticleMode == 0) {
         float bend = clamp(aUV.y, 0.0, 1.0);
@@ -135,6 +151,7 @@ void main() {
     vOcclusion = aOcclusion;
     gl_Position = uViewProjection * world;
 #ifdef SHADING_PER_VERTEX
+    lightingBakedSurface = uBakedLighting;
     vec3 lightNormal = shadingNormal(normalize(vNormal), vPosition);
     vec3 toEye = normalize(uEye - vPosition);
     if (dot(lightNormal, toEye) < 0.0) lightNormal = -lightNormal;
@@ -144,11 +161,22 @@ void main() {
     vLocalLight = direct.local;
     vLocalSpecular = direct.localSpecular;
 #endif
+#ifdef DIAG_PROBE
+    // Device diagnostics (BRUTALFORGE_DIAG_PROBE, see SceneRenderer.Diagnostics): records whether the position attribute
+    // is non-zero, w is positive and the vertex lies inside the view, then scatters the vertex over the screen from
+    // gl_VertexID, so the triangle rasterises (at depth 0.5) whatever the attributes and matrices hold.
+    vDiagProbe=vec3(dot(aPosition,aPosition)>0.0?1.0:0.0,gl_Position.w>0.0?1.0:0.0,
+        all(lessThanEqual(abs(gl_Position.xyz),vec3(gl_Position.w)))?1.0:0.0);
+    gl_Position=vec4(float(gl_VertexID%7)/3.0-1.0,float((gl_VertexID/7)%5)/2.0-1.0,0.0,1.0);
+#endif
 }
 
 #stage fragment
 #version 330 core
 #include "gpu-tier.glsl"
+#ifdef DIAG_PROBE
+flat in vec3 vDiagProbe;
+#endif
 uniform bool uPostProcessHdr;
 in vec3 vPosition;
 in vec3 vLocalPosition;
@@ -172,7 +200,6 @@ uniform bool uParticleTrailHasTexture;
 uniform vec4 uParticleTrailTextureST;
 uniform sampler2D uLightmap;
 uniform bool uHasLightmap;
-uniform bool uBakedLighting;
 uniform sampler2D uAlbedo;
 uniform bool uHasTexture;
 uniform int uBlendMode;
@@ -218,7 +245,8 @@ uniform float uRevealProgress;
 uniform float uHologram;
 uniform mat4 uRevealSpace;
 layout(location=0) out vec4 pixel;
-// Deferred shading G-buffer. gNormal.w: 0 empty, 1 shade in the lighting pass, 2 already shaded (pixel is final).
+// Deferred shading G-buffer. gNormal.w: 0 empty, 1 to 1.49 shade in the lighting pass (with the lightmap's sun
+// visibility), 2 already shaded (pixel is final).
 layout(location=1) out vec4 gNormal;
 layout(location=2) out vec4 gEmission; // rgb emission, a flags: 1 retro lighting, 2 baked lighting
 layout(location=3) out vec4 gPosition; // world position
@@ -280,6 +308,7 @@ vec4 sampleAlbedo(vec2 uv) {
     limitMipAnisotropy(uvDx, uvDy);
     if (uTextureResolution > 0.0) uv = (floor(uv * uTextureResolution) + 0.5) / uTextureResolution;
     // Point sampling is deterministic without changing texture state shared by other materials.
+#ifndef WORLD_NO_PARTICLES
     if(uParticlePairedTextures && vParticleTrail>0.5) {
         if(uRetroLighting) {
             ivec2 dimensions=textureSize(uParticleTrailAlbedo,0);
@@ -288,6 +317,8 @@ vec4 sampleAlbedo(vec2 uv) {
         }
         return textureGrad(uParticleTrailAlbedo,uv,uvDx,uvDy);
     }
+#endif
+#ifndef WORLD_NO_RETRO
     if (uRetroLighting) {
         // Beyond the LOD distance: point-sample the mip level matching the texel footprint (fewer texels fetched, no
         // shimmering). Textures without mips have a non-mipmapped filter, so they keep sampling level 0.
@@ -300,13 +331,19 @@ vec4 sampleAlbedo(vec2 uv) {
         ivec2 cell = ivec2(floor(fract(uv) * vec2(dimensions)));
         return texelFetch(uAlbedo, clamp(cell, ivec2(0), dimensions-1), 0);
     }
+#endif
     return textureGrad(uAlbedo, uv, uvDx, uvDy);
 }
 // A game's own surface modes (fragment stage): its shader folder overrides this include.
 #include "surface-effects.glsl"
 void shadeMaterial() {
     if(dot(uClipPlane.xyz,uClipPlane.xyz)>0.0 && dot(vec4(vPosition,1.0),uClipPlane)<0.0) discard;
+#ifdef WORLD_DEPTH_ONLY
+    // Opaque shadow casters without alpha testing: depth alone (see SceneRenderer.ShaderVariants).
+    return;
+#endif
     if(uShadowCaster && uSurfaceMode==0 && uBlendMode==0 && (!uHasTexture || uAlphaCutoff<0.0)) return;
+#ifndef WORLD_NO_SURFACE_EFFECTS
     if(surfaceOverride()) return;
     if(uSurfaceMode==4) {
         // Enclosures map the cubemap around the object origin, independent of
@@ -336,6 +373,7 @@ void shadeMaterial() {
         // The source graph's final "Flip Back the Axis" node is (-1,-1,1).
         pixel=vec4(cubeAtlas(intersection*vec3(-1,-1,1)),1.0);return;
     }
+#endif
     vec2 uv = vUV;
     if (uAffineSharpness >= 0.0) {
         vec3 view = uEye - vPosition;
@@ -348,11 +386,18 @@ void shadeMaterial() {
     if(uTextureResolution>0.0) emissionUV=(floor(emissionUV*uTextureResolution)+0.5)/uTextureResolution;
     vec3 emission=uEmission*(uHasEmissionMap ? texture(uEmissionMap,emissionUV).rgb : vec3(1.0));
     // Native image uploads use top-left image origins; Unity UVs use bottom-left.
+#ifdef WORLD_NO_PARTICLES
+    vec4 textureST=uTextureST;
+    bool hasTexture=uHasTexture;
+#else
     vec4 textureST=uParticlePairedTextures && vParticleTrail>0.5 ? uParticleTrailTextureST : uTextureST;
+    bool hasTexture=uParticlePairedTextures && vParticleTrail>0.5 ? uParticleTrailHasTexture : uHasTexture;
+#endif
     uv = vec2(uv.x,1.0-uv.y) * textureST.xy + textureST.zw;
     uv.y = 1.0-uv.y;
-    bool hasTexture=uParticlePairedTextures && vParticleTrail>0.5 ? uParticleTrailHasTexture : uHasTexture;
+#ifndef WORLD_NO_SURFACE_EFFECTS
     surfaceTextureUV(uv);
+#endif
     vec4 texel;
 #ifdef LOW_END_GPU
     // Low-end GPUs: triplanar surfaces project from the dominant axis only (hard seams where axes meet), so every surface
@@ -368,6 +413,7 @@ void shadeMaterial() {
     }
     texel = sampled ? sampleAlbedo(sampleUV) : vec4(vColor, 1.0);
 #else
+#ifndef WORLD_NO_TRIPLANAR
     if (uHasTexture && uTriplanarTiling > 0.0) {
         vec3 weights = abs(normalize(vNormal)); weights /= max(dot(weights,vec3(1.0)),0.0001);
         vec3 p = vPosition * uTriplanarTiling;
@@ -376,19 +422,30 @@ void shadeMaterial() {
             + sampleAlbedo(p.xy*textureST.xy+textureST.zw)*weights.z;
     }
     else
+#endif
         texel = hasTexture ? sampleAlbedo(uv) : vec4(vColor, 1.0);
 #endif
+#ifndef WORLD_NO_SURFACE_EFFECTS
     surfaceTexel(texel, uv);
+#endif
+#ifndef WORLD_NO_PARTICLES
     // Weather particles carry their fade in the vertex colour's red channel.
     if(uWeatherParticles) texel.a *= vColor.r;
+#endif
     texel *= uMaterialColor*vParticleColor;
+#ifndef WORLD_NO_SURFACE_EFFECTS
     if(surfaceTextured(texel)) return;
+#endif
+#ifndef WORLD_NO_PARTICLES
     if(uTrail || vParticleTrail>0.5) {
         vec4 gradient=texture(uTrailGradient,vec2(clamp(vUV.x,0.0,1.0),0.5));
         if(uRandomTrailColor) texel=vec4(uTrailColor,texel.a*gradient.a);
         else texel *= gradient;
     }
+#endif
+#ifndef WORLD_NO_SURFACE_EFFECTS
     if(surfaceFinal(texel)) return;
+#endif
     // Alpha channels on opaque Doom materials are often auxiliary data, not holes.
     if (uHasTexture && uAlphaCutoff >= 0.0 && texel.a < uAlphaCutoff) discard;
     // Per-vertex opacity of blended overlays (painted terrain layers); 1 everywhere else.
@@ -410,19 +467,23 @@ void shadeMaterial() {
         if (uOcclusion.z > 1.0) amount = floor(amount * (uOcclusion.z - 1.0) + 0.5) / (uOcclusion.z - 1.0);
         base *= mix(vec3(1.0), uOcclusionTint, amount * uOcclusion.x);
     }
-#ifndef LOW_END_GPU
+#if !defined(LOW_END_GPU) && !defined(WORLD_NO_SNOW)
     if (uSnowCover > 0.0) base = applySnow(base);
 #endif
     if(uUnlit) {pixel=vec4(applyFog(base+emission,vPosition),texel.a);return;}
+#ifndef WORLD_NO_DEFERRED
     // Blended surfaces cannot enter the G-buffer; they are lit forward.
     if(deferLighting && uBlendMode == 0) {
         pixel=vec4(base,texel.a);
-        gNormal=vec4(shadingNormal(normalize(vNormal),vPosition),1.0);
+        vec4 bakedLight=surfaceBakedLight();
+        // w: 1 to 1.49, shade in the lighting pass; the fraction is the lightmap's sun visibility.
+        gNormal=vec4(shadingNormal(normalize(vNormal),vPosition),1.0+0.49*bakedLight.a);
         gEmission=vec4(emission,(uRetroLighting?1.0:0.0)+(uBakedLighting?2.0:0.0));
         gPosition=vec4(vPosition,uSmoothness); // w: smoothness for reflections
-        gBaked=vec4(surfaceBakedLight(),uLightingSteps);
+        gBaked=vec4(bakedLight.rgb,uLightingSteps);
         return;
     }
+#endif
     pixel=applyWorldLighting(base,emission,texel);
 }
 // Deferred shading's lighting pass: the same shadeWorld as forward shading, fed from the G-buffer.
@@ -437,15 +498,61 @@ void resolveDeferred() {
     vec4 gPositionSmoothness=texelFetch(uGPosition,at,0);
     surfaceSmoothness=gPositionSmoothness.w;
     pixel=shadeWorld(base.rgb,emission.rgb,base.a,gPositionSmoothness.xyz,normal.xyz,
-        mod(emission.a,2.0)>0.5,emission.a>1.5,baked.rgb,baked.a);
+        mod(emission.a,2.0)>0.5,emission.a>1.5,baked.rgb,clamp((normal.w-1.0)/0.49,0.0,1.0),baked.a);
 }
 float revealNoise(vec3 cell) {
     return fract(sin(dot(cell,vec3(127.1,311.7,74.7)))*43758.5453);
 }
 void main() {
-    if(surfaceSkip()) return;
+#ifdef DIAG_PROBE
+    // Device diagnostics (BRUTALFORGE_DIAG_PROBE): the vertex stage's findings as colour, no discard.
 #ifndef LOW_END_GPU
     if(uDeferredResolve) {resolveDeferred();return;}
+#endif
+    pixel=vec4(vDiagProbe,1.0);gNormal=vec4(0.0,0.0,0.0,2.0);gEmission=vec4(0.0);gPosition=vec4(vPosition,1.0);gBaked=vec4(0.0);
+    return;
+#endif
+#ifdef DIAG_FLAT
+    // Device diagnostics (BRUTALFORGE_DIAG_FLAT, see SceneRenderer.Diagnostics): plain magenta, no discard.
+#ifndef LOW_END_GPU
+    if(uDeferredResolve) {resolveDeferred();return;}
+#endif
+    pixel=vec4(1.0,0.0,1.0,1.0);gNormal=vec4(0.0,0.0,0.0,2.0);gEmission=vec4(0.0);gPosition=vec4(vPosition,1.0);gBaked=vec4(0.0);
+    return;
+#endif
+#ifndef WORLD_NO_SURFACE_EFFECTS
+    if(surfaceSkip()) return;
+#endif
+#ifdef LOW_END_GPU
+    // Low-end GPUs end with the material: any code after it (the reveal and hologram colours below) made the whole shader
+    // about half as fast again on an Adreno 504, even for surfaces without the effect. A reveal still cuts the model in.
+    gNormal=vec4(0.0,0.0,0.0,2.0);
+    gEmission=vec4(0.0);
+    gPosition=vec4(vPosition,1.0);
+    gBaked=vec4(0.0);
+    float lowProgress=clamp(uRevealProgress,0.0,1.0);
+    if(lowProgress<=0.0) discard;
+    if(lowProgress<0.72 && uHologram<0.5) {
+        vec3 lowLocal=(uRevealSpace*vec4(vPosition,1.0)).xyz;
+        float lowField=clamp(lowLocal.y*0.5+0.5,0.0,1.0)*0.65+revealNoise(floor(lowLocal*12.0))*0.35;
+        if(lowField>=lowProgress/0.72) discard;
+    }
+    shadeMaterial();
+#else
+#ifndef WORLD_NO_DEFERRED
+    if(uDeferredResolve) {resolveDeferred();return;}
+#endif
+#ifdef WORLD_NO_REVEAL
+    // Fully revealed, not a hologram (see SceneRenderer.ShaderVariants).
+    gNormal=vec4(0.0,0.0,0.0,2.0);
+    gEmission=vec4(0.0);
+    gPosition=vec4(vPosition,1.0);
+    gBaked=vec4(0.0);
+#ifndef WORLD_NO_DEFERRED
+    deferLighting=uGBuffer && !uViewmodel && !shadingPerVertex && uHologram<0.5;
+#endif
+    shadeMaterial();
+    return;
 #endif
     float progress=clamp(uRevealProgress,0.0,1.0);
     // Everything not deferred below is finished in this pass (G-buffer flag 2).
@@ -453,11 +560,9 @@ void main() {
     gEmission=vec4(0.0);
     gPosition=vec4(vPosition,1.0);
     gBaked=vec4(0.0);
-#ifndef LOW_END_GPU
     // Effects that change the colour after lighting (reveal, holograms) and the viewmodel stay forward.
     // Per-vertex shading models are already lit by the vertex stage, so they finish here too.
     deferLighting=uGBuffer && !uViewmodel && !shadingPerVertex && uHologram<0.5 && progress>=1.0;
-#endif
     bool hologram=uHologram>0.5 && progress<1.0;
     if(!hologram && progress<=0.0) discard;
     // Every renderer uses the same model-relative space, including skinned parts.
@@ -475,9 +580,12 @@ void main() {
     // effect made the shader several times slower on mobile GPUs.
     shadeMaterial();
     if(progress>=1.0) return;
+    // Powers as multiplications: pow() is an exp and a log on mobile GPUs.
     if(hologram) {
-        float scan=pow(0.5+0.5*sin(local.y*90.0-uTime*5.0),8.0);
-        float rim=pow(1.0-abs(dot(normalize(vNormal),normalize(uEye-vPosition))),2.0);
+        float scan=0.5+0.5*sin(local.y*90.0-uTime*5.0);
+        scan*=scan;scan*=scan;scan*=scan;
+        float rim=1.0-abs(dot(normalize(vNormal),normalize(uEye-vPosition)));
+        rim*=rim;
         float pulse=0.5+0.5*sin(uTime*7.0);
         float finalPhase=smoothstep(0.75,1.0,progress);
         // The whole silhouette exists immediately. A rising fill tracks the cooldown,
@@ -490,9 +598,11 @@ void main() {
         return;
     }
     float edge=1.0-smoothstep(0.0,0.065,abs(reveal-field));
-    float scan=pow(0.5+0.5*sin(local.y*90.0-progress*35.0),8.0);
+    float scan=0.5+0.5*sin(local.y*90.0-progress*35.0);
+    scan*=scan;scan*=scan;scan*=scan;
     vec3 energy=mix(vec3(0.06,0.55,0.95),vec3(0.75,1.0,1.0),cells*0.4+edge*0.6);
     energy+=vec3(0.2,0.55,0.65)*(edge+scan*0.3);
     float materialBlend=smoothstep(0.35,1.0,progress);
     pixel.rgb=mix(energy,pixel.rgb,materialBlend);
+#endif
 }

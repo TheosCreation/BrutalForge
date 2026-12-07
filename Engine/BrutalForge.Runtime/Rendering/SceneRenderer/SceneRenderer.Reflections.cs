@@ -11,9 +11,8 @@ using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Scenes;
 using BrutalForge.Runtime.Text;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -36,10 +35,10 @@ public sealed partial class SceneRenderer
     internal float reflectionSpacing;
     internal int reflectionLimit;
     internal (float3 Direction, float3 Color)? reflectionSun;
-    internal GlTexture reflectionAtlas, reflectionCapture;
-    internal GlFramebuffer reflectionAtlasFramebuffer, reflectionCaptureFramebuffer;
-    internal GlRenderbuffer reflectionCaptureDepth;
-    internal GlProgram reflectionProgram;
+    internal GpuTexture reflectionAtlas, reflectionCapture;
+    internal GpuFramebuffer reflectionAtlasFramebuffer, reflectionCaptureFramebuffer;
+    internal GpuRenderbuffer reflectionCaptureDepth;
+    internal GpuProgram reflectionProgram;
     internal int reflectionCaptureUniform, reflectionLodUniform;
     internal int ReflectionProbeCount => reflectionProbes.Length;
     internal int ReflectionProbesBaked => reflectionProbesBaked;
@@ -78,9 +77,9 @@ public sealed partial class SceneRenderer
         // Bake work is not part of the view: keep it out of the frame's draw and upload statistics.
         var (viewDrawCalls, viewUniformUploads) = (drawCalls, UniformUploads);
         Span<int> binding = stackalloc int[1];
-        GetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, binding);
+        GetIntegerv(StateQuery.DrawFramebufferBinding, binding);
         Span<int> viewport = stackalloc int[4];
-        GetIntegerv(GL_VIEWPORT, viewport);
+        GetIntegerv(StateQuery.Viewport, viewport);
         // A few cube faces a frame: each is one small render of the level, so baking never stalls the editor or game.
         for (var budget = SynchronousBakes ? int.MaxValue : Math.Max(1, settings.ReflectionFacesPerFrame); budget > 0 && nextReflectionProbe < reflectionProbes.Length; budget--)
         {
@@ -92,7 +91,7 @@ public sealed partial class SceneRenderer
             nextReflectionProbe++;
             reflectionProbesBaked = Math.Max(reflectionProbesBaked, nextReflectionProbe);
         }
-        BindFramebuffer(GL_FRAMEBUFFER, new GlFramebuffer((uint)binding[0]));
+        BindFramebuffer(FramebufferTarget.Framebuffer, new GpuFramebuffer((uint)binding[0]));
         Viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         (drawCalls, UniformUploads) = (viewDrawCalls, viewUniformUploads);
     }
@@ -109,9 +108,9 @@ public sealed partial class SceneRenderer
         if (count == 0)
             return;
         WorldUniform(Uniform("uReflectionBlend"), Graphics.Reflections == GraphicsLevel.High ? 1 : 0);
-        ActiveTexture(GL_TEXTURE0 + ProbeAtlasUnit);
-        BindTexture(GL_TEXTURE_2D, reflectionAtlas.Id);
-        ActiveTexture(GL_TEXTURE0);
+        ActiveTexture(ProbeAtlasUnit);
+        BindTexture(TextureTarget.Texture2D, reflectionAtlas.Id);
+        ActiveTexture(0);
         WorldUniform(Uniform("uReflectionAtlas"), ProbeAtlasUnit);
         WorldUniform(Uniform("uReflectionIntensity"), PostProcessing.ReflectionIntensity);
         for (var i = 0; i < count; i++)
@@ -136,16 +135,16 @@ public sealed partial class SceneRenderer
         renderingPostWorld = true;
         try
         {
-            BindFramebuffer(GL_FRAMEBUFFER, reflectionCaptureFramebuffer);
+            BindFramebuffer(FramebufferTarget.Framebuffer, reflectionCaptureFramebuffer);
             Viewport(0, 0, ProbeTile, ProbeTile);
-            FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, (GlEnum)((uint)GL_TEXTURE_CUBE_MAP_POSITIVE_X + face), reflectionCapture.Id, 0);
-            Disable(GlCapability.ScissorTest);
-            Disable(GlCapability.Blend);
-            Disable(GlCapability.CullFace);
-            Enable(GlCapability.DepthTest);
+            FramebufferTexture2D(FramebufferTarget.Framebuffer, Attachment.Color0, TextureTarget.CubeMapPositiveX + (uint)face, reflectionCapture.Id, 0);
+            Disable(Capability.ScissorTest);
+            Disable(Capability.Blend);
+            Disable(Capability.CullFace);
+            Enable(Capability.DepthTest);
             DepthMask(true);
             ClearColor(new float4(0.035f, 0.045f, 0.065f, 1));
-            Clear(GlClearBit.Color | GlClearBit.Depth);
+            Clear(ClearMask.Color | ClearMask.Depth);
             var (forward, up) = faces[face];
             var view = float4x4.CreateLookAt(eye, eye + forward, up);
             sceneTarget = (reflectionCaptureFramebuffer.Id, new int4(0, 0, ProbeTile, ProbeTile), false, new int4(0, 0, ProbeTile, ProbeTile), false);
@@ -162,13 +161,13 @@ public sealed partial class SceneRenderer
     /// <summary>Packs the finished cubemap into the probe's atlas tiles, sharp to blurred.</summary>
     internal void PackReflectionProbe(int index)
     {
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_CUBE_MAP, reflectionCapture.Id);
-        GenerateMipmap(GL_TEXTURE_CUBE_MAP);
-        BindFramebuffer(GL_FRAMEBUFFER, reflectionAtlasFramebuffer);
-        Disable(GlCapability.DepthTest);
-        Disable(GlCapability.Blend);
-        Disable(GlCapability.CullFace);
+        ActiveTexture(0);
+        BindTexture(TextureTarget.CubeMap, reflectionCapture.Id);
+        GenerateMipmap(TextureTarget.CubeMap);
+        BindFramebuffer(FramebufferTarget.Framebuffer, reflectionAtlasFramebuffer);
+        Disable(Capability.DepthTest);
+        Disable(Capability.Blend);
+        Disable(Capability.CullFace);
         DepthMask(false);
         reflectionProgram.Use();
         reflectionProgram.Uniform(reflectionCaptureUniform, 0);
@@ -180,11 +179,11 @@ public sealed partial class SceneRenderer
         {
             Viewport((column * ProbeLevels + level) * ProbeTile, row * ProbeTile, ProbeTile, ProbeTile);
             reflectionProgram.Uniform(reflectionLodUniform, ProbeLevelLods[level]);
-            DrawArrays(GlTopology.Triangles, 3);
+            DrawArrays(Topology.Triangles, 3);
         }
-        BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+        BindTexture(TextureTarget.CubeMap, 0);
         DepthMask(true);
-        Enable(GlCapability.DepthTest);
+        Enable(Capability.DepthTest);
         worldProgram.Use();
     }
 
@@ -261,44 +260,44 @@ public sealed partial class SceneRenderer
         }
         if (reflectionAtlas.Id != 0)
             return;
-        Span<GlTexture> textures = stackalloc GlTexture[2];
+        Span<GpuTexture> textures = stackalloc GpuTexture[2];
         GenTextures(textures);
         (reflectionAtlas, reflectionCapture) = (textures[0], textures[1]);
-        Span<GlFramebuffer> framebuffers = stackalloc GlFramebuffer[2];
+        Span<GpuFramebuffer> framebuffers = stackalloc GpuFramebuffer[2];
         GenFramebuffers(framebuffers);
         (reflectionAtlasFramebuffer, reflectionCaptureFramebuffer) = (framebuffers[0], framebuffers[1]);
-        Span<GlRenderbuffer> depth = stackalloc GlRenderbuffer[1];
+        Span<GpuRenderbuffer> depth = stackalloc GpuRenderbuffer[1];
         GenRenderbuffers(depth);
         reflectionCaptureDepth = depth[0];
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_2D, reflectionAtlas.Id);
-        TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA16F, ProbesPerRow * ProbeLevels * ProbeTile, MaxReflectionProbes / ProbesPerRow * ProbeTile, 0, GL_RGBA, GL_FLOAT, null);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
-        BindTexture(GL_TEXTURE_2D, 0);
-        BindFramebuffer(GL_FRAMEBUFFER, reflectionAtlasFramebuffer);
-        FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, reflectionAtlas.Id, 0);
-        if (CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        ActiveTexture(0);
+        BindTexture(TextureTarget.Texture2D, reflectionAtlas.Id);
+        TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba16F, ProbesPerRow * ProbeLevels * ProbeTile, MaxReflectionProbes / ProbesPerRow * ProbeTile, 0, PixelLayout.Rgba, PixelType.Float, null);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.ClampToEdge);
+        BindTexture(TextureTarget.Texture2D, 0);
+        BindFramebuffer(FramebufferTarget.Framebuffer, reflectionAtlasFramebuffer);
+        FramebufferTexture2D(FramebufferTarget.Framebuffer, Attachment.Color0, TextureTarget.Texture2D, reflectionAtlas.Id, 0);
+        if (CheckFramebufferStatus(FramebufferTarget.Framebuffer) != FramebufferStatus.Complete)
             throw new InvalidOperationException("The reflection probe atlas framebuffer is incomplete.");
-        BindTexture(GL_TEXTURE_CUBE_MAP, reflectionCapture.Id);
+        BindTexture(TextureTarget.CubeMap, reflectionCapture.Id);
         for (var face = 0; face < 6; face++)
-            TexImage2D((GlEnum)((uint)GL_TEXTURE_CUBE_MAP_POSITIVE_X + face), 0, (int)GL_RGBA16F, ProbeTile, ProbeTile, 0, GL_RGBA, GL_FLOAT, null);
-        TexParameterFloat(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR_MIPMAP_LINEAR);
-        TexParameterFloat(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
-        TexParameterFloat(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-        TexParameterFloat(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
-        GenerateMipmap(GL_TEXTURE_CUBE_MAP);
-        BindTexture(GL_TEXTURE_CUBE_MAP, 0);
-        BindFramebuffer(GL_FRAMEBUFFER, reflectionCaptureFramebuffer);
-        BindRenderbuffer(GL_RENDERBUFFER, reflectionCaptureDepth);
-        RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, ProbeTile, ProbeTile);
-        FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, reflectionCaptureDepth);
-        FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X, reflectionCapture.Id, 0);
-        if (CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            TexImage2D(TextureTarget.CubeMapPositiveX + (uint)face, 0, GpuFormat.Rgba16F, ProbeTile, ProbeTile, 0, PixelLayout.Rgba, PixelType.Float, null);
+        TexParameter(TextureTarget.CubeMap, TextureParameter.MinFilter, TextureFilterMode.LinearMipmapLinear);
+        TexParameter(TextureTarget.CubeMap, TextureParameter.MagFilter, TextureFilterMode.Linear);
+        TexParameter(TextureTarget.CubeMap, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+        TexParameter(TextureTarget.CubeMap, TextureParameter.WrapT, TextureWrap.ClampToEdge);
+        GenerateMipmap(TextureTarget.CubeMap);
+        BindTexture(TextureTarget.CubeMap, 0);
+        BindFramebuffer(FramebufferTarget.Framebuffer, reflectionCaptureFramebuffer);
+        BindRenderbuffer(RenderbufferTarget.Renderbuffer, reflectionCaptureDepth);
+        RenderbufferStorage(RenderbufferTarget.Renderbuffer, GpuFormat.Depth24, ProbeTile, ProbeTile);
+        FramebufferRenderbuffer(FramebufferTarget.Framebuffer, Attachment.Depth, RenderbufferTarget.Renderbuffer, reflectionCaptureDepth);
+        FramebufferTexture2D(FramebufferTarget.Framebuffer, Attachment.Color0, TextureTarget.CubeMapPositiveX, reflectionCapture.Id, 0);
+        if (CheckFramebufferStatus(FramebufferTarget.Framebuffer) != FramebufferStatus.Complete)
             throw new InvalidOperationException("The reflection probe capture framebuffer is incomplete.");
-        BindFramebuffer(GL_FRAMEBUFFER, default);
+        BindFramebuffer(FramebufferTarget.Framebuffer, default);
     }
 
     internal void DisposeReflections()

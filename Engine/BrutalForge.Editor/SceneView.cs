@@ -4,14 +4,13 @@ using System.Diagnostics;
 using BrutalForge.Runtime.Documents;
 using Brutal.GlfwApi;
 using Brutal.ImGuiApi;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Scenes;
 using BrutalForge.Runtime.Rendering;
 using BrutalForge.Runtime.UI;
 using BrutalForge.Runtime.Player;
 using BrutalForge.Editor.Contracts;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Editor;
 
 public sealed partial class EditorApp
@@ -61,24 +60,24 @@ public sealed partial class EditorApp
         if (lastGameViewTexture == 0 || lastGameViewWidth < 1 || lastGameViewHeight < 1)
             return;
         var pixels = new byte[lastGameViewWidth * lastGameViewHeight * 4];
-        BindTexture(GL_TEXTURE_2D, lastGameViewTexture);
+        BindTexture(TextureTarget.Texture2D, lastGameViewTexture);
         fixed (byte* data = pixels)
-            GetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-        Span<GlTexture> textures = stackalloc GlTexture[1];
+            GetTexImage(TextureTarget.Texture2D, 0, PixelLayout.Rgba, PixelType.UnsignedByte, data);
+        Span<GpuTexture> textures = stackalloc GpuTexture[1];
         GenTextures(textures);
         gameViewSnapshotTexture = textures[0].Id;
-        BindTexture(GL_TEXTURE_2D, gameViewSnapshotTexture);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
+        BindTexture(TextureTarget.Texture2D, gameViewSnapshotTexture);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
         fixed (byte* data = pixels)
-            TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, lastGameViewWidth, lastGameViewHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+            TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba8, lastGameViewWidth, lastGameViewHeight, 0, PixelLayout.Rgba, PixelType.UnsignedByte, data);
         gameViewSnapshotWidth = lastGameViewWidth;
         gameViewSnapshotHeight = lastGameViewHeight;
     }
     private void DisposeGameViewSnapshot()
     {
         if (gameViewSnapshotTexture != 0)
-            DeleteTextures([new GlTexture(gameViewSnapshotTexture)]);
+            DeleteTextures([new GpuTexture(gameViewSnapshotTexture)]);
         gameViewSnapshotTexture = 0;
         gameViewSnapshotWidth = gameViewSnapshotHeight = 0;
     }
@@ -89,23 +88,23 @@ public sealed partial class EditorApp
             return;
         if (runtimeSceneTexture == 0)
         {
-            Span<GlTexture> textures = stackalloc GlTexture[1];
+            Span<GpuTexture> textures = stackalloc GpuTexture[1];
             GenTextures(textures);
             runtimeSceneTexture = textures[0].Id;
-            BindTexture(GL_TEXTURE_2D, runtimeSceneTexture);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
+            BindTexture(TextureTarget.Texture2D, runtimeSceneTexture);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
         }
         else
-            BindTexture(GL_TEXTURE_2D, runtimeSceneTexture);
+            BindTexture(TextureTarget.Texture2D, runtimeSceneTexture);
         if (runtimeSceneTextureWidth != width || runtimeSceneTextureHeight != height)
         {
-            TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, null);
+            TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba8, width, height, 0, PixelLayout.Rgba, PixelType.UnsignedByte, null);
             runtimeSceneTextureWidth = width;
             runtimeSceneTextureHeight = height;
         }
         fixed (byte* data = pixels)
-            TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, data);
+            TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, width, height, PixelLayout.Rgba, PixelType.UnsignedByte, data);
     }
     private void UpdateRuntimeSceneFrame(ViewCamera camera, float2 size)
     {
@@ -189,7 +188,7 @@ public sealed partial class EditorApp
     private void DisposeRuntimeSceneTexture()
     {
         if (runtimeSceneTexture != 0)
-            DeleteTextures([new GlTexture(runtimeSceneTexture)]);
+            DeleteTextures([new GpuTexture(runtimeSceneTexture)]);
         runtimeSceneTexture = 0;
         runtimeSceneTextureWidth = runtimeSceneTextureHeight = 0;
     }
@@ -199,28 +198,28 @@ public sealed partial class EditorApp
             return;
         if (playerGameTexture == 0)
         {
-            Span<GlTexture> textures = stackalloc GlTexture[1];
+            Span<GpuTexture> textures = stackalloc GpuTexture[1];
             GenTextures(textures);
             playerGameTexture = textures[0].Id;
-            BindTexture(GL_TEXTURE_2D, playerGameTexture);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
+            BindTexture(TextureTarget.Texture2D, playerGameTexture);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
         }
         else
-            BindTexture(GL_TEXTURE_2D, playerGameTexture);
+            BindTexture(TextureTarget.Texture2D, playerGameTexture);
         if (playerGameTextureWidth != width || playerGameTextureHeight != height)
         {
-            TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, null);
+            TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba8, width, height, 0, PixelLayout.Rgba, PixelType.UnsignedByte, null);
             playerGameTextureWidth = width;
             playerGameTextureHeight = height;
         }
         fixed (byte* data = pixels)
-            TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, data);
+            TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, width, height, PixelLayout.Rgba, PixelType.UnsignedByte, data);
     }
     private void DisposePlayerGameTexture()
     {
         if (playerGameTexture != 0)
-            DeleteTextures([new GlTexture(playerGameTexture)]);
+            DeleteTextures([new GpuTexture(playerGameTexture)]);
         playerGameTexture = 0;
         playerGameTextureWidth = playerGameTextureHeight = 0;
     }

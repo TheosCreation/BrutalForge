@@ -10,6 +10,10 @@
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory).build/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
     <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**;**/artifacts/**;**/.build/**</DefaultItemExcludes>
   </PropertyGroup>
+  <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory).build/local-packages')">
+    <!-- Locally built packages (BrutalForge.Graphics uses a fixed Brutal.Vulkan from here when present; see its csproj). -->
+    <RestoreAdditionalProjectSources>$(MSBuildThisFileDirectory).build/local-packages</RestoreAdditionalProjectSources>
+  </PropertyGroup>
   <ItemDefinitionGroup>
     <EditorConfigFiles><Visible>false</Visible></EditorConfigFiles>
   </ItemDefinitionGroup>

@@ -1,13 +1,12 @@
 using System.Runtime.InteropServices;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Scenes;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -62,7 +61,7 @@ public sealed partial class SceneRenderer
         foreach (var p in particleVisuals.Values)
         {
             p.Quad.Dispose();
-            DeleteTextures([new GlTexture(p.Texture), new GlTexture(p.TrailTexture), new GlTexture(p.Gradient)]);
+            DeleteTextures([new GpuTexture(p.Texture), new GpuTexture(p.TrailTexture), new GpuTexture(p.Gradient)]);
         }
         particleVisuals.Clear();
         foreach (var trail in particleTrailVisuals.Values)
@@ -74,7 +73,7 @@ public sealed partial class SceneRenderer
         foreach (var trail in bulletTrails.Values)
         {
             trail.Mesh.Dispose();
-            DeleteTextures([new GlTexture(trail.Texture), new GlTexture(trail.Gradient)]);
+            DeleteTextures([new GpuTexture(trail.Texture), new GpuTexture(trail.Gradient)]);
         }
         bulletTrails.Clear();
     }
@@ -86,7 +85,7 @@ public sealed partial class SceneRenderer
         {
             visual.Mesh.Dispose();
             if (visual.Texture != 0)
-                DeleteTextures([new GlTexture(visual.Texture)]);
+                DeleteTextures([new GpuTexture(visual.Texture)]);
         }
         ribbonMeshes.Clear();
     }

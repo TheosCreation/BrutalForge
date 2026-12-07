@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../BrutalForge.Dependencies.props" />
+  <PropertyGroup>
+    <RootNamespace>BrutalForge.Graphics</RootNamespace>
+    <!-- The layer between the renderer and the graphics APIs (see GRAPHICS.md): no scene, asset or runtime types. -->
+  </PropertyGroup>
+  <PropertyGroup>
+    <!-- Brutal.Vulkan 2026.10.3 cannot find the Vulkan loader on Android (no Android case in its ImportResolver). A local
+         build with the fix (.build/brutal-vulkan-local, packed into .build/local-packages) is used when present, until a
+         BRUTAL release has it. -->
+    <BrutalVulkanLocalFeed>$(MSBuildThisFileDirectory)../../.build/local-packages</BrutalVulkanLocalFeed>
+    <BrutalVulkanVersion>2026.10.3</BrutalVulkanVersion>
+    <BrutalVulkanVersion Condition="Exists('$(BrutalVulkanLocalFeed)/Ahwoo.BRUTAL.Vulkan.2026.10.4-local.nupkg')">2026.10.4-local</BrutalVulkanVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.BRUTAL.Vulkan" Version="$(BrutalVulkanVersion)" />
+    <PackageReference Include="Ahwoo.BRUTAL.Vulkan.Abstractions" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.BRUTAL.ShaderC" Version="2026.10.3" />
+    <InternalsVisibleTo Include="BrutalForge.Runtime" />
+    <InternalsVisibleTo Include="BrutalForge.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- libshadertranslator (Engine/BrutalForge.Runtime/Native/ShaderTranslator, built by tools/Build-Natives.ps1): compiles
+         desktop GLSL to SPIR-V for the Vulkan backend (and to OpenGL ES GLSL for the OpenGL backend on Android). -->
+    <None Condition="Exists('$(MSBuildThisFileDirectory)../../.build/natives/win-x64/shadertranslator.dll')" Include="$(MSBuildThisFileDirectory)../../.build/natives/win-x64/shadertranslator.dll" Link="shadertranslator.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Condition="Exists('$(MSBuildThisFileDirectory)../../.build/natives/linux-x64/libshadertranslator.so')" Include="$(MSBuildThisFileDirectory)../../.build/natives/linux-x64/libshadertranslator.so" Link="libshadertranslator.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

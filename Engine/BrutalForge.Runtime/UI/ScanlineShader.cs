@@ -1,20 +1,23 @@
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.UI;
 
 internal sealed unsafe class ScanlineShader : IDisposable
 {
-    private GlProgram program;
+    private GpuProgram program;
     private static readonly ImDrawCallback begin = Begin, end = End;
-    private static GlProgram previous;
+    private static GpuProgram previous;
 
-    private struct Parameters
+    /// <summary>The draw callbacks' addresses, by which the graphics layer's UI renderer recognises them.</summary>
+    internal static nint BeginCallback => System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(begin);
+    internal static nint EndCallback => System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(end);
+
+    internal struct Parameters
     {
-        public GlProgram Program;
+        public GpuProgram Program;
         public float2 DisplayPosition, DisplaySize, NoiseSpeed;
         public float4 Background, LineColor;
         public float Time, LineCount, BandWidth, ScrollSpeed, FlickerAmount, NoiseAmount, NoiseScale, Opacity;
@@ -24,8 +27,8 @@ internal sealed unsafe class ScanlineShader : IDisposable
     {
         if (program.Id != 0)
             return;
-        using var vertex = CreateShader(GlShaderType.Vertex);
-        using var fragment = CreateShader(GlShaderType.Fragment);
+        using var vertex = CreateShader(ShaderType.Vertex);
+        using var fragment = CreateShader(ShaderType.Fragment);
         ShaderSourceLoader.Compile(vertex, Path.Combine(BrutalForge.Runtime.EnginePaths.Shaders, "ui-text.glsl"), ShaderStage.Vertex);
         ShaderSourceLoader.Compile(fragment, Path.Combine(BrutalForge.Runtime.EnginePaths.Shaders, "ui-scanlines.frag"), ShaderStage.Fragment);
         program = CreateProgram();
@@ -69,8 +72,8 @@ internal sealed unsafe class ScanlineShader : IDisposable
     private static void Begin(ImDrawList* list, ImDrawCmd* command)
     {
         Span<int> current = stackalloc int[1];
-        GetIntegerv(GL_CURRENT_PROGRAM, current);
-        previous = new GlProgram((uint)current[0]);
+        GetIntegerv(StateQuery.CurrentProgram, current);
+        previous = new GpuProgram((uint)current[0]);
         var data = *(Parameters*)command->UserCallbackData;
         var shader = data.Program;
         shader.Use();

@@ -1,10 +1,9 @@
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Scenes;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -111,15 +110,15 @@ public sealed partial class SceneRenderer
         }
         if (vertices.Count == 0)
             return;
-        Disable(GlCapability.Blend);
-        Disable(GlCapability.DepthTest);
+        Disable(Capability.Blend);
+        Disable(Capability.DepthTest);
         DepthMask(false);
         hudProgram.Use();
         hudVao.Bind();
-        hudBuffer.Bind(GlBindTarget.ArrayBuffer);
-        BufferData<HudVertex>(GlBindTarget.ArrayBuffer, CollectionsMarshal.AsSpan(vertices), GlBufferUsage.StreamDraw);
-        DrawArrays(GlTopology.Lines, vertices.Count);
+        hudBuffer.Bind(BufferTarget.Vertex);
+        BufferData<HudVertex>(BufferTarget.Vertex, CollectionsMarshal.AsSpan(vertices), BufferUsageHint.StreamDraw);
+        DrawArrays(Topology.Lines, vertices.Count);
         DepthMask(true);
-        Enable(GlCapability.DepthTest);
+        Enable(Capability.DepthTest);
     }
 }

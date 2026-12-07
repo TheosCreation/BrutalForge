@@ -11,10 +11,9 @@ using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Scenes;
 using Brutal.Numerics;
 using System.Runtime.InteropServices;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -24,11 +23,11 @@ public sealed partial class SceneRenderer
 
     internal sealed class ParticleInstanceBuffer : IDisposable
     {
-        internal readonly GlVertexArray vao;
-        internal readonly GlBuffer vertices, instances;
+        internal readonly GpuVertexArray vao;
+        internal readonly GpuBuffer vertices, instances;
         internal readonly int vertexCount;
-        internal readonly GlBuffer? rigidPartIndices;
-        internal readonly GlBuffer? triangleIndices;
+        internal readonly GpuBuffer? rigidPartIndices;
+        internal readonly GpuBuffer? triangleIndices;
 
         internal ParticleInstanceBuffer(SceneVertex[] geometry, float[]? partIndices = null, bool indexedGeometry = false)
         {
@@ -38,26 +37,26 @@ public sealed partial class SceneRenderer
             // Preserve transparent primitive order while sharing coincident vertices within each instance.
             var indexed = indexedGeometry ? IndexedMesh.Build(geometry, reorderTriangles: false) : null;
             vao = GenVertexArray().Bind();
-            vertices = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
-            BufferData<SceneVertex>(GlBindTarget.ArrayBuffer, indexed?.Vertices ?? geometry, GlBufferUsage.StaticDraw);
+            vertices = GenBuffer().Bind(BufferTarget.Vertex);
+            BufferData<SceneVertex>(BufferTarget.Vertex, indexed?.Vertices ?? geometry, BufferUsageHint.StaticDraw);
             if (indexed != null)
             {
-                triangleIndices = GenBuffer().Bind(GlBindTarget.ElementArrayBuffer);
-                BufferData<int>(GlBindTarget.ElementArrayBuffer, indexed.Indices, GlBufferUsage.StaticDraw);
+                triangleIndices = GenBuffer().Bind(BufferTarget.Index);
+                BufferData<int>(BufferTarget.Index, indexed.Indices, BufferUsageHint.StaticDraw);
             }
             var stride = Marshal.SizeOf<SceneVertex>();
-            VertexAttribute(new(0, 3, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 0));
-            VertexAttribute(new(1, 3, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 12));
-            VertexAttribute(new(2, 2, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 24));
-            VertexAttribute(new(3, 3, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 32));
-            VertexAttribute(new(4, 2, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 44));
+            VertexAttribute(new(0, 3, PixelType.Float, AttributeScaling.Float, stride, 0));
+            VertexAttribute(new(1, 3, PixelType.Float, AttributeScaling.Float, stride, 12));
+            VertexAttribute(new(2, 2, PixelType.Float, AttributeScaling.Float, stride, 24));
+            VertexAttribute(new(3, 3, PixelType.Float, AttributeScaling.Float, stride, 32));
+            VertexAttribute(new(4, 2, PixelType.Float, AttributeScaling.Float, stride, 44));
             for (uint i = 0; i < 5; i++)
                 EnableVertexAttribArray(i);
             if (partIndices != null)
             {
-                rigidPartIndices = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
-                BufferData<float>(GlBindTarget.ArrayBuffer, partIndices, GlBufferUsage.StaticDraw);
-                VertexAttribute(new(11, 1, (GlEnum)GL_FLOAT, GlScaling.Float, 4, 0));
+                rigidPartIndices = GenBuffer().Bind(BufferTarget.Vertex);
+                BufferData<float>(BufferTarget.Vertex, partIndices, BufferUsageHint.StaticDraw);
+                VertexAttribute(new(11, 1, PixelType.Float, AttributeScaling.Float, 4, 0));
                 EnableVertexAttribArray(11);
             }
             instances = GenBuffer();
@@ -72,15 +71,15 @@ public sealed partial class SceneRenderer
         {
             for (uint i = 5; i < 10; i++)
             {
-                VertexAttribute(new(i, 4, (GlEnum)GL_FLOAT, GlScaling.Float, stride, (int)(i - 5) * 16));
+                VertexAttribute(new(i, 4, PixelType.Float, AttributeScaling.Float, stride, (int)(i - 5) * 16));
                 EnableVertexAttribArray(i);
-                Native.glVertexAttribDivisor(i, 1);
+                VertexAttribDivisor(i, 1);
             }
             if (metadata)
             {
-                VertexAttribute(new(10, 4, (GlEnum)GL_FLOAT, GlScaling.Float, stride, 80));
+                VertexAttribute(new(10, 4, PixelType.Float, AttributeScaling.Float, stride, 80));
                 EnableVertexAttribArray(10);
-                Native.glVertexAttribDivisor(10, 1);
+                VertexAttribDivisor(10, 1);
             }
             else
                 DisableVertexAttribArray(10);
@@ -90,8 +89,8 @@ public sealed partial class SceneRenderer
             if (data.Length == 0)
                 return;
             vao.Bind();
-            instances.Bind(GlBindTarget.ArrayBuffer);
-            BufferData<ParticleDrawInstance>(GlBindTarget.ArrayBuffer, data, GlBufferUsage.StreamDraw);
+            instances.Bind(BufferTarget.Vertex);
+            BufferData<ParticleDrawInstance>(BufferTarget.Vertex, data, BufferUsageHint.StreamDraw);
             InstanceAttributes(Marshal.SizeOf<ParticleDrawInstance>(), true);
             DrawInstances(data.Length);
         }
@@ -100,16 +99,17 @@ public sealed partial class SceneRenderer
             if (count == 0)
                 return;
             vao.Bind();
-            new GlBuffer(buffer).Bind(GlBindTarget.ArrayBuffer);
+            new GpuBuffer(buffer).Bind(BufferTarget.Vertex);
             InstanceAttributes(80, false);
             DrawInstances(count);
         }
         internal void DrawInstances(int count)
         {
+            BeforeWorldDraw();
             if (triangleIndices != null)
-                OpenGl.DrawIndexed(GlTopology.Triangles, GlIndexType.UInt, vertexCount, count, 0, 0, 0);
+                Gpu.DrawIndexed(Topology.Triangles, IndexType.UInt, vertexCount, count, 0, 0, 0);
             else
-                OpenGl.Draw(GlTopology.Triangles, vertexCount, count, 0, 0);
+                Gpu.Draw(Topology.Triangles, vertexCount, count, 0, 0);
         }
         public void Dispose()
         {

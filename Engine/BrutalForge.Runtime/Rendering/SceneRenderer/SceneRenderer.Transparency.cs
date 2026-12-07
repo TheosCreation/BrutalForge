@@ -1,9 +1,8 @@
 using Brutal.Numerics;
 using BrutalForge.Runtime.Assets;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -28,9 +27,9 @@ public sealed partial class SceneRenderer
             // 1: alpha-blended, lit like opaque surfaces. 2: additive glow, unlit (world.glsl).
             var additive = gameMaterials.GetValueOrDefault(mesh.Material, defaultMaterial).Additive;
             WorldUniform(Uniform("uBlendMode"), additive ? 2 : 1);
-            Enable(GlCapability.Blend);
+            Enable(Capability.Blend);
             DepthMask(false);
-            BlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+            BlendFunc(BlendFactor.SrcAlpha, additive ? BlendFactor.One : BlendFactor.OneMinusSrcAlpha);
             Matrix("uModel", pose);
             DrawSceneMesh(mesh, textures.GetValueOrDefault(mesh.Material));
         }

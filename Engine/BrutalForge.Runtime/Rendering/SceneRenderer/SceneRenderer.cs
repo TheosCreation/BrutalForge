@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using Brutal.TextureApi;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Diagnostics;
@@ -12,7 +12,7 @@ using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Logging;
 using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Scenes;
-using static Brutal.OpenGlApi.OpenGl;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -21,7 +21,7 @@ namespace BrutalForge.Runtime.Rendering;
 /// </summary>
 public sealed partial class SceneRenderer
 {
-    internal GlProgram worldProgram, hudProgram;
+    internal GpuProgram worldProgram, hudProgram;
     internal readonly record struct ScenePass(float4x4 View, float4x4 CullViewProjection, float4x4 SkyProjection, GameMaterial? Sky);
     /// <summary>
     /// The project's render pipeline asset id from Player Settings, set by the host (game session, scene-only player, editor
@@ -37,10 +37,11 @@ public sealed partial class SceneRenderer
     public RenderPipelineAsset Pipeline => PipelineOverride ?? scenePipeline ?? BuiltinPipeline;
     internal int drawCalls;
     public int DrawCalls => drawCalls;
-    internal void DrawArrays(GlTopology topology, int count)
+    internal void DrawArrays(Topology topology, int count)
     {
         drawCalls++;
-        OpenGl.Draw(topology, count, 1, 0, 0);
+        BeforeWorldDraw();
+        Gpu.Draw(topology, count, 1, 0, 0);
     }
     internal void Matrix(string name, float4x4 value)
     {
@@ -52,19 +53,6 @@ public sealed partial class SceneRenderer
         var converted = (value);
         WorldUniform(Uniform(name), converted);
     }
-    internal int Uniform(string name)
-    {
-        // Most names are literals (interned): found by reference without hashing the text, several dozen times per draw.
-        if (literalUniformLocations.TryGetValue(name, out var location))
-            return location;
-        if (!uniformLocations.TryGetValue(name, out location))
-            uniformLocations[name] = location = worldProgram.GetUniformLocation(U8.Get(name, stackalloc byte[256]));
-        if (ReferenceEquals(string.IsInterned(name), name))
-            literalUniformLocations[name] = location;
-        return location;
-    }
-    internal readonly Dictionary<string, int> uniformLocations = new(StringComparer.Ordinal);
-    internal readonly Dictionary<string, int> literalUniformLocations = new(ReferenceEqualityComparer.Instance);
     internal bool mirroredModel;
     internal float4x4 currentModel = float4x4.Identity;
     /// <summary>
@@ -101,13 +89,13 @@ public sealed partial class SceneRenderer
                 merged[name] = path;
         return merged;
     }
-    internal static GlProgram Compile(string stem, IReadOnlyDictionary<string, string>? includes = null)
+    internal static GpuProgram Compile(string stem, IReadOnlyDictionary<string, string>? includes = null)
     {
-        using var vertex = CreateShader(GlShaderType.Vertex);
+        using var vertex = CreateShader(ShaderType.Vertex);
         var source = ShaderFile(stem + ".glsl");
         includes = GameShaderIncludes(includes);
         ShaderSourceLoader.Compile(vertex, source, ShaderStage.Vertex, includes);
-        using var fragment = CreateShader(GlShaderType.Fragment);
+        using var fragment = CreateShader(ShaderType.Fragment);
         ShaderSourceLoader.Compile(fragment, source, ShaderStage.Fragment, includes);
         var program = CreateProgram();
         try
@@ -272,6 +260,7 @@ public sealed partial class SceneRenderer
         get; set;
     }
     internal bool FrustumCulling = true;
+    private static readonly bool NoCulling = Environment.GetEnvironmentVariable("BRUTALFORGE_NO_CULLING") == "1";
     internal ChunkLodView chunkLodView;
     internal readonly List<GpuMesh> mapMeshes = [];
     internal readonly Dictionary<string, uint> textures = new(StringComparer.OrdinalIgnoreCase);
@@ -321,11 +310,11 @@ public sealed partial class SceneRenderer
         tint.W *= entityAlpha;
         ApplyGameMaterial(material, tint);
         if (mesh.DoubleSided)
-            Disable(GlCapability.CullFace);
+            Disable(Capability.CullFace);
         if (entityAlpha < 1 && !material.Transparent)
         {
-            Enable(GlCapability.Blend);
-            BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            Enable(Capability.Blend);
+            BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
             DepthMask(false);
         }
         ApplySourceSurface(mesh, material, custom);
@@ -335,12 +324,12 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uAlphaCutoff"), entityAlpha < 1 ? -1 : material.AlphaCutoff);
         WorldUniform(Uniform("uDesaturate"), desaturation);
         WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
-        BindTexture(GL_TEXTURE_2D, texture);
+        BindTexture(TextureTarget.Texture2D, texture);
         mesh.Draw();
         if (custom != null)
             foreach (var feature in features)
                 feature.SurfaceDrawn(mesh, material);
-        if (entityAlpha < 1 && !material.Transparent) { DepthMask(true); Disable(GlCapability.Blend); }
+        if (entityAlpha < 1 && !material.Transparent) { DepthMask(true); Disable(Capability.Blend); }
         // Other world draws never set it, so a greyed surface puts it back.
         if (desaturation > 0)
             WorldUniform(Uniform("uDesaturate"), 0f);
@@ -371,13 +360,13 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uTrail"), 0);
         WorldUniform(Uniform("uRandomTrailColor"), 0);
         // A wireframe view shows hidden edges too, so back faces are drawn.
-        if (material.CullMode == 0 || renderingShadowMap || WireframeView)
-            Disable(GlCapability.CullFace);
+        if (material.CullMode == 0 || renderingShadowMap || WireframeView || DiagnosticNoCull)
+            Disable(Capability.CullFace);
         else
         {
-            Enable(GlCapability.CullFace);
+            Enable(Capability.CullFace);
             // Mirror views flip screen winding, so the culled side flips with them.
-            CullFace(material.CullMode == 1 ^ mirroredView ? GlFace.Front : GlFace.Back);
+            CullFace(material.CullMode == 1 ^ mirroredView ? PolygonFace.Front : PolygonFace.Back);
         }
         WorldUniform(Uniform("uSurfaceMode"), material.ObjectCubemap ? 4 : material.Shader.Contains("Parallax", StringComparison.Ordinal) ? 1 : CustomShader(material)?.SurfaceMode ?? 0);
         // Render features set the uniforms of games' and plugins' material inputs (MaterialShaderNames.RegisterReader).
@@ -385,9 +374,9 @@ public sealed partial class SceneRenderer
         foreach (var feature in features)
             feature.ApplyMaterial(material, custom);
         WorldUniform(Uniform("uUnlit"), material.Unlit ? 1 : 0);
-        ActiveTexture(GL_TEXTURE2);
-        BindTexture(GL_TEXTURE_CUBE_MAP, CubeTexture(material.Cube));
-        ActiveTexture(GL_TEXTURE0);
+        ActiveTexture(2);
+        BindTexture(TextureTarget.CubeMap, CubeTexture(material.Cube));
+        ActiveTexture(0);
         WorldUniform(Uniform("uRoomTiling"), new float2(material.RoomTiling.X, material.RoomTiling.Y));
         WorldUniform(Uniform("uRetroLighting"), RetroEffects && material.Retro ? 1 : 0);
         WorldUniform(Uniform("uVertexResolution"), RetroEffects ? material.VertexResolution : 0);
@@ -404,9 +393,9 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uHasEmissionMap"), SampleTextures && emissionTexture != 0 ? 1 : 0);
         WorldUniform(Uniform("uEmissionMap"), 5);
         WorldUniform(Uniform("uEmissionTextureST"), new float4(material.EmissionTextureST.X, material.EmissionTextureST.Y, material.EmissionTextureST.Z, material.EmissionTextureST.W));
-        ActiveTexture(GL_TEXTURE5);
-        BindTexture(GL_TEXTURE_2D, emissionTexture);
-        ActiveTexture(GL_TEXTURE0);
+        ActiveTexture(5);
+        BindTexture(TextureTarget.Texture2D, emissionTexture);
+        ActiveTexture(0);
         WorldUniform(Uniform("uTextureST"), new float4(material.TextureST.X, material.TextureST.Y, material.TextureST.Z, material.TextureST.W));
     }
     /// <summary>The material's AO shading for the world shader; off for non-Retro materials and Off style.</summary>
@@ -437,17 +426,17 @@ public sealed partial class SceneRenderer
     // texelFetch level 0 and are unaffected. Lightmaps opt out because mips bleed across charts.
     internal static unsafe uint Upload(TextureImage image, bool mipmaps = true)
     {
-        Span<GlTexture> ids = stackalloc GlTexture[1];
+        Span<GpuTexture> ids = stackalloc GpuTexture[1];
         GenTextures(ids);
         var id = ids[0].Id;
         try
         {
-            ActiveTexture(GL_TEXTURE0);
-            BindTexture(GL_TEXTURE_2D, id);
+            ActiveTexture(0);
+            BindTexture(TextureTarget.Texture2D, id);
             var maxLevel = 0;
             if (image.IsCompressed)
             {
-                var format = (GlEnum)(image.Format switch
+                var format = (GpuFormat)(image.Format switch
                 {
                     TextureFormat.BC1Rgb_UNorm_Block => 0x83F0u,
                     TextureFormat.BC1Rgba_UNorm_Block => 0x83F1u,
@@ -456,36 +445,36 @@ public sealed partial class SceneRenderer
                     _ => throw new NotSupportedException($"Unsupported compressed format: {image.Format}")
                 });
                 fixed (byte* pixels = image.Pixels)
-                    CompressedTexImage2D(GL_TEXTURE_2D, 0, format, image.Width, image.Height, 0, image.Pixels.Length, pixels);
+                    CompressedTexImage2D(TextureTarget.Texture2D, 0, format, image.Width, image.Height, 0, image.Pixels.Length, pixels);
                 // Compressed images are only mipmapped when the file stored levels; the driver cannot regenerate BC data.
                 if (mipmaps)
                     for (var level = 1; level <= image.MipLevels.Count; level++)
                     {
                         var data = image.MipLevels[level - 1];
                         fixed (byte* pixels = data)
-                            CompressedTexImage2D(GL_TEXTURE_2D, level, format, Math.Max(1, image.Width >> level), Math.Max(1, image.Height >> level), 0, data.Length, pixels);
+                            CompressedTexImage2D(TextureTarget.Texture2D, level, format, Math.Max(1, image.Width >> level), Math.Max(1, image.Height >> level), 0, data.Length, pixels);
                         maxLevel = level;
                     }
             }
             else
             {
                 fixed (byte* pixels = image.Pixels)
-                    TexImage2D(GL_TEXTURE_2D, 0, (int)GL_RGBA8, image.Width, image.Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                    TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Rgba8, image.Width, image.Height, 0, PixelLayout.Rgba, PixelType.UnsignedByte, pixels);
                 if (mipmaps)
                 {
-                    GenerateMipmap(GL_TEXTURE_2D);
+                    GenerateMipmap(TextureTarget.Texture2D);
                     maxLevel = 1000;
                 }
             }
             // A stored chain may stop before 1x1; clamp so the texture stays mip-complete.
-            TexParameterFloat(GL_TEXTURE_2D, (GlEnum)GlTextureMaxLevel, maxLevel);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, maxLevel > 0 ? GlNearestMipmapNearest : (int)GL_NEAREST);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_NEAREST);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_REPEAT);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_REPEAT);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MaxLevel, maxLevel);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, maxLevel > 0 ? TextureFilterMode.NearestMipmapNearest : TextureFilterMode.Nearest);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Nearest);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.Repeat);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.Repeat);
             return id;
         }
-        catch { DeleteTextures([new GlTexture(id)]); throw; }
+        catch { DeleteTextures([new GpuTexture(id)]); throw; }
     }
     internal const int GlNearestMipmapNearest = 0x2700;
     internal const uint GlTextureMaxLevel = 0x813D;
@@ -549,29 +538,29 @@ public sealed partial class SceneRenderer
         var size = atlas.Height;
         if (atlas.Width != size * 6 || atlas.IsCompressed)
             throw new InvalidDataException("Expected six RGBA cubemap faces.");
-        Span<GlTexture> t = stackalloc GlTexture[1];
+        Span<GpuTexture> t = stackalloc GpuTexture[1];
         GenTextures(t);
         var id = t[0].Id;
         try
         {
-            BindTexture(GL_TEXTURE_CUBE_MAP, id);
+            BindTexture(TextureTarget.CubeMap, id);
             var pixels = new byte[size * size * 4];
             for (var face = 0; face < 6; face++)
             {
                 for (var y = 0; y < size; y++)
                     atlas.Pixels.AsSpan(((size - 1 - y) * atlas.Width + face * size) * 4, size * 4).CopyTo(pixels.AsSpan(y * size * 4));
                 fixed (byte* p = pixels)
-                    TexImage2D((GlEnum)((uint)GL_TEXTURE_CUBE_MAP_POSITIVE_X + face), 0, (int)GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, p);
+                    TexImage2D(TextureTarget.CubeMapPositiveX + (uint)face, 0, GpuFormat.Rgba8, size, size, 0, PixelLayout.Rgba, PixelType.UnsignedByte, p);
             }
-            TexParameterFloat(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, (int)GL_NEAREST);
-            TexParameterFloat(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, (int)GL_NEAREST);
-            TexParameterFloat(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-            TexParameterFloat(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
-            TexParameterFloat(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, (int)GL_CLAMP_TO_EDGE);
-            Enable((GlCapability)0x884F); // GL_TEXTURE_CUBE_MAP_SEAMLESS: filter across actual neighbouring faces.
+            TexParameter(TextureTarget.CubeMap, TextureParameter.MinFilter, TextureFilterMode.Nearest);
+            TexParameter(TextureTarget.CubeMap, TextureParameter.MagFilter, TextureFilterMode.Nearest);
+            TexParameter(TextureTarget.CubeMap, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+            TexParameter(TextureTarget.CubeMap, TextureParameter.WrapT, TextureWrap.ClampToEdge);
+            TexParameter(TextureTarget.CubeMap, TextureParameter.WrapR, TextureWrap.ClampToEdge);
+            Enable((Capability)0x884F); // GL_TEXTURE_CUBE_MAP_SEAMLESS: filter across actual neighbouring faces.
             return id;
         }
-        catch { DeleteTextures([new GlTexture(id)]); throw; }
+        catch { DeleteTextures([new GpuTexture(id)]); throw; }
     }
     public int SourceVertexCount
     {
@@ -596,7 +585,7 @@ public sealed partial class SceneRenderer
                 foreach (var surface in surfaces.Where(s => s.Chunks != null))
                     next.Add(new(this, surface)
                     {
-                        BakedLighting = scene.BakedLighting,
+                        BakedLighting = scene.LightmapLit(surface),
                         Entity = surface.Entity,
                         Clockwise = surface.Clockwise,
                         DoubleSided = surface.DoubleSided,
@@ -610,7 +599,7 @@ public sealed partial class SceneRenderer
                     if (batch && !staticCells.TryGetValue(s.Entity!, out cell))
                         staticCells.Add(s.Entity!, cell = BatchCell(s));
                     return (Material: s.Material.ToLowerInvariant(), Entity: batch ? null : s.Entity, s.Clockwise, s.DoubleSided,
-                        Cell: cell, Batched: batch, s.CastShadows);
+                        Cell: cell, Batched: batch, s.CastShadows, BakedLight: scene.LightmapLit(s));
                 }))
                 {
                     var vertices = Flatten(group.ToArray());
@@ -618,7 +607,7 @@ public sealed partial class SceneRenderer
                         s.Morph is { } deltas && i < deltas.Length ? deltas[(int)i] : float3.Zero)).ToArray() : null;
                     next.Add(new(this, vertices, group.Key.Material, assets?.BlendFor(group.Key.Material) is null or MaterialBlend.Opaque)
                     {
-                        BakedLighting = scene.BakedLighting && group.First().Billboard == null,
+                        BakedLighting = scene.BakedLighting && group.Key.BakedLight && group.First().Billboard == null,
                         Entity = group.Key.Entity,
                         Billboard = group.First().Billboard,
                         MorphRest = morph == null ? null : vertices,
@@ -676,6 +665,12 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uViewmodel"), 0);
         WorldUniform(Uniform("uPostProcessHdr"), renderingPostWorld ? 1 : 0);
         float4x4 viewProjection = view * projection;
+        if (NoCulling)
+        {
+            // BRUTALFORGE_NO_CULLING=1: everything is drawn, to tell culling mistakes from missing geometry.
+            (FrustumCulling, ConeCulling, ChunkLodPixelError) = (false, false, 0);
+            Pipeline.OcclusionCulling = false;
+        }
         var frustum = new ViewFrustum(pass?.CullViewProjection ?? viewProjection);
         chunkLodView = ChunkLodView.From(eye, projection, size.Y, ChunkLodPixelError);
         // The main view and each view into a texture (portal, mirror) render their own map; reflection probes reuse the last one.
@@ -688,16 +683,18 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uEye"), (eye));
         WorldUniform(Uniform("uForward"), (forward));
         WorldUniform(Uniform("uLighting"), Lighting ? 1 : 0);
+        // Lightmaps hold full-strength sun shadows; the world shader lightens them to the pipeline's strength.
+        WorldUniform(Uniform("uBakedShadowStrength"), float.IsFinite(Pipeline.ShadowStrength) ? Math.Clamp(Pipeline.ShadowStrength, 0, 1) : 1);
         WorldUniform(Uniform("uHeadlamp"), 0);
         WorldUniform(Uniform("uAmbient"), Ambient);
         WorldUniform(Uniform("uExposure"), Exposure);
         WorldUniform(Uniform("uAlbedo"), 0);
-        ActiveTexture(GL_TEXTURE0);
+        ActiveTexture(0);
         WorldUniform(Uniform("uLightmap"), 1);
         WorldUniform(Uniform("uHasLightmap"), lightmapTexture != 0 ? 1 : 0);
-        ActiveTexture(GL_TEXTURE1);
-        BindTexture(GL_TEXTURE_2D, lightmapTexture);
-        ActiveTexture(GL_TEXTURE0);
+        ActiveTexture(1);
+        BindTexture(TextureTarget.Texture2D, lightmapTexture);
+        ActiveTexture(0);
         Matrix("uModel", float4x4.Identity);
         WorldUniform(Uniform("uTint"), new float3(1));
         WorldUniform(Uniform("uBlendMode"), 0);
@@ -715,18 +712,21 @@ public sealed partial class SceneRenderer
         geometryFramebuffer = deferred != null ? gBuffer.Framebuffer.Id : sceneTarget.Framebuffer;
         // A wireframe view draws the world's geometry passes as triangle edges; full-screen passes stay filled.
         WireframeEdges(true);
+        BeginGeometryDiagnostics(pass == null && !bakingReflections);
         DrawOpaqueMapMeshes(world, alpha, eye, billboardEye, billboardForward, frustum, viewProjection, size, cones: true,
             mainView: pass == null && !bakingReflections);
+        EndGeometryDiagnostics(size, pass == null && !bakingReflections);
         WireframeEdges(false);
         if (skyLast)
         {
             DrawSkybox(world, eye, view, projection, null, depthTested: true);
             worldProgram.Use();
             // The sky bound its panorama on unit 1, where the world shader reads the lightmap.
-            ActiveTexture(GL_TEXTURE1);
-            BindTexture(GL_TEXTURE_2D, lightmapTexture);
-            ActiveTexture(GL_TEXTURE0);
+            ActiveTexture(1);
+            BindTexture(TextureTarget.Texture2D, lightmapTexture);
+            ActiveTexture(0);
         }
+        FinishGeometryDiagnostics(size);
         if (deferred is { } geometry)
             ResolveDeferred(geometry);
         // Pixel outlines (a PixelOutline component in the level): hulls behind the finished opaque geometry.
@@ -770,19 +770,19 @@ public sealed partial class SceneRenderer
             vertices.Add(new(float4.Transform(new float4(line.Start, 1), viewProjection), new(color.X, color.Y, color.Z), color.W));
             vertices.Add(new(float4.Transform(new float4(line.End, 1), viewProjection), new(color.X, color.Y, color.Z), color.W));
         }
-        Enable(GlCapability.Blend);
-        BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        if (AuthoringCamera != null) Disable(GlCapability.DepthTest);
-        else Enable(GlCapability.DepthTest);
+        Enable(Capability.Blend);
+        BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
+        if (AuthoringCamera != null) Disable(Capability.DepthTest);
+        else Enable(Capability.DepthTest);
         DepthMask(false);
         hudProgram.Use();
         hudVao.Bind();
-        hudBuffer.Bind(GlBindTarget.ArrayBuffer);
-        BufferData<HudVertex>(GlBindTarget.ArrayBuffer, CollectionsMarshal.AsSpan(vertices), GlBufferUsage.StreamDraw);
-        DrawArrays(GlTopology.Lines, vertices.Count);
+        hudBuffer.Bind(BufferTarget.Vertex);
+        BufferData<HudVertex>(BufferTarget.Vertex, CollectionsMarshal.AsSpan(vertices), BufferUsageHint.StreamDraw);
+        DrawArrays(Topology.Lines, vertices.Count);
         DepthMask(true);
-        Enable(GlCapability.DepthTest);
-        Disable(GlCapability.Blend);
+        Enable(Capability.DepthTest);
+        Disable(Capability.Blend);
         worldProgram.Use();
     }
     /// <summary>Rebuilds the world shader when the pipeline's shading model changed; a model that fails to compile falls back to Lambert.</summary>
@@ -841,6 +841,12 @@ public sealed partial class SceneRenderer
                 var light = AuthoredLight(component);
                 if (light.Kind is not (LightKind.Point or LightKind.Spot) || light.Intensity <= 0 || light.Range <= 0)
                     continue;
+                // Levels with a lighting bake hold Baked lights in their lightmaps alone; Mixed lights also shine in real
+                // time, but not on lightmapped surfaces (a negative range tells the world shader, see lights.glsl).
+                var bakedIntoStatic = map is { BakedLighting: true, LegacyBakedLighting: false } && light.BakedIntoStatic
+                    && StaticLighting.AuthoredInBake(entity, component);
+                if (bakedIntoStatic && light.Mode == LightMode.Baked)
+                    continue;
                 if (state != null ? !state.Visible(id) : !AuthoredActive(entity))
                     continue;
                 var transform = AuthoredRenderWorld(entity);
@@ -858,7 +864,7 @@ public sealed partial class SceneRenderer
                 shine = shine.LengthSquared() > 1e-10f ? float3.Normalize(shine) : -float3.UnitY;
                 var half = Math.Clamp(light.SpotAngle, 1, 179) * MathF.PI / 360;
                 var spot = light.Kind == LightKind.Spot;
-                visibleLights.Add((distance, new(position, light.Range), new(colour, spot ? MathF.Cos(half) : -2),
+                visibleLights.Add((distance, new(position, bakedIntoStatic ? -light.Range : light.Range), new(colour, spot ? MathF.Cos(half) : -2),
                     new(shine, spot ? MathF.Cos(half * .75f) : 1), -1));
             }
         apertureOpenings.Clear();
@@ -890,7 +896,7 @@ public sealed partial class SceneRenderer
         foreach (var (placement, colour, spot, aperture) in uploadedLights)
         {
             var i = aperture < 0 ? directIndex++ : apertureIndex++;
-            uploadedLightSpheres[i] = placement;
+            uploadedLightSpheres[i] = new(placement.XYZ, MathF.Abs(placement.W));
             WorldUniform(Uniform(lightNames[i * 3]), new float4((placement.XYZ), placement.W));
             WorldUniform(Uniform(lightNames[i * 3 + 1]), colour);
             WorldUniform(Uniform(lightNames[i * 3 + 2]), new float4((spot.XYZ), spot.W));
@@ -924,18 +930,18 @@ public sealed partial class SceneRenderer
         }
         if (sceneGridVertexCount == 0)
             return;
-        Enable(GlCapability.Blend);
-        BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        Enable(Capability.Blend);
+        BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
         DepthMask(false);
-        Enable(GlCapability.DepthTest);
+        Enable(Capability.DepthTest);
         hudProgram.Use();
         sceneGridVao.Bind();
-        DrawArrays(GlTopology.Lines, sceneGridVertexCount);
+        DrawArrays(Topology.Lines, sceneGridVertexCount);
         // Leave the bindings the shared HUD path expects.
         hudVao.Bind();
-        hudBuffer.Bind(GlBindTarget.ArrayBuffer);
+        hudBuffer.Bind(BufferTarget.Vertex);
         DepthMask(true);
-        Disable(GlCapability.Blend);
+        Disable(Capability.Blend);
         worldProgram.Use();
     }
     internal SpriteController[] cachedSpriteControllers = [];
@@ -982,6 +988,8 @@ public sealed partial class SceneRenderer
     /// <summary>Draws the sky for a world-to-view matrix (its translation is ignored). A view into a texture may override the sky material.</summary>
     internal void DrawSkybox(IRenderWorld world, float3 eye, float4x4 view, float4x4 projection, GameMaterial? overrideSky = null, bool depthTested = false)
     {
+        if (SkyDisabled)
+            return;
         var roof = world.RoofSky;
         var sky = overrideSky?.Cube != null ? overrideSky : skyMaterial;
         var panorama = overrideSky?.Cube != null ? 0 : skyPanorama;
@@ -1050,28 +1058,28 @@ public sealed partial class SceneRenderer
         var weather = world.Weather;
         skyProgram.Uniform(skyUniforms.WeatherShade, weather.Active ? float3.One - weather.Light : float3.Zero);
         skyProgram.Uniform(skyUniforms.WeatherFlash, weather.Active ? weather.Flash : float3.Zero);
-        ActiveTexture(GL_TEXTURE0);
-        BindTexture(GL_TEXTURE_CUBE_MAP, CubeTexture(sky?.Cube));
-        ActiveTexture(GL_TEXTURE1);
-        BindTexture(GL_TEXTURE_2D, panorama);
-        ActiveTexture(GL_TEXTURE0);
+        ActiveTexture(0);
+        BindTexture(TextureTarget.CubeMap, CubeTexture(sky?.Cube));
+        ActiveTexture(1);
+        BindTexture(TextureTarget.Texture2D, panorama);
+        ActiveTexture(0);
         // The sky shader generates its triangle from gl_VertexID. Keep it away
         // from HUD attributes whose streaming buffer may still be empty.
-        Disable(GlCapability.Blend);
+        Disable(Capability.Blend);
         if (depthTested)
         {
-            Enable(GlCapability.DepthTest);
-            DepthFunc(GlFunc.LessEqual);
+            Enable(Capability.DepthTest);
+            DepthFunc(CompareFunc.LessEqual);
         }
         else
-            Disable(GlCapability.DepthTest);
+            Disable(Capability.DepthTest);
         DepthMask(false);
-        Disable(GlCapability.CullFace);
+        Disable(Capability.CullFace);
         skyVao.Bind();
-        DrawArrays(GlTopology.Triangles, 3);
-        DepthFunc(GlFunc.Less);
+        DrawArrays(Topology.Triangles, 3);
+        DepthFunc(CompareFunc.Less);
         DepthMask(true);
-        Enable(GlCapability.DepthTest);
+        Enable(Capability.DepthTest);
     }
     internal readonly List<HudVertex> debugGizmoVertices = [];
     /// <summary>Full path of the shading model GLSL the world shader was built with; empty for the built-in model.</summary>
@@ -1152,8 +1160,8 @@ public sealed partial class SceneRenderer
         apertureOpenings.Add((plane, opening, across));
         visibleLights.Add((float3.Distance(placement.XYZ, eye) - placement.W, placement, colour, spot, apertureOpenings.Count - 1));
     }
-    internal GlVertexArray hudVao;
-    internal GlBuffer hudBuffer;
+    internal GpuVertexArray hudVao;
+    internal GpuBuffer hudBuffer;
     internal sealed class Visual(GameModel model, (GpuMesh Mesh, uint Texture)[] parts, Dictionary<string, uint> textures)
     {
         public bool AtRest = true;
@@ -1175,19 +1183,16 @@ public sealed partial class SceneRenderer
     public string ShaderStatus { get; set; } = "";
     public bool ReloadShaders()
     {
-        GlProgram nextWorld = default, nextHud = default;
+        GpuProgram nextWorld = default, nextHud = default;
         try
         {
-            nextWorld = Compile("world", ShadingModelIncludes());
+            nextWorld = Compile("world", WorldVariantIncludes(0));
             nextHud = Compile("hud");
-            if (worldProgram.Id != 0)
-                worldProgram.Dispose();
+            DisposeWorldVariants();
             if (hudProgram.Id != 0)
                 hudProgram.Dispose();
-            worldProgram = nextWorld;
+            UseWorldVariant(AddWorldVariant(0, nextWorld));
             hudProgram = nextHud;
-            uniformLocations.Clear();
-            literalUniformLocations.Clear();
             ClearWorldUniforms();
             // A sampler left on unit 0 would clash with the albedo sampler's type there and fail every draw.
             worldProgram.Use();
@@ -1200,6 +1205,7 @@ public sealed partial class SceneRenderer
             DisposeOutlineProgram();
             postHistoryValid = false;
             ShadersReloaded();
+            PrewarmWorldVariants();
             ShaderStatus = "Shaders compiled successfully.";
             return true;
         }
@@ -1217,7 +1223,7 @@ public sealed partial class SceneRenderer
         }
     }
     // The grid is ~36k pre-transformed vertices: rebuild and upload them only when the view changes, not every frame.
-    internal GlVertexArray sceneGridVao;
+    internal GpuVertexArray sceneGridVao;
     internal float4x4 sceneGridViewProjection;
     internal float3 sceneGridEye;
     internal int sceneGridVertexCount = -1;
@@ -1263,18 +1269,18 @@ public sealed partial class SceneRenderer
         if (sceneGridVao.Id == 0)
         {
             sceneGridVao = GenVertexArray().Bind();
-            sceneGridBuffer = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
-            VertexAttribute(new(0, 4, (GlEnum)GL_FLOAT, GlScaling.Float, 32, 0));
-            VertexAttribute(new(1, 3, (GlEnum)GL_FLOAT, GlScaling.Float, 32, 16));
-            VertexAttribute(new(2, 1, (GlEnum)GL_FLOAT, GlScaling.Float, 32, 28));
+            sceneGridBuffer = GenBuffer().Bind(BufferTarget.Vertex);
+            VertexAttribute(new(0, 4, PixelType.Float, AttributeScaling.Float, 32, 0));
+            VertexAttribute(new(1, 3, PixelType.Float, AttributeScaling.Float, 32, 16));
+            VertexAttribute(new(2, 1, PixelType.Float, AttributeScaling.Float, 32, 28));
             EnableVertexAttribArray(0);
             EnableVertexAttribArray(1);
             EnableVertexAttribArray(2);
         }
         else
             sceneGridVao.Bind();
-        sceneGridBuffer.Bind(GlBindTarget.ArrayBuffer);
-        BufferData<HudVertex>(GlBindTarget.ArrayBuffer, CollectionsMarshal.AsSpan(vertices), GlBufferUsage.DynamicDraw);
+        sceneGridBuffer.Bind(BufferTarget.Vertex);
+        BufferData<HudVertex>(BufferTarget.Vertex, CollectionsMarshal.AsSpan(vertices), BufferUsageHint.DynamicDraw);
     }
     internal Visual SourceModel(string id)
     {
@@ -1382,8 +1388,8 @@ public sealed partial class SceneRenderer
                 WorldUniform(Uniform("uMaterialColor"), new float4(material.Color.X, material.Color.Y, material.Color.Z, material.Color.W * spriteAlpha));
             if (material.Transparent && !material.CutoutOnly)
             {
-                Enable(GlCapability.Blend);
-                BlendFunc(GL_SRC_ALPHA, material.Additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+                Enable(Capability.Blend);
+                BlendFunc(BlendFactor.SrcAlpha, material.Additive ? BlendFactor.One : BlendFactor.OneMinusSrcAlpha);
                 DepthMask(depthWriteTransparent);
             }
             WorldUniform(Uniform("uBakedLighting"), 0);
@@ -1430,7 +1436,7 @@ public sealed partial class SceneRenderer
                 else if (updatePose)
                     part.Mesh.UpdatePose(source.Vertices);
             }
-            BindTexture(GL_TEXTURE_2D, texture);
+            BindTexture(TextureTarget.Texture2D, texture);
             drawMesh.Draw();
             // Pixel outlines (enemies, pickups, the weapon and hands): the hull right after the part, in this part's pose.
             if (OutliningParts)
@@ -1439,7 +1445,7 @@ public sealed partial class SceneRenderer
             if (material.Transparent)
             {
                 DepthMask(true);
-                Disable(GlCapability.Blend);
+                Disable(Capability.Blend);
             }
         }
         if (rigidWorld is { } restoredWorld)
@@ -1466,7 +1472,7 @@ public sealed partial class SceneRenderer
     }
     internal GameMaterial? skyMaterial;
     // Without and with the cloud roof (see sky-roof.glsl).
-    internal GlProgram skyProgram, skyRoofProgram;
+    internal GpuProgram skyProgram, skyRoofProgram;
     internal SkyUniformLocations skyUniforms, skyRoofUniforms;
     internal void DisposeSkyPrograms()
     {
@@ -1476,7 +1482,7 @@ public sealed partial class SceneRenderer
             skyRoofProgram.Dispose();
         skyProgram = skyRoofProgram = default;
     }
-    internal GlVertexArray skyVao;
+    internal GpuVertexArray skyVao;
     internal uint skyPanorama;
     internal readonly record struct SkyUniformLocations(
         int InverseViewProjection, int RoofSky, int HasSky, int RoofColor, int RoofBackground,
@@ -1524,6 +1530,8 @@ public sealed partial class SceneRenderer
     {
         if (DeviceClass.Tier == DeviceTier.Low)
             includes["gpu-tier.glsl"] = ShaderFile("gpu-tier-low.glsl");
+        if (DiagnosticShader)
+            includes["gpu-tier.glsl"] = DiagnosticTierInclude(includes.GetValueOrDefault("gpu-tier.glsl") ?? ShaderFile("gpu-tier.glsl"));
     }
     internal readonly List<HudVertex> sceneGridVertices = new(36120);
     internal BrutalForge.Runtime.Rendering.ComputeSkinning? skinningKernel;
@@ -1546,7 +1554,7 @@ public sealed partial class SceneRenderer
     internal readonly Dictionary<string, Visual> sourceVisuals = [];
     internal readonly Dictionary<string, string> sourceVisualAliases = [];
     internal IReadOnlyDictionary<string, GameModel>? preparedEnemyModels;
-    internal GlBuffer sceneGridBuffer;
+    internal GpuBuffer sceneGridBuffer;
     internal Visual CreateVisual(GameModel model)
     {
         var sharedTextures = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
@@ -1619,6 +1627,8 @@ public sealed partial class SceneRenderer
     }
     public void BeginDrawFrame()
     {
+        // Native code (ImGui's backend) may have bound its own program since: wait for the next tracked bind.
+        Gpu.Api.ForgetCurrentProgram();
         drawCalls = 0;
         PoseUploads = 0;
         UniformUploads = 0;
@@ -1628,14 +1638,14 @@ public sealed partial class SceneRenderer
     }
     internal void DrawLoadingFrame(int2 size)
     {
-        BindFramebuffer(GL_FRAMEBUFFER, default);
+        BindFramebuffer(FramebufferTarget.Framebuffer, default);
         Viewport(0, 0, size.X, size.Y);
-        Disable(GlCapability.ScissorTest);
-        Disable(GlCapability.Blend);
-        Disable(GlCapability.CullFace);
-        Enable(GlCapability.DepthTest);
+        Disable(Capability.ScissorTest);
+        Disable(Capability.Blend);
+        Disable(Capability.CullFace);
+        Enable(Capability.DepthTest);
         ClearColor(new float4(0.035f, 0.045f, 0.065f, 1));
-        Clear(GlClearBit.Color | GlClearBit.Depth);
+        Clear(ClearMask.Color | ClearMask.Depth);
     }
     /// <summary>
     /// Resolution the game's world is drawn at before it is scaled to the window: 0 half (37.5% on a
@@ -1743,7 +1753,7 @@ public sealed partial class SceneRenderer
     {
         var next = string.IsNullOrWhiteSpace(path) ? 0 : Upload(TextureImage.Decode(File.ReadAllBytes(path)));
         if (overrideTexture != 0)
-            DeleteTextures([new GlTexture(overrideTexture)]);
+            DeleteTextures([new GpuTexture(overrideTexture)]);
         overrideTexture = next;
     }
     public void SetPrefabPlacementPreview(string? prefabId, float3 position) => prefabPlacementPreview =
@@ -1757,19 +1767,19 @@ public sealed partial class SceneRenderer
         if (size.X <= 0 || size.Y <= 0)
             return [];
         var pixels = new byte[checked(size.X * size.Y * 4)];
-        BindFramebuffer(GL_READ_FRAMEBUFFER, default);
+        BindFramebuffer(FramebufferTarget.Read, default);
         fixed (byte* p = pixels)
-            ReadPixels(0, 0, size.X, size.Y, GL_RGBA, GL_UNSIGNED_BYTE, p);
-        BindFramebuffer(GL_FRAMEBUFFER, default);
+            ReadPixels(0, 0, size.X, size.Y, PixelLayout.Rgba, PixelType.UnsignedByte, p);
+        BindFramebuffer(FramebufferTarget.Framebuffer, default);
         return pixels;
     }
     public unsafe void VerifyFrame(int2 size)
     {
         var pixels = new byte[size.X * size.Y * 4];
         fixed (byte* p = pixels)
-            ReadPixels(0, 0, size.X, size.Y, GL_RGBA, GL_UNSIGNED_BYTE, p);
+            ReadPixels(0, 0, size.X, size.Y, PixelLayout.Rgba, PixelType.UnsignedByte, p);
         var error = GetError();
-        if ((uint)error != GL_NO_ERROR)
+        if (error != GpuError.None)
             throw new InvalidOperationException($"OpenGL error: {error}");
         var colors = new HashSet<int>();
         for (var i = 0; i < pixels.Length; i += 4)
@@ -1837,8 +1847,16 @@ public sealed partial class SceneRenderer
         foreach (var pair in scene.Materials)
             gameMaterials[pair.Key] = pair.Value;
         LoadFakeShadow(scene?.GameAssets);
+        PrewarmWorldVariants();
         if (scene?.Lightmaps is { } atlas)
+        {
             lightmapTexture = Upload(new(atlas.Width, atlas.Height, atlas.Pixels), mipmaps: false);
+            // Smooth light between texels, and no wrapping across the atlas.
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.ClampToEdge);
+        }
         long decodeTicks = 0, uploadTicks = 0;
         var textureCount = 0;
         if (assets != null)
@@ -1902,11 +1920,11 @@ public sealed partial class SceneRenderer
     {
         if (lightmapTexture != 0)
         {
-            DeleteTextures([new GlTexture(lightmapTexture)]);
+            DeleteTextures([new GpuTexture(lightmapTexture)]);
             lightmapTexture = 0;
         }
         foreach (var texture in textures.Values)
-            DeleteTextures([new GlTexture(texture)]);
+            DeleteTextures([new GpuTexture(texture)]);
         textures.Clear();
         materialBlends.Clear();
         alphaCutoffs.Clear();
@@ -1966,11 +1984,11 @@ public sealed partial class SceneRenderer
         try
         {
             fakeShadowTexture = Upload(TextureImage.Decode(File.ReadAllBytes(catalog.Resolve(textureAsset.Path))));
-            BindTexture(GL_TEXTURE_2D, fakeShadowTexture);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_LINEAR);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_LINEAR);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-            TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
+            BindTexture(TextureTarget.Texture2D, fakeShadowTexture);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Linear);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+            TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.ClampToEdge);
             fakeShadowMesh = new(this, ShadowVertices(float3.Zero, float3.UnitY), FakeShadowMaterialKey, false);
             gameMaterials[FakeShadowMaterialKey] = new()
             {
@@ -1984,7 +2002,7 @@ public sealed partial class SceneRenderer
         catch (Exception exception)
         {
             if (fakeShadowTexture != 0)
-                DeleteTextures([new GlTexture(fakeShadowTexture)]);
+                DeleteTextures([new GpuTexture(fakeShadowTexture)]);
             fakeShadowTexture = 0;
             fakeShadowMesh?.Dispose();
             fakeShadowMesh = null;
@@ -1997,7 +2015,7 @@ public sealed partial class SceneRenderer
         fakeShadowMesh?.Dispose();
         fakeShadowMesh = null;
         if (fakeShadowTexture != 0)
-            DeleteTextures([new GlTexture(fakeShadowTexture)]);
+            DeleteTextures([new GpuTexture(fakeShadowTexture)]);
         fakeShadowTexture = 0;
     }
     internal void ClearSourceVisuals()
@@ -2017,7 +2035,7 @@ public sealed partial class SceneRenderer
             foreach (var part in visual.Parts)
                 part.Mesh.Dispose();
             foreach (var texture in visual.Textures.Values)
-                DeleteTextures([new GlTexture(texture)]);
+                DeleteTextures([new GpuTexture(texture)]);
         }
         sourceVisuals.Clear();
         sourceVisualAliases.Clear();

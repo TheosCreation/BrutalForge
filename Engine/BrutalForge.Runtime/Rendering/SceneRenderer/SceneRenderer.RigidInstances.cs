@@ -11,9 +11,8 @@ using BrutalForge.Runtime.Scenes;
 using BrutalForge.Runtime.Text;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
-using static Brutal.OpenGlApi.OpenGl;
-using Brutal.OpenGlApi;
-
+using static BrutalForge.Graphics.Gpu;
+using BrutalForge.Graphics;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -50,8 +49,8 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uAlphaCutoff"), source.Settings.AlphaCutoff);
         var texture = visual.Parts[partIndex].Texture;
         WorldUniform(Uniform("uHasTexture"), SampleTextures && texture != 0 ? 1 : 0);
-        BindTexture(GL_TEXTURE_2D, texture);
-        FrontFace(source.Clockwise ^ world.GetDeterminant() < 0 ? GlFrontFace.Clockwise : GlFrontFace.CounterClockwise);
+        BindTexture(TextureTarget.Texture2D, texture);
+        FrontFace(source.Clockwise ^ world.GetDeterminant() < 0 ? FrontFaceMode.Clockwise : FrontFaceMode.CounterClockwise);
         WorldUniform(Uniform("uRigidInstances"), 1);
         buffer.Draw(CollectionsMarshal.AsSpan(rigidInstances));
         drawCalls++;

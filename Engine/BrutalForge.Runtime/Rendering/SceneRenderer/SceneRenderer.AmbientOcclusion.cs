@@ -1,13 +1,13 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Brutal.GlfwApi;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using Brutal.TextureApi;
 using BrutalForge.Runtime.Diagnostics;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Logging;
 using BrutalForge.Runtime.Scenes;
-using static Brutal.OpenGlApi.OpenGl;
+using static BrutalForge.Graphics.Gpu;
 using BrutalForge.Runtime.Text;
 using System.IO.Compression;
 using System.Runtime.InteropServices;

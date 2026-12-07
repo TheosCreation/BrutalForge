@@ -1,15 +1,21 @@
 // Real-time lights and the active shading model, shared by the vertex stage (per-vertex models) and the fragment stage.
 #include "BrutalForge/3d/lighting.glsl"
 
+// The surface is lightmapped (StaticLighting): its lightmap already holds the Mixed and Baked lights.
+uniform bool uBakedLighting;
+// Set while lighting a lightmapped point: lights already in its lightmap are skipped.
+bool lightingBakedSurface = false;
 // The scene's directional light (see GameRenderer.Sun). Off: no sun; the scene is lit by ambient and local lights only.
 uniform bool uHasSun;
+// The sun is in the level's lighting bake (Mixed): lightmapped surfaces take it, shadows included, from their lightmap.
+uniform bool uSunBaked;
 uniform vec3 uSunDirection;
 uniform vec3 uSunColor;
 // The scene's SceneLighting ambient colour. Off: the renderer's grey uAmbient.
 uniform bool uAmbientOverride;
 uniform vec3 uAmbientColor;
 // Point and spot lights (GameRenderer.Lights), three vec4 each:
-//   position, range | colour * intensity, spot outer cosine (-2 for point lights) | shine direction, spot inner cosine
+//   position, range (negative: in the lighting bake, so lightmapped surfaces skip it) | colour * intensity, spot outer cosine (-2 for point lights) | shine direction, spot inner cosine
 const int MAX_LIGHTS = 32;
 uniform int uLightCount;
 uniform vec4 uLights[MAX_LIGHTS * 3];
@@ -84,7 +90,8 @@ void addLocalLight(int i, vec3 position, vec3 normal, vec3 toEye, inout DirectLi
     vec4 spot = uLights[i * 3 + 2];
     vec3 toLight = placement.xyz - position;
     float distanceSquared = dot(toLight, toLight);
-    float range = max(placement.w, 0.0001);
+    if (placement.w < 0.0 && lightingBakedSurface) return;
+    float range = max(abs(placement.w), 0.0001);
     float ratio = distanceSquared / (range * range);
     if (ratio >= 1.0) return;
     toLight *= inversesqrt(max(distanceSquared, 1e-8));
@@ -112,6 +119,9 @@ DirectLight directLighting(vec3 position, vec3 normal, vec3 toEye) {
     }
     light.local = vec3(0.0);
     light.localSpecular = vec3(0.0);
+#ifdef WORLD_NO_LOCAL_LIGHTS
+    return light;
+#endif
     int count = min(uLightCount, MAX_LIGHTS);
     if (count <= 0) return light;
     uint mask = lightClusterMask(position) & (count >= 32 ? 0xFFFFFFFFu : (1u << uint(count)) - 1u);

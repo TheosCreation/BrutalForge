@@ -55,7 +55,7 @@ public sealed partial class SceneRenderer
             foreach (var surface in changedSurfaces.Where(s => s.Chunks != null))
                 added.Add(new(this, surface)
                 {
-                    BakedLighting = scene.BakedLighting,
+                    BakedLighting = scene.LightmapLit(surface),
                     Entity = surface.Entity,
                     Clockwise = surface.Clockwise,
                     DoubleSided = surface.DoubleSided,
@@ -63,10 +63,10 @@ public sealed partial class SceneRenderer
                     CastShadows = surface.CastShadows
                 });
             foreach (var group in changedSurfaces.Where(s => s.Chunks == null && s.Indices.Length > 0)
-                         .GroupBy(s => (Material: s.Material.ToLowerInvariant(), s.Entity, s.Clockwise, s.DoubleSided, s.CastShadows)))
+                         .GroupBy(s => (Material: s.Material.ToLowerInvariant(), s.Entity, s.Clockwise, s.DoubleSided, s.CastShadows, BakedLight: scene.LightmapLit(s))))
                 added.Add(new(this, Flatten(group.ToArray()), group.Key.Material, assets?.BlendFor(group.Key.Material) is null or MaterialBlend.Opaque)
                 {
-                    BakedLighting = scene.BakedLighting && group.First().Billboard == null,
+                    BakedLighting = scene.BakedLighting && group.Key.BakedLight && group.First().Billboard == null,
                     Entity = group.Key.Entity,
                     Billboard = group.First().Billboard,
                     Clockwise = group.Key.Clockwise,

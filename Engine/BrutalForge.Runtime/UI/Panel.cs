@@ -13,5 +13,9 @@ public sealed class Panel : UiComponent
 
     public override void Draw(UiDrawContext context)
         => context.Canvas.Rect(context.Rect.X, context.Rect.Y, context.Rect.Width, context.Rect.Height,
-            UiDrawHelpers.Tint(Color, context.Opacity), Rounding);
+            UiDrawHelpers.Tint(Accessibility.UiAccessibility.HighContrast ? HighContrast(Color) : Color, context.Opacity), Rounding);
+
+    // High contrast: backing panels become nearly opaque and darker so text on them stands out.
+    private static Color HighContrast(Color color) =>
+        color.A < .3f ? color : new Color(color.R * .3f, color.G * .3f, color.B * .3f, MathF.Max(color.A, .97f));
 }

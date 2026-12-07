@@ -90,7 +90,8 @@ public sealed class PlayerAudioService(AudioManager audio) : IPlayerRenderServic
 /// Frame timing and the closing overlays: the GPU timer around the frame, the performance overlay (its "Performance" action
 /// toggles it), the engine credits and the UI, drawn last over everything else.
 /// </summary>
-public sealed class PlayerFrameEndService(PlayerSession session, InputManager input, IPlayerUi? ui = null, TouchControls? touch = null)
+public sealed class PlayerFrameEndService(PlayerSession session, InputManager input, IPlayerUi? ui = null, TouchControls? touch = null,
+    GraphicsAutoTune? autoTune = null)
     : IPlayerFrameBeginService, IPlayerFrameEndService, IDisposable
 {
     private readonly GpuFrameTimer gpuTimer = new();
@@ -117,7 +118,8 @@ public sealed class PlayerFrameEndService(PlayerSession session, InputManager in
     public void BeginFrame(PlayerFrame frame)
     {
         DrawCalls = 0;
-        gpuFrameSlot = gpuTimer.BeginFrame(performance.Visible || frameLogInterval > 0);
+        gpuFrameSlot = gpuTimer.BeginFrame(performance.Visible || frameLogInterval > 0 || autoTune?.Running == true);
+        autoTune?.Sample(gpuTimer.Milliseconds, (float)(session.Statistics.FrameSeconds * 1000), session.Statistics.FrameSeconds);
     }
 
     private void LogFrame()
@@ -136,6 +138,7 @@ public sealed class PlayerFrameEndService(PlayerSession session, InputManager in
             performance.Visible = !performance.Visible;
         performance.Draw(session.Statistics, gpuTimer.Milliseconds, DrawCalls);
         PerformanceOverlay.DrawFpsCounter(session.Statistics);
+        BrutalForge.Runtime.Accessibility.SoundCaptions.Draw();
         LogFrame();
         RuntimeCredits.Draw();
         if (ui != null)
@@ -158,6 +161,7 @@ public static class PlayerFrameServiceRegistration
         services.AddScoped(sp => new PlayerInputService(sp.GetRequiredService<PlayerHost>(), sp.GetRequiredService<InputManager>(), sp.GetService<IPlayerUi>(), sp.GetService<TouchControls>()));
         services.AddScoped<PlayerPointer>();
         services.AddScoped<PlayerAudioService>();
+        services.TryAddScoped(sp => new GraphicsAutoTune(sp.GetService<SceneRenderer>()));
         if (services.Any(service => service.ServiceType == typeof(SceneSimulation)))
         {
             services.AddScoped<PlayerWorldService>();
@@ -166,7 +170,7 @@ public static class PlayerFrameServiceRegistration
                 services.AddScoped<PlayerRenderService>();
         }
         services.AddScoped(sp => new PlayerInspectionService(sp.GetRequiredService<PlayerHost>(), sp.GetService<IRuntimeInspector>()));
-        services.AddScoped(sp => new PlayerFrameEndService(sp.GetRequiredService<PlayerSession>(), sp.GetRequiredService<InputManager>(), sp.GetService<IPlayerUi>(), sp.GetService<TouchControls>()));
+        services.AddScoped(sp => new PlayerFrameEndService(sp.GetRequiredService<PlayerSession>(), sp.GetRequiredService<InputManager>(), sp.GetService<IPlayerUi>(), sp.GetService<TouchControls>(), sp.GetService<GraphicsAutoTune>()));
         return services;
     }
 }

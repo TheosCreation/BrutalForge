@@ -11,8 +11,8 @@ using BrutalForge.Runtime.DependencyInjection;
 using BrutalForge.Runtime.Input;
 using BrutalForge.Runtime.Audio;
 using Microsoft.Extensions.DependencyInjection;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
+using BrutalForge.Graphics;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Scene Player.</summary>
@@ -141,7 +141,7 @@ public static class ScenePlayer
             var size = window.FramebufferSize;
             Viewport(0, 0, size.X, size.Y);
             ClearColor(new float4(.04f, .05f, .08f, 1));
-            Clear(Brutal.OpenGlApi.GlClearBit.Color | Brutal.OpenGlApi.GlClearBit.Depth);
+            Clear(BrutalForge.Graphics.ClearMask.Color | BrutalForge.Graphics.ClearMask.Depth);
             ImGui.SetNextWindowPos(new float2(0));
             ImGui.SetNextWindowSize(ImGui.GetIO().DisplaySize);
             ImGui.Begin("Game"u8, ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove);

@@ -1,6 +1,5 @@
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Queues exact RGBA8 framebuffer copies without waiting for the current GPU frame.</summary>
@@ -10,8 +9,8 @@ internal sealed class GpuFrameReadback : IDisposable
     private const int AlreadySignaled = 0x911A, ConditionSatisfied = 0x911C, WaitFailed = 0x911D;
     private sealed class Slot
     {
-        internal GlBuffer Buffer;
-        internal GlSync Fence;
+        internal GpuBuffer Buffer;
+        internal GpuSync Fence;
         internal bool Pending;
         internal int Width, Height, Capacity;
         internal long Sequence;
@@ -32,27 +31,27 @@ internal sealed class GpuFrameReadback : IDisposable
         if (free == null)
             return false;
         Span<int> previous = stackalloc int[5];
-        GetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, previous[..1]);
-        GetIntegerv(GL_PACK_ALIGNMENT, previous.Slice(1, 1));
-        GetIntegerv(GL_PACK_ROW_LENGTH, previous.Slice(2, 1));
-        GetIntegerv(GL_PACK_SKIP_PIXELS, previous.Slice(3, 1));
-        GetIntegerv(GL_PACK_SKIP_ROWS, previous.Slice(4, 1));
+        GetIntegerv(StateQuery.PixelPackBufferBinding, previous[..1]);
+        GetIntegerv(PixelStore.PackAlignment, previous.Slice(1, 1));
+        GetIntegerv(PixelStore.PackRowLength, previous.Slice(2, 1));
+        GetIntegerv(PixelStore.PackSkipPixels, previous.Slice(3, 1));
+        GetIntegerv(PixelStore.PackSkipRows, previous.Slice(4, 1));
         if (free.Capacity == 0)
             free.Buffer = GenBuffer();
-        free.Buffer.Bind(GlBindTarget.PixelPackBuffer);
+        free.Buffer.Bind(BufferTarget.PixelPack);
         try
         {
             if (free.Capacity != length)
             {
-                Native.glBufferData(GL_PIXEL_PACK_BUFFER, length, null, GL_STREAM_READ);
+                BufferData(BufferTarget.PixelPack, length, null, BufferUsageHint.StreamRead);
                 free.Capacity = length;
             }
-            PixelStorei(GL_PACK_ALIGNMENT, 1);
-            PixelStorei(GL_PACK_ROW_LENGTH, 0);
-            PixelStorei(GL_PACK_SKIP_PIXELS, 0);
-            PixelStorei(GL_PACK_SKIP_ROWS, 0);
-            ReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, null);
-            free.Fence = Native.glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            PixelStorei(PixelStore.PackAlignment, 1);
+            PixelStorei(PixelStore.PackRowLength, 0);
+            PixelStorei(PixelStore.PackSkipPixels, 0);
+            PixelStorei(PixelStore.PackSkipRows, 0);
+            ReadPixels(0, 0, width, height, PixelLayout.Rgba, PixelType.UnsignedByte, null);
+            free.Fence = FenceSync();
             free.Width = width; free.Height = height;
             free.Sequence = ++sequence; free.Pending = true;
             // Submit the fence even when the player window is hidden and no swap flushes its context.
@@ -61,11 +60,11 @@ internal sealed class GpuFrameReadback : IDisposable
         }
         finally
         {
-            Native.glBindBuffer(GL_PIXEL_PACK_BUFFER, new((uint)previous[0]));
-            PixelStorei(GL_PACK_ALIGNMENT, previous[1]);
-            PixelStorei(GL_PACK_ROW_LENGTH, previous[2]);
-            PixelStorei(GL_PACK_SKIP_PIXELS, previous[3]);
-            PixelStorei(GL_PACK_SKIP_ROWS, previous[4]);
+            BindBuffer(BufferTarget.PixelPack, new((uint)previous[0]));
+            PixelStorei(PixelStore.PackAlignment, previous[1]);
+            PixelStorei(PixelStore.PackRowLength, previous[2]);
+            PixelStorei(PixelStore.PackSkipPixels, previous[3]);
+            PixelStorei(PixelStore.PackSkipRows, previous[4]);
         }
     }
 
@@ -77,12 +76,12 @@ internal sealed class GpuFrameReadback : IDisposable
         foreach (var slot in slots)
         {
             if (!slot.Pending) continue;
-            var status = Native.glClientWaitSync(slot.Fence, 0, 0);
-            if (status == (GlEnum)WaitFailed)
+            var status = ClientWaitSync(slot.Fence, false, 0);
+            if (status == SyncResult.WaitFailed)
                 throw new InvalidOperationException("GPU frame readback fence failed.");
-            if (status != (GlEnum)AlreadySignaled && status != (GlEnum)ConditionSatisfied)
+            if (status != SyncResult.AlreadySignaled && status != SyncResult.ConditionSatisfied)
                 continue;
-            Native.glDeleteSync(slot.Fence); slot.Pending = false;
+            DeleteSync(slot.Fence); slot.Pending = false;
             if (latest == null || slot.Sequence > latest.Sequence)
                 latest = slot;
         }
@@ -90,14 +89,14 @@ internal sealed class GpuFrameReadback : IDisposable
         var length = latest.Width * latest.Height * 4;
         if (pixels?.Length != length) pixels = new byte[length];
         Span<int> previous = stackalloc int[1];
-        GetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, previous);
-        latest.Buffer.Bind(GlBindTarget.PixelPackBuffer);
+        GetIntegerv(StateQuery.PixelPackBufferBinding, previous);
+        latest.Buffer.Bind(BufferTarget.PixelPack);
         try
         {
             fixed (byte* destination = pixels)
-                Native.glGetBufferSubData(GL_PIXEL_PACK_BUFFER, 0, length, destination);
+                GetBufferSubData(BufferTarget.PixelPack, 0, length, destination);
         }
-        finally { Native.glBindBuffer(GL_PIXEL_PACK_BUFFER, new((uint)previous[0])); }
+        finally { BindBuffer(BufferTarget.PixelPack, new((uint)previous[0])); }
         width = latest.Width; height = latest.Height; result = pixels;
         return true;
     }
@@ -105,7 +104,7 @@ internal sealed class GpuFrameReadback : IDisposable
     internal unsafe void DiscardPending()
     {
         foreach (var slot in slots)
-            if (slot.Pending) { Native.glDeleteSync(slot.Fence); slot.Pending = false; }
+            if (slot.Pending) { DeleteSync(slot.Fence); slot.Pending = false; }
     }
 
     public void Dispose()

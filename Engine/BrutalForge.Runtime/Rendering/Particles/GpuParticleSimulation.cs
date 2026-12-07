@@ -1,9 +1,8 @@
 using Brutal.Numerics;
 using System.Runtime.InteropServices;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 // std430 records use only vec4 fields so their CPU/GPU layouts agree without packing rules.
@@ -33,8 +32,8 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
 {
     private const uint StorageTarget = 0x90D2;
     private const int SpawnStride = 96, StateStride = 80;
-    private readonly GlProgram program;
-    private readonly GlBuffer spawns, states;
+    private readonly GpuProgram program;
+    private readonly GpuBuffer spawns, states;
     private GpuParticleSpawn[] spawnData = new GpuParticleSpawn[256];
     private readonly Dictionary<object, (int Slot, int Frame)> slots = new(ReferenceEqualityComparer.Instance);
     private readonly Stack<int> available = [];
@@ -77,7 +76,7 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
     }
     private GpuParticleSimulation()
     {
-        using var shader = CreateShader(GlShaderType.Compute);
+        using var shader = CreateShader(ShaderType.Compute);
         ShaderSourceLoader.Compile(shader, SceneRenderer.ShaderFile("particle-simulation.glsl"), ShaderStage.Compute, SceneRenderer.GameShaderIncludes(null));
         program = CreateProgram();
         try
@@ -91,12 +90,12 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
     }
     private void Allocate()
     {
-        Native.glBindBuffer((GlEnum)StorageTarget, spawns);
+        BindBuffer((BufferTarget)StorageTarget, spawns);
         fixed (GpuParticleSpawn* data = spawnData)
-            Native.glBufferData((GlEnum)StorageTarget, spawnData.Length * SpawnStride, data, (GlEnum)0x88E8);
-        Native.glBindBuffer((GlEnum)StorageTarget, states);
-        Native.glBufferData((GlEnum)StorageTarget, spawnData.Length * StateStride, null, (GlEnum)0x88E8);
-        Native.glBindBuffer((GlEnum)StorageTarget, default);
+            BufferData((BufferTarget)StorageTarget, spawnData.Length * SpawnStride, data, (BufferUsageHint)0x88E8);
+        BindBuffer((BufferTarget)StorageTarget, states);
+        BufferData((BufferTarget)StorageTarget, spawnData.Length * StateStride, null, (BufferUsageHint)0x88E8);
+        BindBuffer((BufferTarget)StorageTarget, default);
     }
     internal void BeginFrame(float simulationTime, float cumulativeStepSquares)
     {
@@ -126,13 +125,13 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
     }
     private void Upload(int slot)
     {
-        Native.glBindBuffer((GlEnum)StorageTarget, spawns);
+        BindBuffer((BufferTarget)StorageTarget, spawns);
         fixed (GpuParticleSpawn* data = &spawnData[slot])
-            Native.glBufferSubData((GlEnum)StorageTarget, slot * SpawnStride, SpawnStride, data);
+            BufferSubData((BufferTarget)StorageTarget, slot * SpawnStride, SpawnStride, data);
         SpawnUploads++;
     }
     /// <summary>Uploads this frame's spawns, runs the simulation, then makes <paramref name="restore"/> (the caller's draw program) current when given.</summary>
-    internal void EndFrame(GlProgram restore = default)
+    internal void EndFrame(GpuProgram restore = default)
     {
         expired.Clear();
         foreach (var pair in slots)
@@ -148,21 +147,21 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
         }
         if (slots.Count == 0)
         {
-            Native.glBindBuffer((GlEnum)StorageTarget, default);
+            BindBuffer((BufferTarget)StorageTarget, default);
             return;
         }
         program.Use();
         program.Uniform("uCount"u8, (uint)highWater);
         program.Uniform("uTime"u8, time);
         program.Uniform("uStepSquares"u8, stepSquares);
-        Native.glBindBufferBase((GlEnum)StorageTarget, 0, spawns);
-        Native.glBindBufferBase((GlEnum)StorageTarget, 1, states);
-        Native.glDispatchCompute((uint)((highWater + 63) / 64), 1, 1);
-        Native.glMemoryBarrier((GlBitfield)0x2001); // SSBO writes become visible to instanced vertex fetches.
+        BindBufferBase((BufferTarget)StorageTarget, 0, spawns);
+        BindBufferBase((BufferTarget)StorageTarget, 1, states);
+        DispatchCompute((uint)((highWater + 63) / 64), 1, 1);
+        MemoryBarrier((MemoryBarrierMask)0x2001); // SSBO writes become visible to instanced vertex fetches.
         DispatchCount++;
-        Native.glBindBufferBase((GlEnum)StorageTarget, 0, default);
-        Native.glBindBufferBase((GlEnum)StorageTarget, 1, default);
-        Native.glBindBuffer((GlEnum)StorageTarget, default);
+        BindBufferBase((BufferTarget)StorageTarget, 0, default);
+        BindBufferBase((BufferTarget)StorageTarget, 1, default);
+        BindBuffer((BufferTarget)StorageTarget, default);
         if (restore.Id != 0)
             restore.Use();
     }
@@ -180,11 +179,11 @@ internal sealed unsafe class GpuParticleSimulation : IDisposable
         var result = new GpuParticleState[highWater];
         if (result.Length == 0)
             return result;
-        Native.glMemoryBarrier((GlBitfield)0x2201);
-        Native.glBindBuffer((GlEnum)StorageTarget, states);
+        MemoryBarrier((MemoryBarrierMask)0x2201);
+        BindBuffer((BufferTarget)StorageTarget, states);
         fixed (GpuParticleState* data = result)
-            Native.glGetBufferSubData((GlEnum)StorageTarget, 0, result.Length * StateStride, data);
-        Native.glBindBuffer((GlEnum)StorageTarget, default);
+            GetBufferSubData((BufferTarget)StorageTarget, 0, result.Length * StateStride, data);
+        BindBuffer((BufferTarget)StorageTarget, default);
         Readbacks++;
         return result;
     }

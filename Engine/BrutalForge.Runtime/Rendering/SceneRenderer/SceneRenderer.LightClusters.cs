@@ -1,7 +1,6 @@
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -19,7 +18,7 @@ public sealed partial class SceneRenderer
     internal const int LightClusterSlices = 24;
     internal const float LightClusterNear = .5f, LightClusterFar = 3000;
     private readonly uint[] lightClusterMasks = new uint[16 * 9 * LightClusterSlices];
-    private GlBuffer lightClusterBuffer;
+    private GpuBuffer lightClusterBuffer;
     private uint lightClusterTexture;
     /// <summary>Range spheres of the lights in upload order (shader indices), set by <see cref="ApplyLights"/>.</summary>
     internal readonly float4[] uploadedLightSpheres = new float4[RenderPipelineAsset.LightLimit];
@@ -75,24 +74,24 @@ public sealed partial class SceneRenderer
         if (lightClusterTexture == 0)
         {
             lightClusterBuffer = GenBuffer();
-            Native.glBindBuffer((GlEnum)0x8C2A, lightClusterBuffer);
-            Native.glBufferData((GlEnum)0x8C2A, lightClusterMasks.Length * sizeof(uint), null, (GlEnum)0x88E0);
-            Span<GlTexture> ids = stackalloc GlTexture[1];
+            BindBuffer(BufferTarget.Texture, lightClusterBuffer);
+            BufferData(BufferTarget.Texture, lightClusterMasks.Length * sizeof(uint), null, BufferUsageHint.StreamDraw);
+            Span<GpuTexture> ids = stackalloc GpuTexture[1];
             GenTextures(ids);
             lightClusterTexture = ids[0].Id;
-            ActiveTexture(GL_TEXTURE0 + LightClusterUnit);
-            BindTexture((GlEnum)0x8C2A, lightClusterTexture);
-            Native.glTexBuffer((GlEnum)0x8C2A, (GlEnum)0x8236, lightClusterBuffer);
-            ActiveTexture(GL_TEXTURE0);
+            ActiveTexture(LightClusterUnit);
+            BindTexture(TextureTarget.TextureBuffer, lightClusterTexture);
+            TexBuffer(GpuFormat.R32UI, lightClusterBuffer);
+            ActiveTexture(0);
         }
-        Native.glBindBuffer((GlEnum)0x8C2A, lightClusterBuffer);
+        BindBuffer(BufferTarget.Texture, lightClusterBuffer);
         // A new store each frame (orphaning): updating the one the GPU may still be reading would make the CPU wait for it.
         fixed (uint* data = lightClusterMasks)
-            Native.glBufferData((GlEnum)0x8C2A, lightClusterMasks.Length * sizeof(uint), data, (GlEnum)0x88E0);
-        Native.glBindBuffer((GlEnum)0x8C2A, default);
-        ActiveTexture(GL_TEXTURE0 + LightClusterUnit);
-        BindTexture((GlEnum)0x8C2A, lightClusterTexture);
-        ActiveTexture(GL_TEXTURE0);
+            BufferData(BufferTarget.Texture, lightClusterMasks.Length * sizeof(uint), data, BufferUsageHint.StreamDraw);
+        BindBuffer(BufferTarget.Texture, default);
+        ActiveTexture(LightClusterUnit);
+        BindTexture(TextureTarget.TextureBuffer, lightClusterTexture);
+        ActiveTexture(0);
         Matrix("uClusterViewProjection", view * projection);
         WorldUniform(Uniform("uClusterDepth"), new float2(LightClusterNear, depthScale));
     }
@@ -101,7 +100,7 @@ public sealed partial class SceneRenderer
     {
         if (lightClusterTexture == 0)
             return;
-        DeleteTextures([new GlTexture(lightClusterTexture)]);
+        DeleteTextures([new GpuTexture(lightClusterTexture)]);
         DeleteBuffers([lightClusterBuffer]);
         lightClusterTexture = 0;
     }

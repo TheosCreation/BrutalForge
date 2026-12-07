@@ -12,9 +12,8 @@ using Brutal.GlfwApi;
 using Brutal.Numerics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Rendering;
-using Brutal.OpenGlApi;
-using static Brutal.OpenGlApi.OpenGl;
-
+using BrutalForge.Graphics;
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>
@@ -30,8 +29,8 @@ public sealed partial class SceneRenderer
 {
     internal const int ShadowTextureUnit = 8;
     internal const int MaxShadowCascades = RenderPipelineAsset.MaxShadowCascades;
-    internal GlFramebuffer shadowFramebuffer;
-    internal GlTexture shadowTexture;
+    internal GpuFramebuffer shadowFramebuffer;
+    internal GpuTexture shadowTexture;
     /// <summary>One cascade's map size; the atlas is this many texels per tile.</summary>
     internal int shadowSize;
     /// <summary>Atlas tiles per side: 1 for a single cascade, else 2.</summary>
@@ -132,14 +131,14 @@ public sealed partial class SceneRenderer
         }
 
         // The map is the render target now: nothing may sample it during the pass.
-        ActiveTexture(GL_TEXTURE0 + ShadowTextureUnit);
-        BindTexture(GL_TEXTURE_2D, 0);
-        ActiveTexture(GL_TEXTURE0);
-        BindFramebuffer(GL_FRAMEBUFFER, shadowFramebuffer);
+        ActiveTexture(ShadowTextureUnit);
+        BindTexture(TextureTarget.Texture2D, 0);
+        ActiveTexture(0);
+        BindFramebuffer(FramebufferTarget.Framebuffer, shadowFramebuffer);
         // An offscreen view's scissor belongs to the color target's viewport, not the shadow atlas.
-        Disable(GlCapability.ScissorTest);
-        Enable(GlCapability.DepthTest);
-        Disable(GlCapability.Blend);
+        Disable(Capability.ScissorTest);
+        Enable(Capability.DepthTest);
+        Disable(Capability.Blend);
         DepthMask(true);
         // Each drawn cascade clears only its own tile: the others keep the far cascades reused from earlier frames.
         // Shadow work is not part of the view: keep it out of the frame's draw and upload statistics.
@@ -152,10 +151,10 @@ public sealed partial class SceneRenderer
                 if (!draw[i])
                     continue;
                 Viewport(i % 2 * shadowSize, i / 2 * shadowSize, shadowSize, shadowSize);
-                Enable(GlCapability.ScissorTest);
+                Enable(Capability.ScissorTest);
                 Scissor(i % 2 * shadowSize, i / 2 * shadowSize, shadowSize, shadowSize);
-                Clear(GlClearBit.Depth);
-                Disable(GlCapability.ScissorTest);
+                Clear(ClearMask.Depth);
+                Disable(Capability.ScissorTest);
                 DrawShadowCasters(world, alpha, eye, forward, shadowCascades[i], size);
                 // A view into a texture draws its cascade into tile 0: the main view's cascade 0 is redrawn every frame anyway.
                 if (!mainView)
@@ -182,23 +181,23 @@ public sealed partial class SceneRenderer
             Matrix("uViewProjection", view * projection);
             Matrix("uModel", float4x4.Identity);
             DepthMask(true);
-            Disable(GlCapability.Blend);
+            Disable(Capability.Blend);
             if (cull)
-                Enable(GlCapability.CullFace);
+                Enable(Capability.CullFace);
             else
-                Disable(GlCapability.CullFace);
-            BindFramebuffer(GL_FRAMEBUFFER, new GlFramebuffer((uint)binding[0]));
+                Disable(Capability.CullFace);
+            BindFramebuffer(FramebufferTarget.Framebuffer, new GpuFramebuffer((uint)binding[0]));
             Viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
             // The cascade tiles moved the scissor box: an offscreen view (a portal) clips to its own rectangle again.
             Scissor(scissorBox.X, scissorBox.Y, scissorBox.Z, scissorBox.W);
             if (scissor)
-                Enable(GlCapability.ScissorTest);
+                Enable(Capability.ScissorTest);
             (drawCalls, UniformUploads) = (viewDrawCalls, viewUniformUploads);
         }
         worldProgram.Use();
-        ActiveTexture(GL_TEXTURE0 + ShadowTextureUnit);
-        BindTexture(GL_TEXTURE_2D, shadowTexture.Id);
-        ActiveTexture(GL_TEXTURE0);
+        ActiveTexture(ShadowTextureUnit);
+        BindTexture(TextureTarget.Texture2D, shadowTexture.Id);
+        ActiveTexture(0);
         WorldUniform(Uniform("uShadowMap"), ShadowTextureUnit);
         WorldUniform(Uniform("uShadows"), 1);
         WorldUniform(Uniform("uShadowCascades"), cascades);
@@ -309,7 +308,7 @@ public sealed partial class SceneRenderer
         DrawGameShadowCasters(world, eye, forward, alpha, lightSpace, size, frustum);
         Matrix("uViewProjection", lightSpace);
         DepthMask(true);
-        Disable(GlCapability.Blend);
+        Disable(Capability.Blend);
     }
 
     internal void EnsureShadowMap(int size, int cascades)
@@ -319,31 +318,31 @@ public sealed partial class SceneRenderer
             return;
         if (shadowFramebuffer.Id == 0)
         {
-            Span<GlFramebuffer> f = stackalloc GlFramebuffer[1];
+            Span<GpuFramebuffer> f = stackalloc GpuFramebuffer[1];
             GenFramebuffers(f);
             shadowFramebuffer = f[0];
-            Span<GlTexture> t = stackalloc GlTexture[1];
+            Span<GpuTexture> t = stackalloc GpuTexture[1];
             GenTextures(t);
             shadowTexture = t[0];
         }
         unsafe
         {
-            ActiveTexture(GL_TEXTURE0);
-            BindTexture(GL_TEXTURE_2D, shadowTexture.Id);
-            TexImage2D(GL_TEXTURE_2D, 0, (int)GL_DEPTH_COMPONENT24, size * tiles, size * tiles, 0, GL_DEPTH_COMPONENT, GL_FLOAT, null);
+            ActiveTexture(0);
+            BindTexture(TextureTarget.Texture2D, shadowTexture.Id);
+            TexImage2D(TextureTarget.Texture2D, 0, GpuFormat.Depth24, size * tiles, size * tiles, 0, PixelLayout.Depth, PixelType.Float, null);
         }
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (int)GL_NEAREST);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (int)GL_NEAREST);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MinFilter, TextureFilterMode.Nearest);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.MagFilter, TextureFilterMode.Nearest);
         // Outside the map counts as lit: the shader also checks the range, this covers filtering at the edge.
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (int)GL_CLAMP_TO_EDGE);
-        TexParameterFloat(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (int)GL_CLAMP_TO_EDGE);
-        BindTexture(GL_TEXTURE_2D, 0);
-        BindFramebuffer(GL_FRAMEBUFFER, shadowFramebuffer);
-        FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTexture.Id, 0);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.WrapS, TextureWrap.ClampToEdge);
+        TexParameter(TextureTarget.Texture2D, TextureParameter.WrapT, TextureWrap.ClampToEdge);
+        BindTexture(TextureTarget.Texture2D, 0);
+        BindFramebuffer(FramebufferTarget.Framebuffer, shadowFramebuffer);
+        FramebufferTexture2D(FramebufferTarget.Framebuffer, Attachment.Depth, TextureTarget.Texture2D, shadowTexture.Id, 0);
         DisableColorBuffers();
-        if (CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        if (CheckFramebufferStatus(FramebufferTarget.Framebuffer) != FramebufferStatus.Complete)
             throw new InvalidOperationException("The sun shadow map framebuffer is incomplete.");
-        BindFramebuffer(GL_FRAMEBUFFER, default);
+        BindFramebuffer(FramebufferTarget.Framebuffer, default);
         shadowSize = size;
         shadowAtlasTiles = tiles;
         InvalidateShadowCascades();
@@ -353,8 +352,8 @@ public sealed partial class SceneRenderer
     // so OpenGL ES gets GlesCompatibility's glDrawBuffer (OpenGL ES only has glDrawBuffers).
     internal static unsafe void DisableColorBuffers()
     {
-        ((delegate* unmanaged<uint, void>)OpenGl.Native.glDrawBuffer)(0);
-        ((delegate* unmanaged<uint, void>)OpenGl.Native.glReadBuffer)(0);
+        DrawBuffer(Attachment.None);
+        ReadBuffer(Attachment.None);
     }
 
     internal void DisposeShadows()

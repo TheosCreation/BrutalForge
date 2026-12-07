@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using System.Text.Json;
 using BrutalForge.Runtime.DependencyInjection;
 using BrutalForge.Runtime.Logging;
+using BrutalForge.Runtime.Accessibility;
 
 namespace BrutalForge.Runtime.Audio;
 
@@ -22,6 +23,12 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
     private readonly Dictionary<IAudioVoice, CancellationToken> voiceLifetimes = [];
     private readonly Dictionary<IAudioVoice, float3> voicePositions = [];
     private readonly List<PendingMusicDecode> pendingMusicDecodes = [];
+    /// <summary>Preloaded sound assets decoding on worker threads; the main thread only makes their samples.</summary>
+    private readonly Dictionary<string, Task<AudioPcm>> pendingAssetDecodes = new(StringComparer.Ordinal);
+    /// <summary>Sounds played before their asset was decoded: they start when the decode finishes (dropped if that takes
+    /// longer than <see cref="DecodeWaitSeconds"/>), so a first play does not stop the game to decode.</summary>
+    private readonly List<(AudioEvent Sound, AudioBus Bus, long Requested)> waitingForDecode = [];
+    private const double DecodeWaitSeconds = .2;
     private Func<float3, float3, float3>? spatialResolver;
     private readonly Dictionary<string, (string Path, IAudioVoice Voice, bool Positional)> loopVoices = [];
     private IAudioVoice? musicVoice;
@@ -30,6 +37,7 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
     private int musicGeneration;
     private int revision = -1;
     private float3 listenerPosition;
+    private float3 listenerForward;
     [Inject] private IAudioCueCatalog? catalog = null;
     private sealed record PendingMusicDecode(string Path, int Generation, IAudioPcmBackend Backend, Task<AudioPcm> Decode);
     public bool Available => backend != null;
@@ -232,10 +240,72 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
     {
         if (!assetSounds.TryGetValue(path, out var sample))
         {
-            try { assetSounds[path] = sample = backend!.CreateSample(File.ReadAllBytes(path)); }
+            try
+            {
+                // A preload still decoding: wait for it rather than decoding again.
+                if (pendingAssetDecodes.Remove(path, out var decode) && backend is IAudioPcmBackend pcmBackend)
+                    assetSounds[path] = sample = pcmBackend.CreateSample(decode.GetAwaiter().GetResult());
+                else
+                    assetSounds[path] = sample = backend!.CreateSample(File.ReadAllBytes(path));
+            }
             catch (InvalidDataException error) { throw new InvalidDataException($"Cannot decode audio '{path}': {error.Message}", error); }
         }
         return sample;
+    }
+
+    /// <summary>Starts decoding a preloaded asset on a worker thread (backends that take PCM); others decode now.</summary>
+    private void Preload(string path)
+    {
+        if (assetSounds.ContainsKey(path) || pendingAssetDecodes.ContainsKey(path))
+            return;
+        if (backend is IAudioPcmBackend)
+            pendingAssetDecodes[path] = Task.Run(() => AudioDecoder.Decode(File.ReadAllBytes(path)));
+        else
+            Asset(path);
+    }
+
+    /// <summary>Starts the sounds whose assets finished decoding; drops those that waited too long or failed to decode.</summary>
+    private void PlayDecoded()
+    {
+        for (var i = 0; i < waitingForDecode.Count;)
+        {
+            var (sound, bus, requested) = waitingForDecode[i];
+            var path = sound.AssetPath!;
+            var ready = assetSounds.ContainsKey(path);
+            if (!ready && pendingAssetDecodes.ContainsKey(path) && System.Diagnostics.Stopwatch.GetElapsedTime(requested).TotalSeconds < DecodeWaitSeconds)
+            {
+                i++;
+                continue;
+            }
+            waitingForDecode.RemoveAt(i);
+            if (ready && System.Diagnostics.Stopwatch.GetElapsedTime(requested).TotalSeconds < DecodeWaitSeconds)
+                PlayOnBus(sound, bus);
+        }
+    }
+
+    /// <summary>Makes samples for the preloads that finished decoding.</summary>
+    private void CompleteAssetDecodes()
+    {
+        if (pendingAssetDecodes.Count == 0)
+            return;
+        List<string>? finished = null;
+        foreach (var (path, decode) in pendingAssetDecodes)
+            if (decode.IsCompleted)
+                (finished ??= []).Add(path);
+        if (finished == null)
+            return;
+        foreach (var path in finished)
+        {
+            pendingAssetDecodes.Remove(path, out var decode);
+            try
+            {
+                if (backend is IAudioPcmBackend pcmBackend && !assetSounds.ContainsKey(path))
+                    assetSounds[path] = pcmBackend.CreateSample(decode!.GetAwaiter().GetResult());
+                else if (decode!.IsFaulted)
+                    _ = decode.Exception;
+            }
+            catch (Exception error) when (IsAudioFailure(error)) { DebugConsole.Assets.Warning($"Sound preload {path}: {error.Message}"); }
+        }
     }
     private void RemoveFinished()
     {
@@ -260,6 +330,7 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
     {
         if (backend == null || sound.Lifetime.IsCancellationRequested)
             return;
+        var requested = sound;
         var originalPosition = sound.Position;
         if (bus == AudioBus.Effects && sound.Position is { } source && spatialResolver != null)
             sound = sound with
@@ -271,8 +342,15 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
         try
         {
             IAudioSample sample;
-            if (sound.AssetPath is { } path)
-                sample = Asset(path);
+            if (sound.AssetPath is { } path && !assetSounds.ContainsKey(path) && backend is IAudioPcmBackend)
+            {
+                Preload(path);
+                if (waitingForDecode.Count < 64)
+                    waitingForDecode.Add((requested, bus, System.Diagnostics.Stopwatch.GetTimestamp()));
+                return;
+            }
+            if (sound.AssetPath is { } assetPath)
+                sample = Asset(assetPath);
             else if (sound.SoundId is { } cue && sounds.TryGetValue(cue, out var choices) && choices.Count > 0)
                 sample = choices[Random.Shared.Next(choices.Count)];
             else
@@ -280,7 +358,7 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
             RemoveFinished();
             if (voices.Count >= 48)
                 return;
-            var volume = sound.AssetPath is { } assetPath ? catalog?.AssetVolume(assetPath) ?? 1
+            var volume = sound.AssetPath is { } volumePath ? catalog?.AssetVolume(volumePath) ?? 1
                 : sound.SoundId is { } id ? catalog?.Volume(id) ?? 1 : 1;
             var variation = sound.AssetPath == null && sound.SoundId is { } pitchId ? catalog?.PitchVariation(pitchId) ?? 0 : 0;
             var voice = backend.Play(sample, bus, false, sound.Position, sound.MaxDistance, Math.Clamp(float.IsFinite(sound.Volume) ? sound.Volume : 1, 0, 2) * volume, Math.Clamp(float.IsFinite(sound.Pitch) ? sound.Pitch : 1, .01f, 4) * (1 + (Random.Shared.NextSingle() * 2 - 1) * variation));
@@ -292,6 +370,8 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
             if (bus == AudioBus.Effects && originalPosition is { } worldPosition)
                 voicePositions[voice] = worldPosition;
             PlayedSounds++;
+            if (bus == AudioBus.Effects)
+                SoundCaptions.Report(sound.SoundId ?? sound.AssetPath, originalPosition, listenerPosition, listenerForward);
         }
         catch (Exception error) when (IsAudioFailure(error)) { DebugConsole.Assets.Warning($"Audio asset: {error.Message}"); }
     }
@@ -305,6 +385,7 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
         musicPath = path;
         if (path == null)
             return;
+        SoundCaptions.Report("Music:" + path);
         StartMusic(path);
     }
     /// <summary>Requests a music track, decoding it off-thread when the active backend supports PCM uploads.</summary>
@@ -318,6 +399,7 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
         musicPath = path;
         if (path == null)
             return;
+        SoundCaptions.Report("Music:" + path);
         if (assetSounds.TryGetValue(path, out var cached))
         {
             StartMusic(cached);
@@ -377,6 +459,7 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
             voicePositions.Remove(voice);
         }
         listenerPosition = position;
+        listenerForward = forward;
         if (revision != events.Revision)
         {
             StopAll();
@@ -388,11 +471,13 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
             try
             {
                 CompleteMusicDecodes();
+                CompleteAssetDecodes();
+                PlayDecoded();
                 for (var remainingPreloads = Math.Max(0, maxPreloads); remainingPreloads > 0 && events.TryPreload(out var path); remainingPreloads--)
                 {
                     try
                     {
-                        Asset(path);
+                        Preload(path);
                     }
                     catch (Exception error) when (IsAudioFailure(error)) { DebugConsole.Assets.Warning($"Sound preload: {error.Message}"); }
                 }
@@ -421,6 +506,7 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
                     {
                         current.Voice?.Dispose();
                         current = (loop.Path, backend.Play(Asset(loop.Path), AudioBus.Effects, true, apparent, loop.MaxDistance, loop.Volume, loop.Pitch), apparent.HasValue);
+                        SoundCaptions.Report(loop.Path, loop.Position, position, forward);
                         if (current.Voice is IAudioFalloffVoice falloffLoop)
                             falloffLoop.SetFalloff(loop.Falloff);
                         loopVoices[key] = current;
@@ -480,6 +566,7 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
     }
     public void StopAll()
     {
+        waitingForDecode.Clear();
         foreach (var loop in loopVoices.Values)
             loop.Voice.Dispose();
         loopVoices.Clear();
@@ -547,6 +634,10 @@ public sealed class AudioEngine : IDisposable, IInjectionAware
                 _ = request.Decode.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         pendingMusicDecodes.Clear();
+        foreach (var decode in pendingAssetDecodes.Values)
+            _ = decode.ContinueWith(task => _ = task.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        pendingAssetDecodes.Clear();
         if (!saveSettings)
             return;
         try

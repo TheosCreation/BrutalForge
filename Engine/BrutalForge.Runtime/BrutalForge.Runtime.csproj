@@ -39,6 +39,8 @@
     <PackageReference Include="Ahwoo.BRUTAL.OpenAl" Version="2026.10.3" />
     <PackageReference Include="Ahwoo.BRUTAL.ShaderC" Version="2026.10.3" />
     <ProjectReference Include="../BrutalForge.Generators/BrutalForge.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- The graphics layer under the renderer (GRAPHICS.md). -->
+    <ProjectReference Include="../BrutalForge.Graphics/BrutalForge.Graphics.csproj" />
   </ItemGroup>
   <PropertyGroup>
     <BrutalForgeReleaseGizmo>$(MSBuildThisFileDirectory)Native/ImGuizmo/prebuilt/win-x64/BrutalForge.ImGuizmo.dll</BrutalForgeReleaseGizmo>

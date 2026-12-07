@@ -74,7 +74,7 @@
       <_BrutalForgeCompilerAssembly Include="$(BrutalForgePackagedCompiler)" />
     </ItemGroup>
     <MSBuild Projects="$(BrutalForgeCompilerProject)" Targets="Build" Properties="Configuration=$(Configuration)" Condition="!Exists('$(BrutalForgePackagedCompiler)')"
-             RemoveProperties="RuntimeIdentifier;SelfContained;PublishSingleFile;PublishTrimmed;IncludeNativeLibrariesForSelfExtract;PublishDir;OutDir;OutputPath;TargetFramework">
+             RemoveProperties="RuntimeIdentifier;SelfContained;PublishSingleFile;PublishTrimmed;PublishReadyToRun;IncludeNativeLibrariesForSelfExtract;PublishDir;OutDir;OutputPath;TargetFramework">
       <Output TaskParameter="TargetOutputs" ItemName="_BrutalForgeCompilerAssembly" />
     </MSBuild>
     <PropertyGroup>

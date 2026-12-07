@@ -30,7 +30,30 @@ public class SceneGeometry
     {
         get; set;
     }
+    /// <summary>The last <see cref="StaticLighting.Bake"/> of this scene, until <see cref="StaticLighting.Save"/> writes it.</summary>
+    internal StaticLighting.BakeData? LightingBake
+    {
+        get; set;
+    }
     public List<MapSurface> Surfaces { get; } = [];
+    private (int Count, bool Value) legacyLightmaps = (-1, false);
+    /// <summary>
+    /// Lightmaps that light every surface (imported levels' own lightmaps), rather than a <see cref="StaticLighting"/> bake
+    /// that marks the surfaces it covers (<see cref="MapSurface.BakedLight"/>).
+    /// </summary>
+    internal bool LegacyBakedLighting
+    {
+        get
+        {
+            if (!BakedLighting)
+                return false;
+            if (legacyLightmaps.Count != Surfaces.Count)
+                legacyLightmaps = (Surfaces.Count, !Surfaces.Exists(surface => surface.BakedLight));
+            return legacyLightmaps.Value;
+        }
+    }
+    /// <summary>Whether <paramref name="surface"/> is lit by this scene's lightmaps.</summary>
+    internal bool LightmapLit(MapSurface surface) => BakedLighting && (surface.BakedLight || LegacyBakedLighting);
     public List<CollisionTriangle> Collision { get; } = [];
     /// <summary>Range of static collision emitted by the combined brush geometry.</summary>
     public (int Start, int Count)? BrushCollision { get; set; }

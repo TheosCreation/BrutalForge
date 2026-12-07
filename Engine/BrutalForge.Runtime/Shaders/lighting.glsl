@@ -34,6 +34,8 @@ uniform mat4 uLightSpace[MAX_SHADOW_CASCADES];
 uniform vec4 uShadowCascadeParams[MAX_SHADOW_CASCADES]; // normal offset (world units), depth bias, edge margin (uv), atlas tiles per side
 uniform vec4 uShadowParams; // PCF radius (texels), atlas texel size (uv), fade start, shadow distance (world units)
 uniform float uShadowStrength;
+// The pipeline's shadow strength, set whether or not real-time shadows are on: lightmapped shadows follow it.
+uniform float uBakedShadowStrength;
 
 // One cascade's lit fraction at this point. `inside` is how far the point is inside the cascade's usable area (in its
 // uv), negative when the cascade does not contain it.
@@ -72,6 +74,9 @@ float cascadeShadow(int cascade, vec3 position, vec3 normal, float grazing, out 
 
 // 1 = the sun reaches this point, 0 = fully shadowed. Points past the shadow distance count as lit.
 float sunShadow(vec3 position, vec3 normal) {
+#ifdef WORLD_NO_SHADOWS
+    return 1.0;
+#endif
     if (!uShadows) return 1.0;
     float distanceToEye = length(position - uEye);
     if (distanceToEye >= uShadowParams.w) return 1.0;
@@ -176,12 +181,17 @@ in vec3 vLocalSpecular;
 // Lights one surface point. Forward shading calls it per fragment; deferred shading calls it from the G-buffer with the
 // same inputs, so both paths produce the same colour. surfaceNormal is the shading model's normal; bakedLight is the
 // lightmap or vertex light (already doubled).
-vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNormal,bool retro,bool baked,vec3 bakedLight,float steps) {
+// bakedSun: the lightmap's sun visibility (StaticLighting), 1 lit to 0 shadowed in the bake.
+vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNormal,bool retro,bool baked,vec3 bakedLight,float bakedSun,float steps) {
+#ifdef WORLD_NO_RETRO
+    retro = false;
+#endif
 #ifdef LOW_END_GPU
     // Low-end GPUs: the per-vertex sun and lights with ambient (or the baked light), retro banding and fog. No real-time
     // shadows, specular, headlamp, weather or reflections: their code alone slows the whole shader on these GPUs.
     vec3 ambient = uAmbientOverride ? uAmbientColor : vec3(uAmbient);
-    vec3 lit = !uLighting ? base : baked ? base * (bakedLight + vLocalLight) : base * (ambient + vSunLight + vLocalLight);
+    vec3 lit = !uLighting ? base : baked ? base * (bakedLight + vLocalLight + (uSunBaked ? vec3(0.0) : vSunLight))
+        : base * (ambient + vSunLight + vLocalLight);
     if (uViewmodel) lit = uLighting ? base * 0.85 : base;
     if (retro) {
         lit = floor(max(lit, vec3(0.0)) * steps) / steps;
@@ -206,27 +216,45 @@ vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNo
         return vec4(base * light + emission, alpha);
     }
     float distanceToEye = max(length(toEye), 0.001);
+    lightingBakedSurface = baked;
 #ifdef SHADING_PER_VERTEX
     DirectLight direct = DirectLight(vSunLight, vSunSpecular, vLocalLight, vLocalSpecular);
 #else
     DirectLight direct = directLighting(position, normal, toEye / distanceToEye);
 #endif
-    // Baked surfaces keep the shadows in their lightmap and ignore the real-time sun below.
-    if (uLighting && !baked) {
+    // Lightmapped surfaces hold a Mixed sun and its shadows already: no shadow maps for them.
+    bool realtimeSun = !baked || !uSunBaked;
+    if (uLighting && realtimeSun) {
         float shadow = sunShadow(position, normal);
         direct.sun *= shadow;
         direct.sunSpecular *= shadow;
     }
+#ifdef WORLD_NO_HEADLAMP
+    float lamp = 0.0;
+#else
     float cone = brutalSpotFalloff(-toEye/distanceToEye,uForward,0.65,0.95);
     float lamp = uHeadlamp ? cone*brutalLambertDiffuse(normal,toEye/distanceToEye)*2.0*brutalQuadraticFalloff(distanceToEye,0.025) : 0.0;
+#endif
     vec3 ambient = uAmbientOverride ? uAmbientColor : vec3(uAmbient);
     vec3 lit = uLighting ? base * (ambient + direct.sun + direct.local + vec3(lamp)) + direct.sunSpecular + direct.localSpecular : base;
-    // Baked surfaces already hold the sun (and ambient); real-time lights still add to them.
-    if (baked && uLighting)
-        lit = base * (bakedLight + direct.local + vec3(lamp * 0.25)) + direct.localSpecular;
+    // Lightmapped surfaces already hold ambient and the baked lights; Realtime lights (and a Realtime sun) still add.
+    if (baked && uLighting) {
+        // Shadowmask: where the shadow map shades a texel the bake saw in sunlight, something the bake left out (a moving
+        // object) is in the way, so its share of the baked sun is taken back out. Texels shaded in the bake skip the map.
+        // The bake holds sun * bakedSun at full shadow strength: lighten it to the pipeline's strength.
+        vec3 sunChange = vec3(0.0);
+        if (!realtimeSun) {
+            float target = 1.0 - uBakedShadowStrength * (1.0 - bakedSun);
+            if (bakedSun > 0.004)
+                target = min(target, sunShadow(position, normal));
+            sunChange = direct.sun * (target - bakedSun);
+        }
+        lit = base * (max(bakedLight + sunChange, vec3(0.0)) + direct.local + vec3(lamp * 0.25) + (realtimeSun ? direct.sun : vec3(0.0)))
+            + direct.localSpecular + (realtimeSun ? direct.sunSpecular : vec3(0.0));
+    }
     // Weather darkens or tints the scene and lightning flashes it, baked or not.
     if (uLighting) lit = lit * (vec3(1.0) - uWeatherShade) + base * uWeatherFlash;
-#ifndef LOW_END_GPU
+#if !defined(LOW_END_GPU) && !defined(WORLD_NO_REFLECTIONS)
     if (uLighting && uReflectionProbeCount > 0 && surfaceSmoothness > 0.001) {
         // Not physically based: the shading model's light stays, and the reflection is mixed in by smoothness, rising
         // towards grazing angles (Schlick's Fresnel curve).
@@ -249,11 +277,13 @@ vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNo
 }
 
 // This fragment's lightmap or vertex light, as shadeWorld expects it.
-vec3 surfaceBakedLight() {
-    return uHasLightmap && vLightUV.x >= 0.0 ? texture(uLightmap, vLightUV).rgb * 2.0 : vColor * 2.0;
+// Alpha: the baked sun's visibility (1 without a lightmap).
+vec4 surfaceBakedLight() {
+    return uHasLightmap && vLightUV.x >= 0.0 ? texture(uLightmap, vLightUV) * vec4(2.0, 2.0, 2.0, 1.0) : vec4(vColor * 2.0, 1.0);
 }
 
 vec4 applyWorldLighting(vec3 base,vec3 emission,vec4 texel) {
     surfaceSmoothness = uSmoothness;
-    return shadeWorld(base,emission,texel.a,vPosition,shadingNormal(normalize(vNormal),vPosition),uRetroLighting,uBakedLighting,surfaceBakedLight(),uLightingSteps);
+    vec4 bakedLight = surfaceBakedLight();
+    return shadeWorld(base,emission,texel.a,vPosition,shadingNormal(normalize(vNormal),vPosition),uRetroLighting,uBakedLighting,bakedLight.rgb,bakedLight.a,uLightingSteps);
 }

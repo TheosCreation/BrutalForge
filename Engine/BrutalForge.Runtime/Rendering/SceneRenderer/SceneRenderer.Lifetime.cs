@@ -1,13 +1,12 @@
 using System.Runtime.InteropServices;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Physics;
 using BrutalForge.Runtime.Scenes;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer : IDisposable
@@ -27,15 +26,15 @@ public sealed partial class SceneRenderer : IDisposable
     /// <summary>Creates the renderer for the current GL context, with the game's features in the order they draw.</summary>
     public unsafe SceneRenderer(IEnumerable<Func<SceneRenderer, SceneRenderFeature>> features)
     {
-        if (!GlesCompatibility.Load())
+        if (Gpu.Backend == GraphicsBackend.OpenGl && !GlesCompatibility.Load())
             throw new InvalidOperationException("Failed to load OpenGL.");
         if (!ReloadShaders())
             throw new InvalidOperationException(ShaderStatus);
         hudVao = GenVertexArray().Bind();
-        hudBuffer = GenBuffer().Bind(GlBindTarget.ArrayBuffer);
-        VertexAttribute(new(0, 4, (GlEnum)GL_FLOAT, GlScaling.Float, 32, 0));
-        VertexAttribute(new(1, 3, (GlEnum)GL_FLOAT, GlScaling.Float, 32, 16));
-        VertexAttribute(new(2, 1, (GlEnum)GL_FLOAT, GlScaling.Float, 32, 28));
+        hudBuffer = GenBuffer().Bind(BufferTarget.Vertex);
+        VertexAttribute(new(0, 4, PixelType.Float, AttributeScaling.Float, 32, 0));
+        VertexAttribute(new(1, 3, PixelType.Float, AttributeScaling.Float, 32, 16));
+        VertexAttribute(new(2, 1, PixelType.Float, AttributeScaling.Float, 32, 28));
         EnableVertexAttribArray(0);
         EnableVertexAttribArray(1);
         EnableVertexAttribArray(2);
@@ -80,9 +79,9 @@ public sealed partial class SceneRenderer : IDisposable
         cube.Dispose();
         ClearFakeShadow();
         ClearMaterialTextures();
-        DeleteTextures([new GlTexture(checker)]);
+        DeleteTextures([new GpuTexture(checker)]);
         if (overrideTexture != 0)
-            DeleteTextures([new GlTexture(overrideTexture)]);
+            DeleteTextures([new GpuTexture(overrideTexture)]);
         DeleteBuffers([hudBuffer]);
         DeleteVertexArrays([hudVao]);
         if (sceneGridVao.Id != 0)
@@ -91,7 +90,7 @@ public sealed partial class SceneRenderer : IDisposable
             DeleteVertexArrays([sceneGridVao]);
         }
         DisposeFaceGrid();
-        worldProgram.Dispose();
+        DisposeWorldVariants();
         hudProgram.Dispose();
         foreach (var feature in features)
             feature.Dispose();

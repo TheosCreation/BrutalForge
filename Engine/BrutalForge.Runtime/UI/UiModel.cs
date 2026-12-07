@@ -64,9 +64,12 @@ public sealed class UiModel
         internal readonly object?[] Values = new object?[bindings.Length];
         internal string? Result;
         internal bool Preview;
+        internal int LocaleVersion = -1;
     }
     private readonly Dictionary<string, Expansion> expansions = new(StringComparer.Ordinal);
-    public string Expand(string text)
+    public string Expand(string text) => Expand(text, null);
+    /// <summary>Replaces <c>{name}</c> and <c>{name:format}</c> placeholders with model values; string values are translated by <paramref name="localization"/>.</summary>
+    public string Expand(string text, GameLocalization? localization)
     {
         if (!text.Contains('{'))
             return text;
@@ -78,7 +81,8 @@ public sealed class UiModel
                 new ExpansionBinding(match.Index, match.Length, match.Groups[1].Value, match.Groups[2].Success ? match.Groups[2].Value : null)).ToArray();
             expansions[text] = expansion = new(bindings);
         }
-        var changed = expansion.Result == null || expansion.Preview != Preview;
+        var localeVersion = localization?.Version ?? -1;
+        var changed = expansion.Result == null || expansion.Preview != Preview || expansion.LocaleVersion != localeVersion;
         for (var i = 0; i < expansion.Bindings.Length; i++)
         {
             var value = Get(expansion.Bindings[i].Name);
@@ -94,11 +98,13 @@ public sealed class UiModel
             var binding = expansion.Bindings[i];
             var value = expansion.Values[i];
             result.Append(text, end, binding.Index - end);
-            result.Append(value is IFormattable formatted ? formatted.ToString(binding.Format, CultureInfo.InvariantCulture) : value?.ToString() ?? (Preview ? binding.Name : ""));
+            result.Append(value is IFormattable formatted ? formatted.ToString(binding.Format, CultureInfo.InvariantCulture)
+                : value is string textValue && localization != null ? localization.Translate(textValue) : value?.ToString() ?? (Preview ? binding.Name : ""));
             end = binding.Index + binding.Length;
         }
         result.Append(text, end, text.Length - end);
         expansion.Preview = Preview;
+        expansion.LocaleVersion = localeVersion;
         return expansion.Result = result.ToString();
     }
 }

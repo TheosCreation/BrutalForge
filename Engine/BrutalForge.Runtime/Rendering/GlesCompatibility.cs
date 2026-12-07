@@ -23,6 +23,10 @@ namespace BrutalForge.Runtime.Rendering;
 /// per-instance vertex attributes are offset by the base instance for the draw.</item>
 /// <item>S3TC (BC1-BC3, cooked DDS) uploads are decoded to RGBA8 when the device lacks GL_EXT_texture_compression_s3tc
 /// (Mali, most Adreno and PowerVR GPUs).</item>
+/// <item>Binding texture 0 binds a complete 1x1 texture of zeros instead (2D, 2D array, 3D, cube map and texture buffer).
+/// Desktop drivers sample an unbound texture as zeros, as the specification says; Mali drivers skip the whole draw
+/// without reporting an error, which left only the sky and HUD on screen (world materials leave their emission, mask,
+/// lightmap and light-cluster samplers unbound when unused). <c>BRUTALFORGE_GLES_NO_TEXTURE_FALLBACK=1</c> turns it off.</item>
 /// <item>Desktop-only functions that have no emulation are cleared, so feature checks (<c>Native.glX == null</c>) take
 /// their fallback paths: glMultiDrawElementsIndirect (GPU-driven rendering draws batch by batch instead).</item>
 /// </list>
@@ -118,6 +122,7 @@ public static unsafe class GlesCompatibility
         OpenGl.Native.glPolygonMode = &PolygonMode;
         InstallDesktopStateFilter();
         InstallCompressedTextureFallback();
+        InstallTextureFallbacks();
         OpenGl.Native.glMultiDrawElementsIndirect = null;
         OpenGl.Native.glMultiDrawArraysIndirect = null;
         InstallBaseInstance();
@@ -184,6 +189,116 @@ public static unsafe class GlesCompatibility
         {
             // Never throw into the driver.
         }
+    }
+
+    // ---- Fallback textures ----
+
+    private static delegate* unmanaged[Cdecl]<GlEnum, uint, void> bindTextureDriver;
+    private static uint fallback2D, fallback2DArray, fallback3D, fallbackCube, fallbackBuffer;
+
+    /// <summary>Creates the fallback textures in the current context and wraps glBindTexture (see the class remarks).</summary>
+    private static void InstallTextureFallbacks()
+    {
+        if (Environment.GetEnvironmentVariable("BRUTALFORGE_GLES_NO_TEXTURE_FALLBACK") is "1" or "true")
+            return;
+        delegate* unmanaged[Cdecl]<GlEnum, uint, void> wrap = &BindTexture;
+        if ((nint)OpenGl.Native.glBindTexture != (nint)wrap)
+            bindTextureDriver = OpenGl.Native.glBindTexture;
+        var get = OpenGl.Native.glGetIntegerv;
+        int activeUnit = 0, unpackBuffer = 0, bound2D = 0, bound2DArray = 0, bound3D = 0, boundCube = 0, boundBuffer = 0, textureBufferBinding = 0;
+        get(new GlEnum(0x84E0), &activeUnit); // GL_ACTIVE_TEXTURE
+        get(new GlEnum(0x88EF), &unpackBuffer); // GL_PIXEL_UNPACK_BUFFER_BINDING
+        get(new GlEnum(0x8069), &bound2D);
+        get(new GlEnum(0x8C1D), &bound2DArray);
+        get(new GlEnum(0x806A), &bound3D);
+        get(new GlEnum(0x8514), &boundCube);
+        var textureBuffers = OpenGl.Native.glTexBuffer != null && ShaderSourceLoader.EsVersion >= 320;
+        if (textureBuffers)
+        {
+            get(new GlEnum(0x8C2C), &boundBuffer); // GL_TEXTURE_BINDING_BUFFER
+            get(new GlEnum(0x8C2A), &textureBufferBinding); // GL_TEXTURE_BUFFER (the buffer object binding)
+        }
+        OpenGl.Native.glBindBuffer(new GlEnum(0x88EC), default); // GL_PIXEL_UNPACK_BUFFER
+        OpenGl.Native.glActiveTexture(new GlEnum(0x84C0)); // GL_TEXTURE0
+        var zero = stackalloc byte[4 * 6];
+        new Span<byte>(zero, 4 * 6).Clear();
+        var textures = stackalloc GlTexture[5];
+        OpenGl.Native.glGenTextures(5, textures);
+        fallback2D = textures[0].Id;
+        fallback2DArray = textures[1].Id;
+        fallback3D = textures[2].Id;
+        fallbackCube = textures[3].Id;
+        fallbackBuffer = textures[4].Id;
+        // RGBA8 1x1: a single level is mipmap-complete, so the default filters work.
+        bindTextureDriver(new GlEnum(0x0DE1), fallback2D);
+        texImage2D(new GlEnum(0x0DE1), 0, 0x8058, 1, 1, 0, new GlEnum(0x1908), new GlEnum(0x1401), zero);
+        bindTextureDriver(new GlEnum(0x8C1A), fallback2DArray);
+        texImage3D(new GlEnum(0x8C1A), 0, 0x8058, 1, 1, 1, 0, new GlEnum(0x1908), new GlEnum(0x1401), zero);
+        bindTextureDriver(new GlEnum(0x806F), fallback3D);
+        texImage3D(new GlEnum(0x806F), 0, 0x8058, 1, 1, 1, 0, new GlEnum(0x1908), new GlEnum(0x1401), zero);
+        bindTextureDriver(new GlEnum(0x8513), fallbackCube);
+        for (var face = 0u; face < 6; face++)
+            texImage2D(new GlEnum(0x8515 + face), 0, 0x8058, 1, 1, 0, new GlEnum(0x1908), new GlEnum(0x1401), zero);
+        // Texture buffers (OpenGL ES 3.2): one zero R32UI texel, which the light clusters' usamplerBuffer reads as "no lights".
+        if (textureBuffers)
+        {
+            GlBuffer buffer;
+            OpenGl.Native.glGenBuffers(1, &buffer);
+            OpenGl.Native.glBindBuffer(new GlEnum(0x8C2A), buffer);
+            OpenGl.Native.glBufferData(new GlEnum(0x8C2A), 16, zero, new GlEnum(0x88E4)); // GL_STATIC_DRAW
+            bindTextureDriver(new GlEnum(0x8C2A), fallbackBuffer);
+            OpenGl.Native.glTexBuffer(new GlEnum(0x8C2A), new GlEnum(0x8236), buffer); // GL_R32UI
+        }
+        else
+            fallbackBuffer = 0;
+        bindTextureDriver(new GlEnum(0x0DE1), (uint)bound2D);
+        bindTextureDriver(new GlEnum(0x8C1A), (uint)bound2DArray);
+        bindTextureDriver(new GlEnum(0x806F), (uint)bound3D);
+        bindTextureDriver(new GlEnum(0x8513), (uint)boundCube);
+        if (textureBuffers)
+        {
+            bindTextureDriver(new GlEnum(0x8C2A), (uint)boundBuffer);
+            OpenGl.Native.glBindBuffer(new GlEnum(0x8C2A), new GlBuffer((uint)textureBufferBinding));
+        }
+        OpenGl.Native.glBindBuffer(new GlEnum(0x88EC), new GlBuffer((uint)unpackBuffer));
+        OpenGl.Native.glActiveTexture(new GlEnum((uint)activeUnit));
+        OpenGl.Native.glBindTexture = wrap;
+        // Units nothing has bound yet start with texture 0: give them the fallbacks too.
+        var units = 0;
+        get(new GlEnum(0x8B4D), &units); // GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS
+        for (var unit = 0u; unit < (uint)Math.Min(units, 32); unit++)
+        {
+            OpenGl.Native.glActiveTexture(new GlEnum(0x84C0 + unit));
+            foreach (var target in (ReadOnlySpan<uint>)[0x0DE1, 0x8C1A, 0x806F, 0x8513, 0x8C2A])
+            {
+                var binding = target switch { 0x0DE1 => 0x8069u, 0x8C1A => 0x8C1Du, 0x806F => 0x806Au, 0x8513 => 0x8514u, _ => 0x8C2Cu };
+                if (target == 0x8C2A && fallbackBuffer == 0)
+                    continue;
+                var current = 0;
+                get(new GlEnum(binding), &current);
+                if (current == 0)
+                    BindTexture(new GlEnum(target), 0, 0);
+            }
+        }
+        OpenGl.Native.glActiveTexture(new GlEnum((uint)activeUnit));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void BindTexture(GlEnum target, uint texture) => BindTexture(target, texture, 0);
+
+    private static void BindTexture(GlEnum target, uint texture, int unused)
+    {
+        if (texture == 0)
+            texture = target.Id switch
+            {
+                0x0DE1 => fallback2D, // GL_TEXTURE_2D
+                0x8C1A => fallback2DArray, // GL_TEXTURE_2D_ARRAY
+                0x806F => fallback3D, // GL_TEXTURE_3D
+                0x8513 => fallbackCube, // GL_TEXTURE_CUBE_MAP
+                0x8C2A => fallbackBuffer, // GL_TEXTURE_BUFFER
+                _ => 0,
+            };
+        bindTextureDriver(target, texture);
     }
 
     // ---- Base instance ----

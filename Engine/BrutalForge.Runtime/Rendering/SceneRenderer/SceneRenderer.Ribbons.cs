@@ -1,9 +1,8 @@
 using Brutal.Numerics;
-using Brutal.OpenGlApi;
+using BrutalForge.Graphics;
 using BrutalForge.Runtime.Assets;
 using BrutalForge.Runtime.Rendering;
-using static Brutal.OpenGlApi.OpenGl;
-
+using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
@@ -50,19 +49,19 @@ public sealed partial class SceneRenderer
         verticesOut[5] = new(from + side, normal, new(0, 1), float3.One);
         Matrix("uModel", float4x4.Identity);
         ApplyGameMaterial(visual.Material, visual.Material.Color * ribbon.Tint);
-        Disable(GlCapability.CullFace);
+        Disable(Capability.CullFace);
         WorldUniform(Uniform("uBakedLighting"), 0);
         WorldUniform(Uniform("uAlphaCutoff"), visual.Material.AlphaCutoff);
         WorldUniform(Uniform("uHasTexture"), SampleTextures && visual.Texture != 0 ? 1 : 0);
         WorldUniform(Uniform("uTint"), new float3(1));
-        Enable(GlCapability.Blend);
-        BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        Enable(Capability.Blend);
+        BlendFunc(BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha);
         DepthMask(false);
         visual.Mesh.UpdatePose(verticesOut);
-        BindTexture(GL_TEXTURE_2D, visual.Texture);
+        BindTexture(TextureTarget.Texture2D, visual.Texture);
         visual.Mesh.Draw();
         DepthMask(true);
-        Disable(GlCapability.Blend);
+        Disable(Capability.Blend);
     }
 
 }
