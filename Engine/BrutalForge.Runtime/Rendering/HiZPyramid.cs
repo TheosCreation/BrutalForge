@@ -11,25 +11,35 @@ namespace BrutalForge.Runtime.Rendering;
 internal sealed unsafe class HiZPyramid : IDisposable
 {
     private readonly GpuProgram program;
-    private readonly int fromDepth, sourceSize, targetSize, source;
+    private readonly GpuProgram depthProgram;
+    private readonly int sourceSize, targetSize, depthSourceSize, depthTargetSize, source;
     private int2 size;
     internal uint Texture { get; private set; }
     internal int Levels { get; private set; }
 
     internal HiZPyramid()
     {
+        program = Compile("");
+        try { depthProgram = Compile("#define FROM_DEPTH\n"); }
+        catch { program.Dispose(); throw; }
+        sourceSize = program.GetUniformLocation("uSourceSize"u8);
+        targetSize = program.GetUniformLocation("uTargetSize"u8);
+        depthSourceSize = depthProgram.GetUniformLocation("uSourceSize"u8);
+        depthTargetSize = depthProgram.GetUniformLocation("uTargetSize"u8);
+        source = depthProgram.GetUniformLocation("uSource"u8);
+    }
+
+    private static GpuProgram Compile(string defines)
+    {
         using var shader = CreateShader(ShaderType.Compute);
-        ShaderSourceLoader.CompileSource(shader, Source, ShaderStage.Compute);
-        program = CreateProgram();
+        ShaderSourceLoader.CompileSource(shader, "#version 430\n" + defines + Source, ShaderStage.Compute);
+        var program = CreateProgram();
         try
         {
             program.Attach(shader).Link();
         }
         catch { program.Dispose(); throw; }
-        fromDepth = program.GetUniformLocation("uFromDepth"u8);
-        sourceSize = program.GetUniformLocation("uSourceSize"u8);
-        targetSize = program.GetUniformLocation("uTargetSize"u8);
-        source = program.GetUniformLocation("uSource"u8);
+        return program;
     }
 
     private static (int Framebuffer, int2 Size, uint Texture) boundDepth = (-1, default, 0);
@@ -66,26 +76,29 @@ internal sealed unsafe class HiZPyramid : IDisposable
     {
         var baseSize = new int2(Math.Max(1, (depthSize.X + 1) / 2), Math.Max(1, (depthSize.Y + 1) / 2));
         Ensure(baseSize);
-        program.Use();
+        depthProgram.Use();
         ActiveTexture(0);
         BindTexture(TextureTarget.Texture2D, depthTexture);
-        program.Uniform(source, 0);
-        var from = depthSize;
-        var to = baseSize;
-        for (var level = 0; level < Levels; level++)
+        depthProgram.Uniform(source, 0);
+        depthProgram.Uniform(depthSourceSize, depthSize);
+        depthProgram.Uniform(depthTargetSize, baseSize);
+        BindImageTexture(1, Texture, 0, false, 0, ImageAccess.WriteOnly, GpuFormat.R32F);
+        DispatchCompute((uint)((baseSize.X + 7) / 8), (uint)((baseSize.Y + 7) / 8), 1);
+        MemoryBarrier((MemoryBarrierMask)(0x20 | 0x8));
+        program.Use();
+        var from = baseSize;
+        for (var level = 1; level < Levels; level++)
         {
-            program.Uniform(fromDepth, level == 0 ? 1 : 0);
+            // Match the allocated mip dimensions. The shader's footprint still includes odd edge texels.
+            var to = new int2(Math.Max(1, from.X / 2), Math.Max(1, from.Y / 2));
             program.Uniform(sourceSize, from);
             program.Uniform(targetSize, to);
-            if (level > 0)
-                BindImageTexture(0, Texture, level - 1, false, 0, ImageAccess.ReadOnly, GpuFormat.R32F);
+            BindImageTexture(0, Texture, level - 1, false, 0, ImageAccess.ReadOnly, GpuFormat.R32F);
             BindImageTexture(1, Texture, level, false, 0, ImageAccess.WriteOnly, GpuFormat.R32F);
             DispatchCompute((uint)((to.X + 7) / 8), (uint)((to.Y + 7) / 8), 1);
             // The next level reads this one as an image; the culler samples the finished pyramid as a texture.
             MemoryBarrier((MemoryBarrierMask)(0x20 | 0x8));
             from = to;
-            // Match the allocated mip dimensions. The shader's footprint still includes odd edge texels.
-            to = new(Math.Max(1, from.X / 2), Math.Max(1, from.Y / 2));
         }
         BindImageTexture(0, 0u, 0, false, 0, ImageAccess.ReadOnly, GpuFormat.R32F);
         BindImageTexture(1, 0u, 0, false, 0, ImageAccess.WriteOnly, GpuFormat.R32F);
@@ -115,14 +128,16 @@ internal sealed unsafe class HiZPyramid : IDisposable
         if (Texture != 0)
             DeleteTextures([new GpuTexture(Texture)]);
         program.Dispose();
+        depthProgram.Dispose();
     }
 
     private const string Source = """
-        #version 430
         layout(local_size_x = 8, local_size_y = 8) in;
-        uniform bool uFromDepth;
+        #ifdef FROM_DEPTH
         uniform sampler2D uSource;
+        #else
         layout(r32f, binding = 0) uniform readonly image2D uPrevious;
+        #endif
         layout(r32f, binding = 1) uniform writeonly image2D uTarget;
         uniform ivec2 uSourceSize;
         uniform ivec2 uTargetSize;
@@ -134,8 +149,13 @@ internal sealed unsafe class HiZPyramid : IDisposable
             ivec2 last = min(((p + 1) * uSourceSize + uTargetSize - 1) / uTargetSize - 1, uSourceSize - 1);
             float farthest = 0.0;
             for (int y = first.y; y <= last.y; y++)
-                for (int x = first.x; x <= last.x; x++)
-                    farthest = max(farthest, uFromDepth ? texelFetch(uSource, ivec2(x, y), 0).r : imageLoad(uPrevious, ivec2(x, y)).r);
+                for (int x = first.x; x <= last.x; x++) {
+                    #ifdef FROM_DEPTH
+                    farthest = max(farthest, texelFetch(uSource, ivec2(x, y), 0).r);
+                    #else
+                    farthest = max(farthest, imageLoad(uPrevious, ivec2(x, y)).r);
+                    #endif
+                }
             imageStore(uTarget, p, vec4(farthest));
         }
         """;

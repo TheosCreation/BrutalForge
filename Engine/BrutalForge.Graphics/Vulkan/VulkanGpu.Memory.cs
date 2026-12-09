@@ -60,7 +60,7 @@ internal sealed unsafe partial class VulkanGpu
     private MemoryBlock CreateBufferBlock(long size, bool dedicated, bool cached = false)
     {
         var info = new VkBufferCreateInfo { Size = new ByteSize64((ulong)size), Usage = AllBufferUsage, SharingMode = VkSharingMode.Exclusive };
-        var buffer = Device.CreateBuffer(ref info, null);
+        var buffer = Device.CreateBuffer(in info, null);
         var requirements = Device.GetBufferMemoryRequirements(buffer);
         if (cached)
         {
@@ -68,10 +68,10 @@ internal sealed unsafe partial class VulkanGpu
             if (cachedMemoryType < 0)
                 cachedMemoryType = MemoryType(requirements.MemoryTypeBits, VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit, VkMemoryPropertyFlags.HostCachedBit);
             var cachedAllocate = new VkMemoryAllocateInfo { AllocationSize = requirements.Size, MemoryTypeIndex = cachedMemoryType };
-            var cachedMemory = Device.AllocateMemory(ref cachedAllocate, null);
+            var cachedMemory = Device.AllocateMemory(in cachedAllocate, null);
             Device.BindBufferMemory(buffer, cachedMemory, new ByteSize64(0));
             var cachedMap = new MapInfo(cachedMemory);
-            var cachedBlock = new MemoryBlock { Memory = cachedMemory, Buffer = buffer, Mapped = (byte*)Device.MapMemory(ref cachedMap).Pointer, Size = size, MemoryType = cachedMemoryType, Dedicated = dedicated, Cached = true };
+            var cachedBlock = new MemoryBlock { Memory = cachedMemory, Buffer = buffer, Mapped = (byte*)Device.MapMemory(in cachedMap).Pointer, Size = size, MemoryType = cachedMemoryType, Dedicated = dedicated, Cached = true };
             cachedBlock.Free.Add(0, size);
             blocks.Add(cachedBlock);
             return cachedBlock;
@@ -85,18 +85,18 @@ internal sealed unsafe partial class VulkanGpu
         VkDeviceMemory memory;
         try
         {
-            memory = Device.AllocateMemory(ref allocate, null);
+            memory = Device.AllocateMemory(in allocate, null);
         }
         catch (Exception) when ((memoryProperties.MemoryTypes[hostMemoryType].PropertyFlags & VkMemoryPropertyFlags.DeviceLocalBit) != 0)
         {
             // The device-local host-visible heap is small on some desktop GPUs without resizable BAR: use plain host memory.
             hostMemoryType = MemoryType(requirements.MemoryTypeBits, VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit);
             allocate.MemoryTypeIndex = hostMemoryType;
-            memory = Device.AllocateMemory(ref allocate, null);
+            memory = Device.AllocateMemory(in allocate, null);
         }
         Device.BindBufferMemory(buffer, memory, new ByteSize64(0));
         var map = new MapInfo(memory);
-        var block = new MemoryBlock { Memory = memory, Buffer = buffer, Mapped = (byte*)Device.MapMemory(ref map).Pointer, Size = size, MemoryType = hostMemoryType, Dedicated = dedicated };
+        var block = new MemoryBlock { Memory = memory, Buffer = buffer, Mapped = (byte*)Device.MapMemory(in map).Pointer, Size = size, MemoryType = hostMemoryType, Dedicated = dedicated };
         block.Free.Add(0, size);
         blocks.Add(block);
         return block;
@@ -105,7 +105,7 @@ internal sealed unsafe partial class VulkanGpu
     private MemoryBlock CreateImageBlock(long size, int memoryType, bool dedicated)
     {
         var allocate = new VkMemoryAllocateInfo { AllocationSize = new ByteSize64((ulong)size), MemoryTypeIndex = memoryType };
-        var block = new MemoryBlock { Memory = Device.AllocateMemory(ref allocate, null), Size = size, MemoryType = memoryType, Dedicated = dedicated, Images = true };
+        var block = new MemoryBlock { Memory = Device.AllocateMemory(in allocate, null), Size = size, MemoryType = memoryType, Dedicated = dedicated, Images = true };
         block.Free.Add(0, size);
         blocks.Add(block);
         return block;
@@ -282,6 +282,7 @@ internal sealed unsafe partial class VulkanGpu
         foreach (var program in programsWithSets)
             program.DescriptorSets?.Clear();
         programsWithSets.Clear();
+        blitSets.Clear();
         Current.DescriptorPools.AddRange(descriptorPools);
         descriptorPools.Clear();
         descriptorPool = default;
@@ -307,7 +308,7 @@ internal sealed unsafe partial class VulkanGpu
         fixed (VkDescriptorPoolSize* pointer = sizes)
         {
             var info = new VkDescriptorPoolCreateInfo { MaxSets = 4096, PoolSizeCount = sizes.Length, PoolSizes = pointer };
-            return Device.CreateDescriptorPool(ref info, null);
+            return Device.CreateDescriptorPool(in info, null);
         }
     }
 

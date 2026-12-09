@@ -173,11 +173,28 @@ public sealed partial class SceneRenderer
                 DrawOpaqueMapMesh(mesh, world, alpha, eye, forward, frustum);
         }
     }
-    internal static readonly HashSet<string> PassiveComponents = new(StringComparer.Ordinal) {
+    // Replaced, never changed in place (RegisterStaticComponent), so readers need no lock.
+    internal static HashSet<string> PassiveComponents { get; private set; } = new(StringComparer.Ordinal) {
         "Engine.Transform","Engine.Renderer","Engine.MeshFilter","Engine.Mesh",
         "Engine.MeshCollider","Engine.BoxCollider","Engine.SphereCollider","Engine.CapsuleCollider",
         "CustomGroundProperties","ShinySSRR.Reflections","ShinySSRR.ExcludeReflections"
     };
+    private static readonly object passiveComponentsGate = new();
+
+    /// <summary>
+    /// Declares that components of <paramref name="type"/> (the component's scene type name) never move, hide, re-material
+    /// or animate the entity they are on or its children. Level geometry carrying one then still counts as static: it is
+    /// static-batched and takes part in the lighting bake (<see cref="StaticLighting"/>), receiving baked light and casting
+    /// baked shadows. Any other component makes its entity and children dynamic. Register before levels load, for example
+    /// from a plugin's or game's module initializer.
+    /// </summary>
+    public static void RegisterStaticComponent(string type)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(type);
+        lock (passiveComponentsGate)
+            if (!PassiveComponents.Contains(type))
+                PassiveComponents = new HashSet<string>(PassiveComponents, StringComparer.Ordinal) { type };
+    }
     internal static bool StaticEntity(AssetNode entity)
     {
         foreach (var ancestor in entity.AncestorsAndSelf("entity"))
@@ -346,6 +363,14 @@ public sealed partial class SceneRenderer
         }
         if (mesh.Entity is { } entity && (world.Scene?.RuntimeState?.Visible(entity) == false || world.Scene?.HiddenEntities.Contains(entity) == true))
             return;
+        // A faded entity (EntityOpacity below 1, e.g. an owned weapon pickup) is see-through: drawn in the opaque pass it
+        // would write the G-buffer without depth and be lit as whatever is behind it. It joins the transparent pass,
+        // sorted with the other blended surfaces; shadows still draw it here.
+        if (!renderingShadowMap && Faded(mesh))
+        {
+            fadedMapMeshes.Add(mesh);
+            return;
+        }
         float4x4 pose = CameraFacingMeshTransform(mesh, world, alpha, eye, forward);
         if (FrustumCulling && !mesh.InView(frustum, pose))
             return;
@@ -355,4 +380,10 @@ public sealed partial class SceneRenderer
         Matrix("uModel", pose);
         DrawSceneMesh(mesh, textures.GetValueOrDefault(mesh.Material));
     }
+
+    /// <summary>Opaque map meshes set aside this view for the transparent pass because their entity is faded.</summary>
+    private readonly HashSet<GpuMesh> fadedMapMeshes = [];
+
+    private bool Faded(GpuMesh mesh)
+        => mesh.Entity is { } entity && selectionMap?.RuntimeState?.EntityOpacity.TryGetValue(entity, out var opacity) == true && opacity < 1;
 }

@@ -32,6 +32,9 @@ public sealed partial class SceneRenderer
             BlendFunc(BlendFactor.SrcAlpha, additive ? BlendFactor.One : BlendFactor.OneMinusSrcAlpha);
             Matrix("uModel", pose);
             DrawSceneMesh(mesh, textures.GetValueOrDefault(mesh.Material));
+            // A faded opaque mesh restores opaque state after its draw (DrawMesh); this pass stays blended without depth writes.
+            Enable(Capability.Blend);
+            DepthMask(false);
         }
         WorldUniform(Uniform("uBlendMode"), 0);
     }

@@ -307,7 +307,8 @@ public sealed unsafe partial class OpenGlApi : GpuApi
         delegate* unmanaged[Cdecl]<GlProgram, void> wrapper = &TrackedUseProgram;
         if (current == null)
             return false;
-        if (current != wrapper)
+        // Compared as addresses: the wrapper's address is the one this method stored.
+        if ((nint)current != (nint)wrapper)
         {
             driverUseProgram = current;
             trackedProgram = 0;

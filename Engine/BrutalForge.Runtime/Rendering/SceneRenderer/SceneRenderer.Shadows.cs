@@ -29,14 +29,37 @@ public sealed partial class SceneRenderer
 {
     internal const int ShadowTextureUnit = 8;
     internal const int MaxShadowCascades = RenderPipelineAsset.MaxShadowCascades;
-    internal GpuFramebuffer shadowFramebuffer;
-    internal GpuTexture shadowTexture;
+    /// <summary>
+    /// A view slot's shadow atlas and the cascades drawn into it. The main or Game view and an editor Scene view keep their
+    /// own (<see cref="viewSlot"/>), so drawing both each frame lets each reuse its far cascades instead of redrawing all of
+    /// them for the other's camera.
+    /// </summary>
+    internal sealed class ShadowAtlas
+    {
+        public GpuFramebuffer Framebuffer;
+        public GpuTexture Texture;
+        /// <summary>One cascade's map size; the atlas is this many texels per tile.</summary>
+        public int Size;
+        /// <summary>Atlas tiles per side: 1 for a single cascade, else 2.</summary>
+        public int Tiles;
+        public readonly float4x4[] Cascades = new float4x4[MaxShadowCascades];
+        public readonly float4[] CascadeParams = new float4[MaxShadowCascades];
+        public readonly float3[] DrawnCenter = new float3[MaxShadowCascades];
+        public readonly bool[] Drawn = new bool[MaxShadowCascades];
+        public (float3 Sun, ShadowSettings Settings, SceneGeometry? Map) DrawnFor;
+        public int Frame;
+    }
+
+    private readonly ShadowAtlas[] shadowAtlases = [new(), new()];
+    private ShadowAtlas CurrentShadowAtlas => shadowAtlases[viewSlot];
+    internal ref GpuFramebuffer shadowFramebuffer => ref CurrentShadowAtlas.Framebuffer;
+    internal ref GpuTexture shadowTexture => ref CurrentShadowAtlas.Texture;
     /// <summary>One cascade's map size; the atlas is this many texels per tile.</summary>
-    internal int shadowSize;
+    internal ref int shadowSize => ref CurrentShadowAtlas.Size;
     /// <summary>Atlas tiles per side: 1 for a single cascade, else 2.</summary>
-    internal int shadowAtlasTiles;
-    internal readonly float4x4[] shadowCascades = new float4x4[MaxShadowCascades];
-    internal readonly float4[] shadowCascadeParams = new float4[MaxShadowCascades];
+    internal ref int shadowAtlasTiles => ref CurrentShadowAtlas.Tiles;
+    internal float4x4[] shadowCascades => CurrentShadowAtlas.Cascades;
+    internal float4[] shadowCascadeParams => CurrentShadowAtlas.CascadeParams;
     /// <summary>
     /// Far cascades are reused between frames: cascade 2 is redrawn every <see cref="FarCascadePeriods"/>[2] main-view frames,
     /// cascade 3 every [3], each keeping its own matrix meanwhile, so shadows stay exactly as sharp. A cascade is redrawn at
@@ -45,12 +68,23 @@ public sealed partial class SceneRenderer
     /// </summary>
     internal static readonly int[] FarCascadePeriods = [1, 1, 2, 4];
     internal const float FarCascadeDrift = .05f;
-    private readonly float3[] cascadeDrawnCenter = new float3[MaxShadowCascades];
-    private readonly bool[] cascadeDrawn = new bool[MaxShadowCascades];
-    private (float3 Sun, ShadowSettings Settings, SceneGeometry? Map) cascadeDrawnFor;
-    private int shadowFrame;
+    /// <summary>
+    /// Cascades that draw game casters (enemies, pickups, the player): the near ones, redrawn every frame. Far cascades are
+    /// reused for several frames, so a moving caster's shadow there would lag anyway, and every caster costs a draw per
+    /// cascade. BRUTALFORGE_DYNAMIC_SHADOW_CASCADES overrides it (4 draws them into every cascade).
+    /// </summary>
+    internal static readonly int DynamicShadowCascades = int.TryParse(Environment.GetEnvironmentVariable("BRUTALFORGE_DYNAMIC_SHADOW_CASCADES"), out var cascades)
+        ? Math.Clamp(cascades, 0, MaxShadowCascades) : 2;
+    private float3[] cascadeDrawnCenter => CurrentShadowAtlas.DrawnCenter;
+    private bool[] cascadeDrawn => CurrentShadowAtlas.Drawn;
+    private ref (float3 Sun, ShadowSettings Settings, SceneGeometry? Map) cascadeDrawnFor => ref CurrentShadowAtlas.DrawnFor;
+    private ref int shadowFrame => ref CurrentShadowAtlas.Frame;
     /// <summary>Redraw every cascade next frame (tests and editor edits that change static casters can call it).</summary>
-    internal void InvalidateShadowCascades() => Array.Clear(cascadeDrawn);
+    internal void InvalidateShadowCascades()
+    {
+        foreach (var atlas in shadowAtlases)
+            Array.Clear(atlas.Drawn);
+    }
 
     /// <summary>
     /// Renders the sun's shadow map for this view and binds it for the world shader; turns shadows off when the level has
@@ -155,7 +189,7 @@ public sealed partial class SceneRenderer
                 Scissor(i % 2 * shadowSize, i / 2 * shadowSize, shadowSize, shadowSize);
                 Clear(ClearMask.Depth);
                 Disable(Capability.ScissorTest);
-                DrawShadowCasters(world, alpha, eye, forward, shadowCascades[i], size);
+                DrawShadowCasters(world, alpha, eye, forward, shadowCascades[i], size, gameCasters: !mainView || i < DynamicShadowCascades);
                 // A view into a texture draws its cascade into tile 0: the main view's cascade 0 is redrawn every frame anyway.
                 if (!mainView)
                     cascadeDrawn[i] = false;
@@ -284,7 +318,7 @@ public sealed partial class SceneRenderer
     /// Draws everything that casts a sun shadow with the light's view-projection. Billboards keep facing the camera and
     /// distance culling stays the camera's, so shadows match what this view shows.
     /// </summary>
-    internal void DrawShadowCasters(IRenderWorld world, float alpha, float3 eye, float3 forward, float4x4 lightSpace, int2 size)
+    internal void DrawShadowCasters(IRenderWorld world, float alpha, float3 eye, float3 forward, float4x4 lightSpace, int2 size, bool gameCasters = true)
     {
         worldProgram.Use();
         Matrix("uViewProjection", lightSpace);
@@ -305,7 +339,8 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uBlendMode"), 1);
         DrawBlendedShadowCasters(world, alpha, eye, forward, frustum);
         WorldUniform(Uniform("uBlendMode"), 0);
-        DrawGameShadowCasters(world, eye, forward, alpha, lightSpace, size, frustum);
+        if (gameCasters)
+            DrawGameShadowCasters(world, eye, forward, alpha, lightSpace, size, frustum);
         Matrix("uViewProjection", lightSpace);
         DepthMask(true);
         Disable(Capability.Blend);
@@ -358,9 +393,15 @@ public sealed partial class SceneRenderer
 
     internal void DisposeShadows()
     {
-        if (shadowFramebuffer.Id != 0)
-            DeleteFramebuffers([shadowFramebuffer]);
-        if (shadowTexture.Id != 0)
-            DeleteTextures([shadowTexture]);
+        foreach (var atlas in shadowAtlases)
+        {
+            if (atlas.Framebuffer.Id != 0)
+                DeleteFramebuffers([atlas.Framebuffer]);
+            if (atlas.Texture.Id != 0)
+                DeleteTextures([atlas.Texture]);
+            atlas.Framebuffer = default;
+            atlas.Texture = default;
+            atlas.Size = atlas.Tiles = 0;
+        }
     }
 }

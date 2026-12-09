@@ -9,6 +9,7 @@ internal sealed unsafe partial class VulkanGpu
 {
     internal Brutal.VulkanApi.CommandBuffer commands;
     private VkPipeline boundPipeline;
+    private VkPipeline boundComputePipeline;
 
     // ---- Pipelines ----
 
@@ -61,9 +62,16 @@ internal sealed unsafe partial class VulkanGpu
 
     private readonly Dictionary<PipelineKey, VkPipeline> pipelines = [];
     private readonly Dictionary<ProgramObject, VkPipeline> computePipelines = [];
+    private PipelineKey lastGraphicsKey;
+    private VkPipeline lastGraphicsPipeline;
 
     internal void ForgetPipelines(ProgramObject program)
     {
+        if (ReferenceEquals(lastGraphicsKey.Program, program))
+        {
+            lastGraphicsKey = default;
+            lastGraphicsPipeline = default;
+        }
         var device = Device;
         foreach (var key in pipelines.Keys.Where(key => ReferenceEquals(key.Program, program)).ToArray())
         {
@@ -140,7 +148,10 @@ internal sealed unsafe partial class VulkanGpu
     };
 
     // Packed vertex input: format (bits 0-23), stride (24-47), per instance (48).
-    private static ulong PackInput(VkFormat format, int stride, bool instance) => (ulong)(uint)format | (ulong)(uint)stride << 24 | (instance ? 1UL << 48 : 0);
+    /// <summary>An input's pipeline description: format (bits 0-23), stride (24-47), per instance (48), the vertex binding it
+    /// reads (49-52) and its offset inside that binding's elements (53-63).</summary>
+    private static ulong PackInput(VkFormat format, int stride, bool instance, int binding, int offset)
+        => (ulong)(uint)format | (ulong)(uint)stride << 24 | (instance ? 1UL << 48 : 0) | (ulong)binding << 49 | (ulong)offset << 53;
 
     private static VkBlendFactor Factor(BlendFactor factor) => factor switch
     {
@@ -191,14 +202,20 @@ internal sealed unsafe partial class VulkanGpu
         {
             var input = program.Inputs[i];
             if (input.Location < 16 && vertexArray?.Attributes[input.Location] is { Enabled: true } attribute && Buffers[attribute.Buffer] is { HasStorage: true })
-                key.Inputs[i] = PackInput(AttributeFormat(attribute.Count, attribute.Type, attribute.Scaling), attribute.Stride, attribute.Divisor > 0);
+                key.Inputs[i] = PackInput(AttributeFormat(attribute.Count, attribute.Type, attribute.Scaling), attribute.Stride, attribute.Divisor > 0,
+                    inputBinding[i], inputOffset[i]);
             else
-                key.Inputs[i] = PackInput(ConstantFormat(input.Scalar), 0, false);
+                key.Inputs[i] = PackInput(ConstantFormat(input.Scalar), 0, false, inputBinding[i], 0);
         }
-        if (pipelines.TryGetValue(key, out var pipeline))
-            return pipeline;
-        StatPipelines++;
-        return pipelines[key] = CreateGraphicsPipeline(program, key);
+        if (!lastGraphicsPipeline.IsNull() && key.Equals(lastGraphicsKey))
+            return lastGraphicsPipeline;
+        if (!pipelines.TryGetValue(key, out var pipeline))
+        {
+            StatPipelines++;
+            pipelines[key] = pipeline = CreateGraphicsPipeline(program, key);
+        }
+        lastGraphicsKey = key;
+        return lastGraphicsPipeline = pipeline;
     }
 
     private VkPipeline CreateGraphicsPipeline(ProgramObject program, PipelineKey key)
@@ -223,20 +240,27 @@ internal sealed unsafe partial class VulkanGpu
                 };
             var bindings = stackalloc VkVertexInputBindingDescription[Math.Max(1, key.InputCount)];
             var attributes = stackalloc VkVertexInputAttributeDescription[Math.Max(1, key.InputCount)];
+            var bindingCount = 0;
             for (var i = 0; i < key.InputCount; i++)
             {
                 var packed = key.Inputs[i];
-                bindings[i] = new VkVertexInputBindingDescription
+                var binding = (int)(packed >> 49 & 0xF);
+                // Inputs sharing a binding share its stride and rate.
+                bindings[binding] = new VkVertexInputBindingDescription
                 {
-                    Binding = i,
+                    Binding = binding,
                     Stride = new ByteSize32((uint)((packed >> 24) & 0xFFFFFF)),
                     InputRate = (packed >> 48 & 1) != 0 ? VkVertexInputRate.Instance : VkVertexInputRate.Vertex
                 };
-                attributes[i] = new VkVertexInputAttributeDescription { Location = program.Inputs[i].Location, Binding = i, Format = (VkFormat)(packed & 0xFFFFFF) };
+                bindingCount = Math.Max(bindingCount, binding + 1);
+                attributes[i] = new VkVertexInputAttributeDescription
+                {
+                    Location = program.Inputs[i].Location, Binding = binding, Format = (VkFormat)(packed & 0xFFFFFF), Offset = new ByteSize32((uint)(packed >> 53))
+                };
             }
             var vertexInput = new VkPipelineVertexInputStateCreateInfo
             {
-                VertexBindingDescriptionCount = key.InputCount, VertexBindingDescriptions = bindings,
+                VertexBindingDescriptionCount = bindingCount, VertexBindingDescriptions = bindings,
                 VertexAttributeDescriptionCount = key.InputCount, VertexAttributeDescriptions = attributes
             };
             var restart = key.State.PrimitiveRestart && key.Topology is VkPrimitiveTopology.TriangleStrip or VkPrimitiveTopology.LineStrip or VkPrimitiveTopology.TriangleFan;
@@ -348,6 +372,7 @@ internal sealed unsafe partial class VulkanGpu
 
     private void ResetDrawCaches()
     {
+        boundComputePipeline = default;
         boundGraphicsSet = default;
         boundGraphicsLayout = default;
         boundIndexBuffer = default;
@@ -603,7 +628,11 @@ internal sealed unsafe partial class VulkanGpu
     {
         if (Programs[CurrentProgramId] is not { Linked: true, IsCompute: false } program)
             return null;
+        ResolveVertexHazard(program);
         EnsurePass();
+        if (program.FragmentWritesStorage)
+            passWroteStorage = true;
+        PlanVertexInputs(program);
         var pipeline = GraphicsPipeline(program, topology);
         if (pipeline.VkHandle != boundPipeline.VkHandle)
         {
@@ -648,45 +677,91 @@ internal sealed unsafe partial class VulkanGpu
     private void TraceDispatch(ProgramObject program, uint groupsX, uint groupsY, uint groupsZ)
         => Console.Error.WriteLine($"[vk] dispatch program {CurrentProgramId} groups {groupsX}x{groupsY}x{groupsZ} bindings [{string.Join(" ", program.Bindings.Select(b => $"{b.Kind}:{b.GlBinding}{(b.Writable ? "w" : "")}"))}] storage [{string.Join(" ", StorageBindings.Take(4).Select(b => $"{b.Buffer}/{Buffers[b.Buffer]?.Size}"))}]");
 
-    private void BindVertexBuffers(ProgramObject program)
+    /// <summary>The draw's vertex bindings (<see cref="PlanVertexInputs"/>): each program input's binding and offset inside
+    /// it, and each binding's buffer and offset.</summary>
+    private readonly int[] inputBinding = new int[16], inputOffset = new int[16];
+    private readonly VkBuffer[] planBuffers = new VkBuffer[16];
+    private readonly ulong[] planOffsets = new ulong[16];
+    private int planBindings;
+
+    /// <summary>
+    /// Groups the program's inputs into vertex bindings: attributes interleaved in one buffer (same buffer, stride and
+    /// rate) share a binding, with their offsets in the pipeline, as OpenGL drivers do with a vertex array. Fewer bindings
+    /// mean fewer buffer records for the GPU's vertex fetch (Mali) and a shorter vkCmdBindVertexBuffers.
+    /// </summary>
+    private void PlanVertexInputs(ProgramObject program)
     {
         var count = Math.Min(16, program.Inputs.Length);
-        if (count == 0)
-            return;
         var vertexArray = VertexArrays[CurrentVertexArray];
-        var buffers = stackalloc VkBuffer[count];
-        var offsets = stackalloc ByteSize64[count];
+        Span<uint> bufferIds = stackalloc uint[16];
+        Span<int> strides = stackalloc int[16];
+        Span<uint> divisors = stackalloc uint[16];
+        Span<long> bases = stackalloc long[16];
+        var bindings = 0;
+        var constant = -1;
         for (var i = 0; i < count; i++)
         {
             var location = program.Inputs[i].Location;
             if (location < 16 && vertexArray?.Attributes[location] is { Enabled: true } attribute && Buffers[attribute.Buffer] is { HasStorage: true } buffer)
             {
-                buffers[i] = buffer.Storage.Buffer;
-                offsets[i] = new ByteSize64((ulong)(buffer.Storage.Offset + attribute.Offset));
                 buffer.LastUse = RecordingSerial;
+                var binding = -1;
+                for (var j = 0; j < bindings && binding < 0; j++)
+                    if (bufferIds[j] == attribute.Buffer && strides[j] == attribute.Stride && divisors[j] == attribute.Divisor
+                        && attribute.Offset >= bases[j] && attribute.Offset - bases[j] <= MaxGroupedAttributeOffset)
+                        binding = j;
+                if (binding < 0)
+                {
+                    binding = bindings++;
+                    (bufferIds[binding], strides[binding], divisors[binding], bases[binding]) = (attribute.Buffer, attribute.Stride, attribute.Divisor, attribute.Offset);
+                    planBuffers[binding] = buffer.Storage.Buffer;
+                    planOffsets[binding] = (ulong)(buffer.Storage.Offset + attribute.Offset);
+                }
+                inputBinding[i] = binding;
+                inputOffset[i] = (int)(attribute.Offset - bases[binding]);
             }
             else
             {
-                buffers[i] = constantAttribute.Buffer;
-                offsets[i] = new ByteSize64((ulong)constantAttribute.Offset);
+                if (constant < 0)
+                {
+                    constant = bindings++;
+                    (bufferIds[constant], strides[constant]) = (uint.MaxValue, -1);
+                    planBuffers[constant] = constantAttribute.Buffer;
+                    planOffsets[constant] = (ulong)constantAttribute.Offset;
+                }
+                inputBinding[i] = constant;
+                inputOffset[i] = 0;
             }
         }
+        planBindings = bindings;
+    }
+
+    /// <summary>Largest attribute offset inside a shared binding (Vulkan guarantees at least 2047).</summary>
+    private const int MaxGroupedAttributeOffset = 2047;
+
+    private void BindVertexBuffers(ProgramObject program)
+    {
+        var count = planBindings;
+        if (count == 0)
+            return;
         if (count <= boundVertexCount)
         {
             var same = true;
             for (var i = 0; i < count && same; i++)
-                same = buffers[i].VkHandle == boundVertexBuffers[i].VkHandle && offsets[i].Value == boundVertexOffsets[i];
+                same = planBuffers[i].VkHandle == boundVertexBuffers[i].VkHandle && planOffsets[i] == boundVertexOffsets[i];
             if (same)
                 return;
         }
+        var offsets = stackalloc ByteSize64[count];
         for (var i = 0; i < count; i++)
         {
-            boundVertexBuffers[i] = buffers[i];
-            boundVertexOffsets[i] = offsets[i].Value;
+            boundVertexBuffers[i] = planBuffers[i];
+            boundVertexOffsets[i] = planOffsets[i];
+            offsets[i] = new ByteSize64(planOffsets[i]);
         }
         boundVertexCount = Math.Max(boundVertexCount, count);
         StatVertexBinds++;
-        commands.BindVertexBuffers(0, new ReadOnlySpan<VkBuffer>(buffers, count), new ReadOnlySpan<ByteSize64>(offsets, count));
+        commands.BindVertexBuffers(0, new ReadOnlySpan<VkBuffer>(planBuffers, 0, count), new ReadOnlySpan<ByteSize64>(offsets, count));
     }
 
     public override void Draw(Topology topology, int vertexCount, int instanceCount, int firstVertex, int firstInstance)
@@ -750,8 +825,15 @@ internal sealed unsafe partial class VulkanGpu
         if (Programs[CurrentProgramId] is not { Linked: true, IsCompute: true } program || groupsX == 0 || groupsY == 0 || groupsZ == 0)
             return;
         OutsidePass();
-        commands.BindPipeline(VkPipelineBindPoint.Compute, ComputePipeline(program));
-        boundPipeline = default;
+        if (Profile)
+            ProfileMark($"dispatch p{CurrentProgramId}");
+        var pipeline = ComputePipeline(program);
+        if (pipeline.VkHandle != boundComputePipeline.VkHandle)
+        {
+            commands.BindPipeline(VkPipelineBindPoint.Compute, pipeline);
+            boundComputePipeline = pipeline;
+            StatPipelineBinds++;
+        }
         programForResources = program;
         if (Trace)
             TraceDispatch(program, groupsX, groupsY, groupsZ);
@@ -801,7 +883,7 @@ internal sealed unsafe partial class VulkanGpu
         VkBufferView View(VkFormat format)
         {
             var info = new VkBufferViewCreateInfo { Buffer = dummyBuffer.Buffer, Format = format, Offset = new ByteSize64((ulong)dummyBuffer.Offset), Range = new ByteSize64(256) };
-            return Device.CreateBufferView(ref info, null);
+            return Device.CreateBufferView(in info, null);
         }
     }
 

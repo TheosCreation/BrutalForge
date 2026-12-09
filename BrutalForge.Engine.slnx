@@ -3,6 +3,7 @@
     <Project Path="Engine/BrutalForge.Generators/BrutalForge.Generators.csproj" />
     <Project Path="Engine/BrutalForge.Graphics/BrutalForge.Graphics.csproj" />
     <Project Path="Engine/BrutalForge.Runtime/BrutalForge.Runtime.csproj" />
+    <Project Path="Engine/BrutalForge.Modding/BrutalForge.Modding.csproj" />
     <Project Path="Engine/BrutalForge.Editor.Contracts/BrutalForge.Editor.Contracts.csproj" />
     <Project Path="Engine/BrutalForge.Editor/BrutalForge.Editor.csproj" />
     <Project Path="Engine/BrutalForge.Authoring/BrutalForge.Authoring.csproj" />

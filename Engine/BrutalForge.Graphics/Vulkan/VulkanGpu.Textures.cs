@@ -11,6 +11,11 @@ internal sealed class TextureObject
     public VkFormat VkFormat;
     public VkImageAspectFlags Aspect;
     public bool IsDepth, IsRenderbuffer;
+    /// <summary>The texture is bound as a storage image (<see cref="VulkanGpu.BindImageTexture"/>); only then does its image get
+    /// storage usage, which on tile-based GPUs (Mali) turns off framebuffer compression.</summary>
+    public bool WantsStorage, HasStorageUsage;
+    /// <summary>Nothing needs this image's current contents: the next render pass into it does not load them.</summary>
+    public bool ContentsUndefined;
     public int Width, Height, Depth = 1, Layers = 1, Levels;
     public int DefinedLevels;
     public VkImage Image;
@@ -47,6 +52,8 @@ internal sealed class TextureObject
         SampleView = default;
         Image = default;
         Memory = default;
+        if (!image.IsNull())
+            gpu.AttachmentGeneration++;
         gpu.Defer(() =>
         {
             foreach (var view in views)
@@ -174,8 +181,9 @@ internal sealed unsafe partial class VulkanGpu
         var layers = cube ? 6 : volume ? 1 : Math.Max(1, depthOrLayers);
         var depth = volume ? Math.Max(1, depthOrLayers) : 1;
         if (!texture.Image.IsNull() && texture.VkFormat == vkFormat && texture.Width == width && texture.Height == height
-            && texture.Layers == layers && texture.Depth == depth && texture.Levels >= levels)
+            && texture.Layers == layers && texture.Depth == depth && texture.Levels >= levels && (texture.HasStorageUsage || !texture.WantsStorage))
             return;
+        levels = Math.Max(levels, texture.VkFormat == vkFormat && texture.Width == width && texture.Height == height ? texture.Levels : 0);
         var keep = !texture.Image.IsNull() && texture.VkFormat == vkFormat && texture.Width == width && texture.Height == height
             && texture.Layers == layers && texture.Depth == depth ? texture : null;
         (VkImage Image, Allocation Memory, VkImageView[] Views, int Levels)? old = keep == null ? null : (Image: texture.Image, Memory: texture.Memory, Views: texture.AttachmentViews.Values.Concat(texture.StorageViews.Values).Append(texture.SampleView).ToArray(), Levels: texture.Levels);
@@ -196,7 +204,7 @@ internal sealed unsafe partial class VulkanGpu
         {
             if (Supports(vkFormat, VkFormatFeatureFlags.ColorAttachmentBit))
                 usage |= VkImageUsageFlags.ColorAttachmentBit;
-            if (Supports(vkFormat, VkFormatFeatureFlags.StorageImageBit))
+            if (texture.WantsStorage && Supports(vkFormat, VkFormatFeatureFlags.StorageImageBit))
                 usage |= VkImageUsageFlags.StorageBit;
         }
         var info = new VkImageCreateInfo
@@ -213,7 +221,7 @@ internal sealed unsafe partial class VulkanGpu
             SharingMode = VkSharingMode.Exclusive,
             InitialLayout = VkImageLayout.Undefined
         };
-        var image = Device.CreateImage(ref info, null);
+        var image = Device.CreateImage(in info, null);
         var memory = AllocateImage(Device.GetImageMemoryRequirements(image));
         Device.BindImageMemory(image, memory.Block!.Memory, new ByteSize64((ulong)memory.Offset));
         texture.Image = image;
@@ -221,6 +229,7 @@ internal sealed unsafe partial class VulkanGpu
         texture.Format = format;
         texture.VkFormat = vkFormat;
         texture.IsDepth = isDepth;
+        texture.HasStorageUsage = (usage & VkImageUsageFlags.StorageBit) != 0;
         texture.Aspect = isDepth ? VkImageAspectFlags.DepthBit | (HasStencil(vkFormat) ? VkImageAspectFlags.StencilBit : 0) : VkImageAspectFlags.ColorBit;
         texture.Width = width;
         texture.Height = height;
@@ -228,9 +237,11 @@ internal sealed unsafe partial class VulkanGpu
         texture.Layers = layers;
         texture.Levels = levels;
         texture.Version++;
+        AttachmentGeneration++;
         // Images live in the general layout. A new image is used first by this submission, so the upload buffer can do it.
         var barrier = ImageBarrier(texture, VkImageLayout.Undefined, VkImageLayout.General);
-        var target = old == null && texture.LastUse != RecordingSerial ? UploadCommands : OutsidePass();
+        var upload = old == null && texture.LastUse != RecordingSerial;
+        var target = upload ? UploadCommands : OutsidePass();
         target.PipelineBarrier(VkPipelineStageFlags.AllCommandsBit, VkPipelineStageFlags.AllCommandsBit, 0, [], [], new ReadOnlySpan<VkImageMemoryBarrier>(&barrier, 1));
         if (old is { } previous)
         {
@@ -260,7 +271,8 @@ internal sealed unsafe partial class VulkanGpu
             });
             FreeLater(previous.Memory);
         }
-        texture.LastUse = RecordingSerial;
+        if (!upload)
+            texture.LastUse = RecordingSerial;
         ForgetFramebuffersOf(texture);
     }
 
@@ -287,7 +299,7 @@ internal sealed unsafe partial class VulkanGpu
 
     private void AfterCopy(TextureObject texture, Brutal.VulkanApi.CommandBuffer commandBuffer)
     {
-        if (commandBuffer.Handle.VkHandle != UploadCommands.Handle.VkHandle || texture.LastUse == RecordingSerial)
+        if (!Current.UploadBegun || commandBuffer.Handle.VkHandle != Current.Upload.Handle.VkHandle)
             FullBarrier(commandBuffer);
         texture.LastUse = RecordingSerial;
     }
@@ -573,7 +585,7 @@ internal sealed unsafe partial class VulkanGpu
                 LayerCount = texture.Target is TextureTarget.Texture2DArray or TextureTarget.CubeMap ? texture.Layers : 1
             }
         };
-        return texture.SampleView = Device.CreateImageView(ref info, null);
+        return texture.SampleView = Device.CreateImageView(in info, null);
     }
 
     /// <summary>A single level and layer of the image, for drawing into.</summary>
@@ -588,7 +600,7 @@ internal sealed unsafe partial class VulkanGpu
             Format = texture.VkFormat,
             SubresourceRange = new VkImageSubresourceRange { AspectMask = texture.Aspect, BaseMipLevel = level, LevelCount = 1, BaseArrayLayer = layer, LayerCount = 1 }
         };
-        return texture.AttachmentViews[(level, layer)] = Device.CreateImageView(ref info, null);
+        return texture.AttachmentViews[(level, layer)] = Device.CreateImageView(in info, null);
     }
 
     /// <summary>A view for image load/store.</summary>
@@ -607,7 +619,7 @@ internal sealed unsafe partial class VulkanGpu
                 BaseArrayLayer = layered ? 0 : layer, LayerCount = layered ? texture.Layers : 1
             }
         };
-        return texture.StorageViews[(level, layer, layered)] = Device.CreateImageView(ref info, null);
+        return texture.StorageViews[(level, layer, layered)] = Device.CreateImageView(in info, null);
     }
 
     private readonly record struct SamplerKey(VkFilter Min, VkFilter Mag, VkSamplerMipmapMode Mip, VkSamplerAddressMode U, VkSamplerAddressMode V,
@@ -649,7 +661,7 @@ internal sealed unsafe partial class VulkanGpu
             AnisotropyEnable = key.Anisotropy > 1, MaxAnisotropy = key.Anisotropy,
             BorderColor = VkBorderColor.FloatTransparentBlack
         };
-        return samplers[key] = Device.CreateSampler(ref info, null);
+        return samplers[key] = Device.CreateSampler(in info, null);
     }
 
     // ---- Mipmaps and reads ----
@@ -738,8 +750,16 @@ internal sealed unsafe partial class VulkanGpu
 
     public override void BindImageTexture(uint unit, GpuTexture texture, int level, bool layered, int layer, ImageAccess access, GpuFormat format)
     {
-        if (unit < ImageUnits)
-            ImageBindings[unit] = (texture.Id, level, layered, layer, format);
+        if (unit >= ImageUnits)
+            return;
+        ImageBindings[unit] = (texture.Id, level, layered, layer, format);
+        // The first storage binding gives the image storage usage (a new image holding the same contents).
+        if (Textures[texture.Id] is { WantsStorage: false } item)
+        {
+            item.WantsStorage = true;
+            if (item.HasImage)
+                EnsureImage(item, item.Format, item.Width, item.Height, item.Target == TextureTarget.Texture3D ? item.Depth : item.Layers, item.Levels);
+        }
     }
 
     // ---- Renderbuffers (images that are only drawn into) ----

@@ -349,7 +349,7 @@ internal sealed unsafe partial class VulkanGpu
             Offset = new ByteSize64((ulong)buffer.Storage.Offset),
             Range = new ByteSize64((ulong)(elements * elementSize))
         };
-        return buffer.Views[format] = Device.CreateBufferView(ref info, null);
+        return buffer.Views[format] = Device.CreateBufferView(in info, null);
     }
 
     // ---- Vertex arrays ----

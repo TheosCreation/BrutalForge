@@ -38,7 +38,22 @@ internal sealed class OpenGlGraphicsDevice : GraphicsDevice
         base.MakeCurrent();
     }
 
-    public override void EndFrame() => Window?.SwapBuffers();
+    public override void EndFrame()
+    {
+        if (Window == null)
+            return;
+        // Overlays that hook the swap (Epic, Steam, Discord) draw with whatever state the frame left bound. A leftover
+        // scissor rectangle, sampler object or program can clip their panels or blank their text, so present from
+        // default state.
+        Api.Disable(Capability.ScissorTest);
+        Api.ColorMask(true, true, true, true);
+        Api.BindFramebuffer(FramebufferTarget.Framebuffer, default);
+        Api.UseProgram(default);
+        Api.BindVertexArray(default);
+        Api.ActiveTexture(0);
+        Api.BindSampler(0, default);
+        Window.SwapBuffers();
+    }
 
     public override bool VSync
     {

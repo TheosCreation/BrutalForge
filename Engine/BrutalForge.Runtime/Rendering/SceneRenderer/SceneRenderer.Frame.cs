@@ -58,6 +58,23 @@ public sealed partial class SceneRenderer
     internal void RenderWorldView(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 projection, int2 size,
         GpuFramebuffer output, float alpha, int viewKey, bool grid, bool history, Action? beforePost = null)
     {
+        // The editor's Scene view (key 2) keeps its own targets and billboard poses, so drawing it beside the Game view each
+        // frame does not resize or re-pose the other view's.
+        var previousSlot = viewSlot;
+        viewSlot = viewKey == 2 ? 1 : 0;
+        try
+        {
+            DrawWorldView(world, eye, forward, up, projection, size, output, alpha, viewKey, grid, history, beforePost);
+        }
+        finally
+        {
+            viewSlot = previousSlot;
+        }
+    }
+
+    private void DrawWorldView(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 projection, int2 size,
+        GpuFramebuffer output, float alpha, int viewKey, bool grid, bool history, Action? beforePost)
+    {
         ApplyFinishedAmbientOcclusion();
         // Probes bake before an Unlit or Wireframe view turns lighting off: they are cached and shared with Lit views.
         BakeReflectionProbes(world, alpha);

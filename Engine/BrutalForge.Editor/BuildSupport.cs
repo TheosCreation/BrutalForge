@@ -29,7 +29,7 @@ internal static class BuildSupport
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllText(projectFile));
-            if (json.RootElement.TryGetProperty("attributes", out var attributes) && attributes.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } value)
+            if (json.RootElement.TryGetProperty("attributes"u8, out var attributes) && attributes.TryGetProperty("id"u8, out var id) && id.GetString() is { Length: > 0 } value)
                 return value;
         }
         catch (Exception error) when (error is JsonException or IOException) { }
@@ -49,7 +49,7 @@ internal static class BuildSupport
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllText(file));
-            return (json.RootElement.GetProperty("keystore").GetString() ?? "", json.RootElement.GetProperty("alias").GetString() ?? "");
+            return (json.RootElement.GetProperty("keystore"u8).GetString() ?? "", json.RootElement.GetProperty("alias"u8).GetString() ?? "");
         }
         catch (Exception error) when (error is JsonException or KeyNotFoundException or IOException)
         {

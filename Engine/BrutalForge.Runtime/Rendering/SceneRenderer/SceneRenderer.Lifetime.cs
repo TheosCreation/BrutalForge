@@ -52,15 +52,13 @@ public sealed partial class SceneRenderer : IDisposable
         sceneViewTarget.Dispose();
         gameViewTarget.Dispose();
         qualityTarget.Dispose();
-        worldPostTarget.Dispose();
-        foreach (var target in bloomTargets)
-            target.Dispose();
+        foreach (var targets in viewTargets)
+            targets.Dispose();
         if (bloomProgram.Id != 0)
             bloomProgram.Dispose();
         DisposeShadows();
         DisposeReflections();
         CancelAmbientOcclusionBake();
-        gBuffer.Dispose();
         postProgram.Dispose();
         if (depthCopyProgram.Id != 0)
             depthCopyProgram.Dispose();

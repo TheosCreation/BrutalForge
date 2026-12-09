@@ -101,7 +101,7 @@ public sealed partial class SceneRenderer
         var ints = stackalloc int[4];
         string Floats(string name, int count)
         {
-            var location = Uniform(name);
+            var location = program.GetUniformLocation(name);
             if (location < 0)
                 return $"{name} -";
             Gpu.Api.GetUniform(program.Id, location, UniformType.Mat4, values);
@@ -109,7 +109,7 @@ public sealed partial class SceneRenderer
         }
         string Int(string name)
         {
-            var location = Uniform(name);
+            var location = program.GetUniformLocation(name);
             if (location < 0)
                 return $"{name} -";
             Gpu.Api.GetUniform(program.Id, location, UniformType.Int, ints);

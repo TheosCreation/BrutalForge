@@ -1,33 +1,54 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using BrutalForge.Runtime.Rendering;
 
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>
-/// Paces a player hosted by the editor. Its window stays hidden, so SwapBuffers does not wait for vsync and the frame
-/// loop would otherwise run as fast as the CPU and GPU allow, although the editor shows at most
-/// <see cref="FramesPerSecond"/> game frames per second. Fixed-step simulation is unaffected; only surplus frames go.
+/// Paces a player hosted by the editor. Its window stays hidden, so presenting does not wait for vsync. With the game's
+/// vsync on, the loop is paced to the display's refresh rate (what the editor's Game view can show); with vsync off it runs
+/// unlimited, like a standalone player. Fixed-step simulation is unaffected; only surplus frames go.
 /// </summary>
 internal sealed class HostedFramePacer : IDisposable
 {
-    /// <summary>Matches the editor's Game view capture rate.</summary>
-    public const int FramesPerSecond = 60;
-    private static readonly long Interval = Stopwatch.Frequency / FramesPerSecond;
-    private long deadline;
+    private static readonly long RefreshCheckInterval = Stopwatch.Frequency * 2;
+    private long deadline, nextRefreshCheck;
     private nint timer;
     private bool timerUnavailable;
 
-    /// <summary>Waits until this frame's slot ends. A late frame starts a new cadence instead of bursting to catch up.</summary>
-    public void Wait()
+    /// <summary>The display's refresh rate, rechecked every two seconds: the editor's Game view capture rate.</summary>
+    public int FramesPerSecond { get; private set; } = 60;
+
+    /// <summary>Re-reads the display refresh rate when due. Call once per frame.</summary>
+    public void Update()
     {
         var now = Stopwatch.GetTimestamp();
+        if (now < nextRefreshCheck)
+            return;
+        nextRefreshCheck = now + RefreshCheckInterval;
+        FramesPerSecond = Math.Clamp((int)MathF.Round(DisplayRefreshRate.Hertz), 30, 1000);
+    }
+
+    /// <summary>
+    /// With <paramref name="vsync"/>, waits until this frame's slot ends; a late frame starts a new cadence instead of
+    /// bursting to catch up. Without it returns at once.
+    /// </summary>
+    public void Wait(bool vsync)
+    {
+        var now = Stopwatch.GetTimestamp();
+        if (!vsync)
+        {
+            deadline = now;
+            return;
+        }
+        var interval = Stopwatch.Frequency / FramesPerSecond;
         if (deadline > now)
         {
             Sleep(deadline - now);
-            deadline += Interval;
+            deadline += interval;
         }
         else
-            deadline = now + Interval;
+            deadline = now + interval;
     }
 
     private void Sleep(long ticks)

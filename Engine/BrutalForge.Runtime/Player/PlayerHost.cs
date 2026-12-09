@@ -65,6 +65,14 @@ public sealed class PlayerHost : IDisposable
     public BrutalForge.Graphics.GraphicsDevice? Graphics { get; private set; }
     /// <summary>The optional editor transport and playback controls.</summary>
     public PlayerConnection Connection => connection!;
+    /// <summary>Scripted control of this player (<c>--automation [port]</c>; see AUTOMATION.md), or null.</summary>
+    public Automation.AutomationDriver? Automation { get; private set; }
+    private Automation.FrameRecorder? recorder;
+    /// <summary>The input demo being recorded (<c>--record-demo file</c>), or null.</summary>
+    public Automation.InputDemo.Writer? DemoWriter { get; private set; }
+    private string? pendingVideo;
+    private string? pendingScreenshot;
+    private int savedScreenshots;
     /// <summary>Whether the window has focus and the platform overlay is closed.</summary>
     public bool Focused => (Connection.InputSnapshot is { } input ? input.Focused : PlayerConnection.IsWindowFocused(window))
         && !PlatformServices.OverlayActive;
@@ -121,6 +129,18 @@ public sealed class PlayerHost : IDisposable
                 return null;
             }
             host.connection = new PlayerConnection(args);
+            if (Array.IndexOf(args, "--record-demo") is >= 0 and var demoIndex && demoIndex + 1 < args.Length)
+                host.DemoWriter = new Automation.InputDemo.Writer(args[demoIndex + 1],
+                    string.Join(' ', args.Where((_, index) => index != demoIndex && index != demoIndex + 1)));
+            host.Automation = BrutalForge.Runtime.Automation.AutomationDriver.FromArguments(args, "player");
+            if (host.Automation != null)
+            {
+                // Recordings carry the game's sound, mixed offline in step with the video; --live-audio plays it instead.
+                Audio.AudioCapture.Enabled = !args.Contains("--live-audio");
+                host.connection.UseAutomation(host.Automation);
+                host.RegisterAutomationCommands(host.Automation);
+                host.StartDemoReplay(args, host.Automation);
+            }
             host.discord = DiscordServices.StartSession(host.Startup.Settings, host.connection.Attached);
             Trace("platform connections initialized");
             initializationWork = showStartup ? startupWork?.Invoke() : null;
@@ -198,6 +218,8 @@ public sealed class PlayerHost : IDisposable
     {
         try
         {
+            // The recording's GPU copies belong to this window's context.
+            StopRecording();
             gameFrameTarget.Dispose();
             gameFrameReadback.Dispose();
             Graphics?.Dispose();
@@ -217,6 +239,14 @@ public sealed class PlayerHost : IDisposable
     public void PollEvents()
     {
         PlatformServices.Update();
+        if (Automation != null)
+        {
+            var framebuffer = window.FramebufferSize;
+            var windowSize = window.Size;
+            Automation.FramebufferSize = framebuffer;
+            Automation.PixelScale = windowSize.X > 0 && windowSize.Y > 0
+                ? new float2((float)framebuffer.X / windowSize.X, (float)framebuffer.Y / windowSize.Y) : float2.One;
+        }
         Connection.PollEvents(window);
         if (Connection.InputSnapshot is { ViewVisible: true } input)
         {
@@ -238,6 +268,8 @@ public sealed class PlayerHost : IDisposable
             && (ImGui.GetIO().ConfigFlags & ImGuiConfigFlags.NoMouseCursorChange) == 0)
             playerCursor?.UpdateFromImGui();
         var captureTime = Stopwatch.GetTimestamp();
+        if (Connection.Attached)
+            hostedPacer.Update();
         if (Connection.Attached && Connection.GameViewVisible)
         {
             if (gameFrameReadback.TryReadLatest(out var readyWidth, out var readyHeight, out var readyPixels))
@@ -262,17 +294,30 @@ public sealed class PlayerHost : IDisposable
                 BindFramebuffer(FramebufferTarget.Read, default);
             gameFrameReadback.TryEnqueue(frameWidth, frameHeight);
             BindFramebuffer(FramebufferTarget.Framebuffer, default);
-            nextGameFrame = PlayerConnection.NextCaptureTime(captureTime, HostedFramePacer.FramesPerSecond);
+            nextGameFrame = PlayerConnection.NextCaptureTime(captureTime, hostedPacer.FramesPerSecond);
         }
         CaptureScreenshot(size);
+        if (pendingScreenshot != null)
+        {
+            SaveFrame(pendingScreenshot, size);
+            pendingScreenshot = null;
+            savedScreenshots++;
+        }
+        if (pendingVideo != null)
+        {
+            recorder = BrutalForge.Runtime.Automation.FrameRecorder.Start(pendingVideo, size.X, size.Y);
+            pendingVideo = null;
+        }
+        recorder?.Capture(size.X, size.Y, Automation?.DeltaSeconds ?? 1.0 / 60);
         if (Graphics != null)
             Graphics.EndFrame();
         else
             window.SwapBuffers();
         Connection.FramePresented();
-        // Hosted by the editor the window is hidden, so vsync no longer limits the loop.
+        // Hosted by the editor the window is hidden, so vsync no longer limits the loop: the pacer stands in for it while
+        // the game's vsync is on, and the loop runs unlimited while it is off.
         if (Connection.Attached)
-            hostedPacer.Wait();
+            hostedPacer.Wait(Graphics?.VSync ?? true);
     }
 
     private int presentedFrames;
@@ -289,6 +334,12 @@ public sealed class PlayerHost : IDisposable
         var frame = int.TryParse(Environment.GetEnvironmentVariable("BRUTALFORGE_SCREENSHOT_FRAME"), out var wanted) && wanted > 0 ? wanted : 240;
         if (presentedFrames != frame)
             return;
+        SaveFrame(path, size);
+    }
+
+    /// <summary>Saves the default framebuffer as a PNG.</summary>
+    private unsafe void SaveFrame(string path, int2 size)
+    {
         var pixels = new byte[size.X * size.Y * 4];
         BindFramebuffer(FramebufferTarget.Read, default);
         PixelStorei(PixelStore.PackAlignment, 1);
@@ -302,8 +353,10 @@ public sealed class PlayerHost : IDisposable
             pixels.AsSpan(y * row, row).CopyTo(flipped.AsSpan((size.Y - 1 - y) * row, row));
         for (var i = 3; i < flipped.Length; i += 4)
             flipped[i] = 255;
+        if (Path.GetDirectoryName(Path.GetFullPath(path)) is { } directory)
+            Directory.CreateDirectory(directory);
         File.WriteAllBytes(path, Projects.PlayerSettings.Png(flipped, size.X, size.Y));
-        Logging.DebugConsole.Runtime.Info($"Saved frame {frame} to {path}.");
+        Logging.DebugConsole.Runtime.Info($"Saved frame {presentedFrames} to {path}.");
     }
 
     /// <summary>
@@ -331,6 +384,103 @@ public sealed class PlayerHost : IDisposable
         }
     }
 
+    private System.Text.Json.Nodes.JsonObject? StopRecording()
+    {
+        if (recorder == null)
+            return null;
+        var finished = recorder;
+        recorder = null;
+        if (Automation != null)
+            Automation.FixedFrameSeconds = null;
+        var written = false;
+        try { written = finished.Stop(); }
+        finally { finished.Dispose(); }
+        return new() { ["path"] = finished.Path, ["frames"] = finished.FramesWritten, ["seconds"] = Math.Round(finished.Seconds, 3), ["written"] = written };
+    }
+
+    /// <summary>
+    /// <c>--play-demo file</c> replays an input demo from the first frame; with <c>--record-video file.mp4</c> the replay is
+    /// recorded (fixed 60 fps timeline, with sound) and the player closes when it ends.
+    /// </summary>
+    private void StartDemoReplay(string[] args, Automation.AutomationDriver driver)
+    {
+        if (Array.IndexOf(args, "--play-demo") is not (>= 0 and var index) || index + 1 >= args.Length)
+            return;
+        var demo = BrutalForge.Runtime.Automation.InputDemo.Load(args[index + 1]);
+        Logging.DebugConsole.Runtime.Info($"Replaying {demo.Frames.Count} demo frames ({demo.Seconds:0.0} s) recorded with: {demo.Arguments}");
+        driver.PlayDemo(demo);
+        if (Array.IndexOf(args, "--record-video") is >= 0 and var videoIndex && videoIndex + 1 < args.Length)
+        {
+            pendingVideo = System.IO.Path.GetFullPath(args[videoIndex + 1]);
+            driver.DemoFinished += () =>
+            {
+                StopRecording();
+                window.ShouldClose = true;
+            };
+        }
+    }
+
+    /// <summary>The player's own automation commands: screenshots, recording, window size, frame time and quitting.</summary>
+    private void RegisterAutomationCommands(Automation.AutomationDriver driver)
+    {
+        static string RequiredPath(System.Text.Json.Nodes.JsonObject arguments)
+            => System.IO.Path.GetFullPath((string?)arguments["path"] ?? throw new InvalidOperationException("\"path\" is required."));
+        static double? Number(System.Text.Json.Nodes.JsonObject arguments, string name)
+            => arguments[name] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
+        driver.DescribeState = state =>
+        {
+            state["window"] = new System.Text.Json.Nodes.JsonArray(window.Size.X, window.Size.Y);
+            state["recording"] = recorder?.Path;
+            state["recordedSeconds"] = recorder == null ? null : Math.Round(recorder.Seconds, 3);
+        };
+        driver.Register("screenshot", "Saves the next presented frame as a PNG at {path}.", arguments =>
+        {
+            var path = RequiredPath(arguments);
+            var target = savedScreenshots + 1;
+            pendingScreenshot = path;
+            return BrutalForge.Runtime.Automation.AutomationStep.Until(() => savedScreenshots >= target,
+                () => new System.Text.Json.Nodes.JsonObject { ["path"] = path, ["width"] = window.FramebufferSize.X, ["height"] = window.FramebufferSize.Y });
+        });
+        driver.Register("record", "Records the window to {path} (.mp4) at {fps} (60) and x264 {quality} (18). Frame time is fixed unless {realtime}.", arguments =>
+        {
+            if (recorder != null)
+                throw new InvalidOperationException($"Already recording to {recorder.Path}.");
+            var fps = (int)(Number(arguments, "fps") ?? 60);
+            var size = window.FramebufferSize;
+            recorder = BrutalForge.Runtime.Automation.FrameRecorder.Start(RequiredPath(arguments), size.X, size.Y, fps, (int)(Number(arguments, "quality") ?? 18));
+            var realtime = arguments["realtime"] is System.Text.Json.Nodes.JsonValue flag && flag.TryGetValue<bool>(out var value) && value;
+            driver.FixedFrameSeconds = realtime ? null : 1.0 / recorder.FramesPerSecond;
+            return BrutalForge.Runtime.Automation.AutomationStep.Done(new System.Text.Json.Nodes.JsonObject
+                { ["path"] = recorder.Path, ["width"] = size.X, ["height"] = size.Y, ["fps"] = recorder.FramesPerSecond });
+        });
+        driver.Register("stop_recording", "Finishes the recording and reports its file, frames and length.", _ =>
+            BrutalForge.Runtime.Automation.AutomationStep.Done(StopRecording() ?? throw new InvalidOperationException("Not recording.")));
+        driver.Register("window", "Resizes the window to {width, height} (window units) and reports the framebuffer.", arguments =>
+        {
+            var width = (int)(Number(arguments, "width") ?? window.Size.X);
+            var height = (int)(Number(arguments, "height") ?? window.Size.Y);
+            window.Size = new int2(width, height);
+            if (Number(arguments, "x") is { } x && Number(arguments, "y") is { } y)
+                window.Position = new int2((int)x, (int)y);
+            var until = driver.Frame + 3;
+            return BrutalForge.Runtime.Automation.AutomationStep.Until(() => driver.Frame >= until, () => new System.Text.Json.Nodes.JsonObject
+            {
+                ["window"] = new System.Text.Json.Nodes.JsonArray(window.Size.X, window.Size.Y),
+                ["framebuffer"] = new System.Text.Json.Nodes.JsonArray(window.FramebufferSize.X, window.FramebufferSize.Y),
+            });
+        });
+        driver.Register("frame_time", "Fixes every frame to {seconds} (repeatable timing); omit it to return to real time.", arguments =>
+        {
+            driver.FixedFrameSeconds = Number(arguments, "seconds") is > 0 and var seconds ? seconds : null;
+            return BrutalForge.Runtime.Automation.AutomationStep.Done();
+        });
+        driver.Register("quit", "Closes the player.", _ =>
+        {
+            window.ShouldClose = true;
+            return BrutalForge.Runtime.Automation.AutomationStep.Done();
+        });
+    }
+
     /// <summary>Releases the window and connection, terminates GLFW and ends platform sessions.</summary>
     public void Dispose()
     {
@@ -340,6 +490,9 @@ public sealed class PlayerHost : IDisposable
         try
         {
             hostedPacer.Dispose();
+            Automation?.Dispose();
+            DemoWriter?.Dispose();
+            DemoWriter = null;
         }
         finally
         {

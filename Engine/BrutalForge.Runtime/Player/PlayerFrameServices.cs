@@ -24,8 +24,15 @@ public interface IPlayerUi
 /// </summary>
 public sealed class PlayerInputService(PlayerHost host, InputManager input, IPlayerUi? ui = null, TouchControls? touch = null) : IPlayerFrameBeginService
 {
+    private bool automationRegistered;
+
     public void BeginFrame(PlayerFrame frame)
     {
+        if (!automationRegistered && host.Automation is { } automation)
+        {
+            automationRegistered = true;
+            RegisterAutomation(automation);
+        }
         var forwarded = host.Connection.InputSnapshot;
         if (touch != null && forwarded == null)
         {
@@ -37,12 +44,67 @@ public sealed class PlayerInputService(PlayerHost host, InputManager input, IPla
         else input.Gamepad.Poll();
         ui?.BeginFrame(forwarded, input.Gamepad, frame.Focused);
         if (forwarded is { } remote)
+        {
             input.CaptureFrame(remote.Controls.Span, remote.MousePosition, remote.MouseDelta, remote.Scroll, frame.Focused);
+            // Scripted runs can be kept as demos too (not while replaying one).
+            if (host.Automation?.PlayingDemo != true)
+                host.DemoWriter?.Write(frame.DeltaSeconds, input.Focused, input.MousePosition, input.MouseDelta, input.Scroll, input.ControlDown);
+        }
         else
         {
             input.Poll(host.Window, ui == null ? 0 : ImGui.GetIO().MouseWheel, frame.Focused, pollGamepad: false);
             touch?.ApplyLook(input);
+            // A person playing with --record-demo: keep exactly what the input layer saw this frame.
+            host.DemoWriter?.Write(frame.DeltaSeconds, input.Focused, input.MousePosition, input.MouseDelta, input.Scroll, input.ControlDown);
         }
+    }
+
+    // Input actions by name, so scripts survive rebinding: the controls of the action's chosen binding are pressed.
+    private void RegisterAutomation(Automation.AutomationDriver automation)
+    {
+        int[] Controls(System.Text.Json.Nodes.JsonObject arguments)
+        {
+            var name = (string?)arguments["name"] ?? throw new InvalidOperationException("\"name\" is required.");
+            var bindings = input.GetActionBindings(name);
+            if (bindings.Count == 0)
+                throw new InvalidOperationException($"Input action \"{name}\" has no bindings. Actions: {string.Join(", ", input.Actions.Select(action => action.Name))}.");
+            var index = arguments["binding"] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<int>(out var chosen) ? chosen : 0;
+            return bindings[Math.Clamp(index, 0, bindings.Count - 1)];
+        }
+        automation.Register("action", "Presses input action {name} (binding index {binding}, 0) for {seconds}; with {down} it stays pressed or released.", arguments =>
+        {
+            var controls = Controls(arguments);
+            if (arguments["down"] is System.Text.Json.Nodes.JsonValue flag && flag.TryGetValue<bool>(out var down))
+            {
+                foreach (var control in controls)
+                    automation.SetControl(control, down);
+                return Automation.AutomationStep.Done();
+            }
+            var seconds = arguments["seconds"] is System.Text.Json.Nodes.JsonValue time && time.TryGetValue<double>(out var given) ? given : .06;
+            return Automation.AutomationStep.Run(_ => Hold(automation, controls, seconds));
+        });
+        automation.Register("actions", "Lists the input actions and their bindings.", _ =>
+        {
+            var list = new System.Text.Json.Nodes.JsonObject();
+            foreach (var action in input.Actions)
+                list[action.Name] = new System.Text.Json.Nodes.JsonArray(input.GetActionBindings(action.Name)
+                    .Select(binding => (System.Text.Json.Nodes.JsonNode)string.Join("+", binding.Select(control => InputManager.ControlName(control)))).ToArray());
+            return Automation.AutomationStep.Done(list);
+        });
+    }
+
+    private static System.Collections.IEnumerable Hold(Automation.AutomationDriver automation, int[] controls, double seconds)
+    {
+        foreach (var control in controls)
+            automation.SetControl(control, true);
+        var until = automation.Frame + 2;
+        foreach (var _ in automation.Wait(seconds))
+            yield return null;
+        while (automation.Frame < until)
+            yield return null;
+        foreach (var control in controls)
+            automation.SetControl(control, false);
+        yield return null;
     }
 }
 
@@ -83,7 +145,11 @@ public sealed class PlayerPointer(PlayerHost host, InputManager input, PlayerSes
 /// <summary>Plays the frame's sound once gameplay has placed the listener: the last render phase.</summary>
 public sealed class PlayerAudioService(AudioManager audio) : IPlayerRenderService
 {
-    public void RenderFrame(PlayerFrame frame) => audio.Update(frame.DeltaSeconds);
+    public void RenderFrame(PlayerFrame frame)
+    {
+        AudioCapture.Advance(frame.DeltaSeconds);
+        audio.Update(frame.DeltaSeconds);
+    }
 }
 
 /// <summary>
@@ -115,10 +181,68 @@ public sealed class PlayerFrameEndService(PlayerSession session, InputManager in
         set => performance.Visible = value;
     }
 
+    private bool perfRegistered;
+    private PerfSampler? perfSampler;
+
+    // Collects per-frame timings for the "perf" automation command.
+    private sealed class PerfSampler(double seconds)
+    {
+        public readonly double Until = seconds;
+        public readonly List<float> Frame = [], Cpu = [], Gpu = [], Draws = [], Allocated = [];
+        public readonly List<float>[] Phases = [[], [], [], [], []];
+        public bool Done;
+    }
+
     public void BeginFrame(PlayerFrame frame)
     {
+        if (!perfRegistered && Automation.AutomationDriver.Active is { } automation)
+        {
+            perfRegistered = true;
+            automation.Register("perf", "Samples frame timings for {seconds} (3): median and 95th percentile frame, CPU phases (update, steps, after steps, render, end), GPU, draw calls and allocations.", arguments =>
+            {
+                var seconds = arguments["seconds"] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<double>(out var given) ? given : 3;
+                var sampler = perfSampler = new PerfSampler(session.Statistics.ElapsedSeconds + seconds);
+                return Automation.AutomationStep.Until(() => sampler.Done, () =>
+                {
+                    static System.Text.Json.Nodes.JsonObject Summary(List<float> values)
+                    {
+                        var sorted = values.Where(float.IsFinite).Order().ToList();
+                        float At(double q) => sorted.Count == 0 ? float.NaN : sorted[Math.Clamp((int)(q * (sorted.Count - 1)), 0, sorted.Count - 1)];
+                        return new() { ["median"] = MathF.Round(At(.5), 3), ["p95"] = MathF.Round(At(.95), 3), ["max"] = MathF.Round(At(1), 3) };
+                    }
+                    var median = Summary(sampler.Frame)["median"]!.GetValue<float>();
+                    return new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["frames"] = sampler.Frame.Count,
+                        ["fps"] = median > 0 ? MathF.Round(1000 / median, 1) : null,
+                        ["frameMs"] = Summary(sampler.Frame),
+                        ["cpuMs"] = Summary(sampler.Cpu),
+                        ["updateMs"] = Summary(sampler.Phases[0]),
+                        ["stepsMs"] = Summary(sampler.Phases[1]),
+                        ["afterStepsMs"] = Summary(sampler.Phases[2]),
+                        ["renderMs"] = Summary(sampler.Phases[3]),
+                        ["endMs"] = Summary(sampler.Phases[4]),
+                        ["gpuMs"] = Summary(sampler.Gpu),
+                        ["drawCalls"] = Summary(sampler.Draws),
+                        ["allocatedBytes"] = Summary(sampler.Allocated),
+                    };
+                });
+            });
+        }
+        if (perfSampler is { Done: false } sampling)
+        {
+            var statistics = session.Statistics;
+            sampling.Frame.Add((float)(statistics.FrameSeconds * 1000));
+            sampling.Cpu.Add(statistics.CpuMilliseconds);
+            for (var phase = 0; phase < sampling.Phases.Length && phase < statistics.PhaseMilliseconds.Length; phase++)
+                sampling.Phases[phase].Add(statistics.PhaseMilliseconds[phase]);
+            sampling.Gpu.Add(gpuTimer.Milliseconds);
+            sampling.Draws.Add(DrawCalls);
+            sampling.Allocated.Add((float)statistics.AllocatedBytesPerFrame);
+            sampling.Done = statistics.ElapsedSeconds >= sampling.Until;
+        }
         DrawCalls = 0;
-        gpuFrameSlot = gpuTimer.BeginFrame(performance.Visible || frameLogInterval > 0 || autoTune?.Running == true);
+        gpuFrameSlot = gpuTimer.BeginFrame(performance.Visible || frameLogInterval > 0 || autoTune?.Running == true || perfSampler is { Done: false });
         autoTune?.Sample(gpuTimer.Milliseconds, (float)(session.Statistics.FrameSeconds * 1000), session.Statistics.FrameSeconds);
     }
 
@@ -142,7 +266,10 @@ public sealed class PlayerFrameEndService(PlayerSession session, InputManager in
         LogFrame();
         RuntimeCredits.Draw();
         if (ui != null)
+        {
             touch?.Draw();
+            Automation.AutomationCursor.Draw(Automation.AutomationDriver.Active);
+        }
         ui?.Render();
         gpuTimer.EndFrame(gpuFrameSlot);
         gpuFrameSlot = -1;

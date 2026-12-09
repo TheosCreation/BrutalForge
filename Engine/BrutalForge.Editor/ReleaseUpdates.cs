@@ -90,18 +90,18 @@ internal sealed class ReleaseUpdates
         string? best = null;
         foreach (var release in releases.EnumerateArray())
         {
-            if (release.GetProperty("draft").GetBoolean() ||
-                (!current.Contains('-') && release.GetProperty("prerelease").GetBoolean()))
+            if (release.GetProperty("draft"u8).GetBoolean() ||
+                (!current.Contains('-') && release.GetProperty("prerelease"u8).GetBoolean()))
                 continue;
-            var tag = release.GetProperty("tag_name").GetString();
+            var tag = release.GetProperty("tag_name"u8).GetString();
             if (tag is not { Length: > 1 } || tag[0] != 'v' || !IsVersion(tag[1..]))
                 continue;
             var version = tag[1..];
             if ((!current.Contains('-') && version.Contains('-')) ||
                 CompareVersions(version, best ?? current) <= 0)
                 continue;
-            if (release.GetProperty("assets").EnumerateArray().Any(asset =>
-                    asset.GetProperty("name").GetString() == $"BrutalForge-{version}-win-x64-setup.exe"))
+            if (release.GetProperty("assets"u8).EnumerateArray().Any(asset =>
+                    asset.GetProperty("name"u8).GetString() == $"BrutalForge-{version}-win-x64-setup.exe"))
                 best = version;
         }
         return best;

@@ -222,7 +222,22 @@ internal sealed unsafe class OpenAlBackend : IAudioBackend, IAudioPcmBackend, IA
             }
         }
         foreach (var stream in streams) stream.Apply();
-        loopback?.Render(MemoryMarshal.AsBytes(output.AsSpan()), 512);
+        if (loopback != null)
+        {
+            if (AudioCapture.Enabled)
+            {
+                // Mix exactly the time that passed (a recording's fixed frame) and pass it on.
+                for (var frames = AudioCapture.TakeFrames(); frames > 0;)
+                {
+                    var block = Math.Min(frames, output.Length / AudioCapture.Channels);
+                    loopback.Render(MemoryMarshal.AsBytes(output.AsSpan(0, block * AudioCapture.Channels)), block);
+                    AudioCapture.Sink?.Invoke(output.AsSpan(0, block * AudioCapture.Channels));
+                    frames -= block;
+                }
+            }
+            else
+                loopback.Render(MemoryMarshal.AsBytes(output.AsSpan()), 512);
+        }
         Check();
     }
     public IDisposable OpenStream(IAudioStream stream)

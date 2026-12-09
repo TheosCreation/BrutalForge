@@ -261,7 +261,13 @@ internal sealed unsafe partial class VulkanGpu
             target.ColorCount, target.Depth?.VkFormat ?? VkFormat.Undefined, clearMask);
     }
 
-    /// <summary>A render pass for <paramref name="key"/>; bit i of ClearMask clears colour slot i, bit 8 depth and stencil.</summary>
+    /// <summary>ClearMask bit 16 + i: colour slot i holds nothing worth loading (<see cref="TextureObject.ContentsUndefined"/>).</summary>
+    private const int DiscardColor = 1 << 16;
+    /// <summary>ClearMask bit 24: the depth and stencil image holds nothing worth loading.</summary>
+    private const int DiscardDepth = 1 << 24;
+
+    /// <summary>A render pass for <paramref name="key"/>; bit i of ClearMask clears colour slot i, bit 8 depth and stencil,
+    /// and the discard bits skip loading (tile-based GPUs then read nothing from memory).</summary>
     private VkRenderPass RenderPass(RenderPassKey key)
     {
         if (renderPasses.TryGetValue(key, out var pass))
@@ -281,7 +287,8 @@ internal sealed unsafe partial class VulkanGpu
             {
                 Format = colors[i],
                 Samples = VkSampleCountFlags._1Bit,
-                LoadOp = (key.ClearMask & (1 << i)) != 0 ? VkAttachmentLoadOp.Clear : VkAttachmentLoadOp.Load,
+                LoadOp = (key.ClearMask & (1 << i)) != 0 ? VkAttachmentLoadOp.Clear
+                    : (key.ClearMask & (DiscardColor << i)) != 0 ? VkAttachmentLoadOp.DontCare : VkAttachmentLoadOp.Load,
                 StoreOp = VkAttachmentStoreOp.Store,
                 StencilLoadOp = VkAttachmentLoadOp.DontCare,
                 StencilStoreOp = VkAttachmentStoreOp.DontCare,
@@ -294,13 +301,14 @@ internal sealed unsafe partial class VulkanGpu
         if (key.Depth != VkFormat.Undefined)
         {
             var clear = (key.ClearMask & 0x100) != 0;
+            var load = clear ? VkAttachmentLoadOp.Clear : (key.ClearMask & DiscardDepth) != 0 ? VkAttachmentLoadOp.DontCare : VkAttachmentLoadOp.Load;
             attachments[count] = new VkAttachmentDescription
             {
                 Format = key.Depth,
                 Samples = VkSampleCountFlags._1Bit,
-                LoadOp = clear ? VkAttachmentLoadOp.Clear : VkAttachmentLoadOp.Load,
+                LoadOp = load,
                 StoreOp = VkAttachmentStoreOp.Store,
-                StencilLoadOp = clear ? VkAttachmentLoadOp.Clear : VkAttachmentLoadOp.Load,
+                StencilLoadOp = load,
                 StencilStoreOp = VkAttachmentStoreOp.Store,
                 InitialLayout = VkImageLayout.General,
                 FinalLayout = VkImageLayout.General
@@ -315,7 +323,7 @@ internal sealed unsafe partial class VulkanGpu
             DepthStencilAttachment = key.Depth != VkFormat.Undefined ? &depthReference : null
         };
         var info = new VkRenderPassCreateInfo { AttachmentCount = count, Attachments = attachments, SubpassCount = 1, Subpasses = &subpass };
-        return renderPasses[key] = Device.CreateRenderPass(ref info, null);
+        return renderPasses[key] = Device.CreateRenderPass(in info, null);
     }
 
     // The pass by handle: Vulkan handle structs have no IEquatable, so comparing them would box on every lookup.
@@ -337,7 +345,7 @@ internal sealed unsafe partial class VulkanGpu
         if (framebufferObjects.TryGetValue(key, out var framebuffer))
             return framebuffer;
         var info = new VkFramebufferCreateInfo { RenderPass = pass, AttachmentCount = count, Attachments = views, Width = target.Width, Height = target.Height, Layers = 1 };
-        framebuffer = framebufferObjects[key] = Device.CreateFramebuffer(ref info, null);
+        framebuffer = framebufferObjects[key] = Device.CreateFramebuffer(in info, null);
         for (var i = 0; i < target.ColorCount; i++)
             if (target.Colors[i] is { } color)
                 Use(color, key);
@@ -383,13 +391,56 @@ internal sealed unsafe partial class VulkanGpu
     private PendingClear? pendingClear;
 
     /// <summary>Ends the render pass (if any), so the next command can run outside one.</summary>
+    /// <summary>A draw in the active pass wrote storage from its fragment stage: the pass ends with a full barrier.</summary>
+    internal bool passWroteStorage;
+    /// <summary>Value of <see cref="FullBarrierSerial"/> after the last <see cref="PassEndBarrier"/>; while no full barrier
+    /// follows it, vertex shaders must not read what that pass wrote.</summary>
+    private long vertexHazardAt = -1;
+
+    /// <summary>
+    /// Ends a pass whose writes are only attachments: later fragment, compute and transfer work waits for them, but vertex
+    /// work does not, so tile-based GPUs overlap the next pass's vertex shading with this pass's fragments. A draw whose
+    /// vertex stage reads images or storage gets a full barrier first (<see cref="ResolveVertexHazard"/>).
+    /// </summary>
+    private void PassEndBarrier(Brutal.VulkanApi.CommandBuffer buffer)
+    {
+        var barrier = new VkMemoryBarrier
+        {
+            SrcAccessMask = VkAccessFlags.MemoryWriteBit,
+            DstAccessMask = VkAccessFlags.MemoryReadBit | VkAccessFlags.MemoryWriteBit
+        };
+        const VkPipelineStageFlags after = VkPipelineStageFlags.FragmentShaderBit | VkPipelineStageFlags.EarlyFragmentTestsBit
+            | VkPipelineStageFlags.LateFragmentTestsBit | VkPipelineStageFlags.ColorAttachmentOutputBit
+            | VkPipelineStageFlags.ComputeShaderBit | VkPipelineStageFlags.TransferBit | VkPipelineStageFlags.HostBit;
+        buffer.PipelineBarrier(VkPipelineStageFlags.AllCommandsBit, after, 0, new ReadOnlySpan<VkMemoryBarrier>(&barrier, 1), [], []);
+        vertexHazardAt = FullBarrierSerial;
+    }
+
+    /// <summary>Before a draw whose vertex stage reads resources: a full barrier when a pass ended without one.</summary>
+    private void ResolveVertexHazard(ProgramObject program)
+    {
+        if (!program.VertexReadsResources || vertexHazardAt != FullBarrierSerial)
+            return;
+        if (passActive)
+        {
+            // The pass that may hold the hazard ended before this one began: end this one too and wait.
+            EndPass();
+        }
+        FullBarrier(commands);
+        vertexHazardAt = -1;
+    }
+
     internal void EndPass()
     {
         if (passActive)
         {
             EndQueriesForPass();
             commands.EndRenderPass();
-            FullBarrier(commands);
+            if (passWroteStorage)
+                FullBarrier(commands);
+            else
+                PassEndBarrier(commands);
+            passWroteStorage = false;
             passActive = false;
             var ended = activeTarget;
             activeTarget = null;
@@ -398,16 +449,18 @@ internal sealed unsafe partial class VulkanGpu
                 scratchTarget = ended;
             boundPipeline = default;
             if (Trace && ended != null)
+            {
+                var value = stackalloc float[4];
                 for (var i = 0; i < ended.ColorCount; i++)
                     if (ended.Colors[i] is { } color)
                     {
-                        var value = stackalloc float[4];
                         var saved = (PackAlignment, PackRowLength, PackSkipPixels, PackSkipRows);
                         (PackAlignment, PackRowLength, PackSkipPixels, PackSkipRows) = (4, 0, 0, 0);
                         ReadImage(color, ended.ColorLevels[i], ended.ColorLayers[i], ended.Width / 2 + 30, ended.Height / 2 + 30, 1, 1, PixelLayout.Rgba, PixelType.Float, (byte*)value);
                         (PackAlignment, PackRowLength, PackSkipPixels, PackSkipRows) = saved;
                         Console.Error.WriteLine($"[vk]   end: color {i} centre {value[0]:0.###} {value[1]:0.###} {value[2]:0.###} {value[3]:0.###}");
                     }
+            }
         }
     }
 
@@ -430,9 +483,17 @@ internal sealed unsafe partial class VulkanGpu
 
     /// <summary>Begins (or continues) the render pass that draws into the current draw framebuffer.</summary>
     private PassTarget? scratchTarget;
+    private uint activeDrawFramebuffer;
+    private int activeAttachmentGeneration;
+    internal int AttachmentGeneration;
 
     internal void EnsurePass()
     {
+        if (passActive && !Trace && DrawFramebuffer != 0 && DrawFramebuffer == activeDrawFramebuffer &&
+            activeAttachmentGeneration == AttachmentGeneration &&
+            Framebuffers[DrawFramebuffer] is { } framebuffer && ReferenceEquals(framebuffer, activeTarget!.Owner) &&
+            framebuffer.Version == activeTarget.OwnerVersion)
+            return;
         var target = DrawTarget(scratchTarget ??= new PassTarget());
         if (passActive && target.SameAs(activeTarget))
             return;
@@ -456,6 +517,21 @@ internal sealed unsafe partial class VulkanGpu
     private void BeginPass(PassTarget target, PendingClear? clear)
     {
         var mask = clear?.Mask ?? 0;
+        // Attachments whose contents are undefined (the window's images after a present, as EGL destroys them on swap)
+        // are not loaded. Drawing defines them again.
+        for (var i = 0; i < target.ColorCount; i++)
+            if (target.Colors[i] is { ContentsUndefined: true } color)
+            {
+                if ((mask & (1 << i)) == 0)
+                    mask |= DiscardColor << i;
+                color.ContentsUndefined = false;
+            }
+        if (target.Depth is { ContentsUndefined: true } depthImage)
+        {
+            if ((mask & 0x100) == 0)
+                mask |= DiscardDepth;
+            depthImage.ContentsUndefined = false;
+        }
         var pass = RenderPass(PassKey(target, mask));
         var compatible = mask == 0 ? pass : RenderPass(PassKey(target, 0));
         var framebuffer = FramebufferFor(target, compatible);
@@ -476,11 +552,15 @@ internal sealed unsafe partial class VulkanGpu
         };
         if (Trace)
             Console.Error.WriteLine($"[vk] pass {target.Width}x{target.Height} owner {target.Owner?.GetType().Name} colors {target.ColorCount} ({string.Join(",", target.Colors.Take(target.ColorCount).Select(c => c?.VkFormat.ToString() ?? "-"))}) depth {target.Depth?.VkFormat} clear 0x{mask:X} {(clear != null ? clear.Colors[0].ToString() : "")}");
-        FullBarrier(commands);
+        // Producers already publish their writes at pass end, after copies and dispatches, or at submission start.
         StatPasses++;
-        commands.BeginRenderPass(ref begin, VkSubpassContents.Inline);
+        if (Profile)
+            ProfileMark($"pass {target.Width}x{target.Height} {target.Owner?.GetType().Name} {target.ColorCount}c{(target.Depth != null ? "+d" : "")} clear {mask:X}");
+        commands.BeginRenderPass(in begin, VkSubpassContents.Inline);
         passActive = true;
         activeTarget = target;
+        activeDrawFramebuffer = DrawFramebuffer;
+        activeAttachmentGeneration = AttachmentGeneration;
         activePass = compatible;
         passViewport = passScissor = (-1, -1, -1, -1);
         passDepthBias = (float.NaN, float.NaN);
@@ -608,8 +688,13 @@ internal sealed unsafe partial class VulkanGpu
 
     public override void BlitFramebuffer(int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0, int dstX1, int dstY1, ClearMask mask, TextureFilterMode filter)
     {
-        var commandBuffer = OutsidePass();
         var destination = DrawTarget();
+        // A colour-only blit is drawn inside the destination's pass where it can be (see TryBlitDraw).
+        if (mask == ClearMask.Color && ReadTarget() is { Texture: { } drawn } drawnRead
+            && TryBlitDraw(destination, drawn, drawnRead.Level, drawnRead.Layer, srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1,
+                filter == TextureFilterMode.Linear))
+            return;
+        var commandBuffer = OutsidePass();
         if ((mask & ClearMask.Color) != 0 && ReadTarget() is { Texture: { } source } read)
             for (var i = 0; i < destination.ColorCount; i++)
                 if (destination.Colors[i] is { } color)
@@ -625,6 +710,8 @@ internal sealed unsafe partial class VulkanGpu
     {
         if (source.Image.IsNull() || destination.Image.IsNull())
             return;
+        if (Profile)
+            ProfileMark($"blit {srcX1 - srcX0}x{srcY1 - srcY0} -> {dstX1 - dstX0}x{dstY1 - dstY0}{(destination.IsDepth ? " depth" : "")}");
         var sourceLayers = new VkImageSubresourceLayers { AspectMask = source.IsDepth ? VkImageAspectFlags.DepthBit : VkImageAspectFlags.ColorBit, MipLevel = sourceLevel, BaseArrayLayer = sourceLayer, LayerCount = 1 };
         var destinationLayers = new VkImageSubresourceLayers { AspectMask = destination.IsDepth ? VkImageAspectFlags.DepthBit : VkImageAspectFlags.ColorBit, MipLevel = level, BaseArrayLayer = layer, LayerCount = 1 };
         var sameSize = srcX1 - srcX0 == dstX1 - dstX0 && srcY1 - srcY0 == dstY1 - dstY0 && srcX1 > srcX0 && srcY1 > srcY0;
@@ -658,6 +745,7 @@ internal sealed unsafe partial class VulkanGpu
         }
         FullBarrier(commandBuffer);
         source.LastUse = destination.LastUse = RecordingSerial;
+        destination.ContentsUndefined = false;
     }
 
     public override void ReadPixels(int x, int y, int width, int height, PixelLayout format, PixelType type, void* pixels)

@@ -26,6 +26,10 @@ internal sealed partial class ProgramObject
     public VkPipelineLayout Layout;
     public SpirvInput[] Inputs = [];
     public int Version;
+    /// <summary>The vertex stage reads images that an earlier pass may have drawn into.</summary>
+    public bool VertexReadsResources;
+    /// <summary>A fragment stage writes storage buffers or images (which later vertex work or indirect draws may read).</summary>
+    public bool FragmentWritesStorage;
 
     /// <summary>One Vulkan binding of the program's set.</summary>
     public sealed class Binding
@@ -283,6 +287,10 @@ internal sealed unsafe partial class VulkanGpu
             }
         }
         program.Bindings = bindings.ToArray();
+        // Images only: render passes write attachments (images), and a pass whose fragments wrote buffers ends with a full barrier.
+        program.VertexReadsResources = bindings.Any(b => (b.Stages & VkShaderStageFlags.VertexBit) != 0
+            && b.Kind is SpirvResourceKind.Sampler or SpirvResourceKind.StorageImage);
+        program.FragmentWritesStorage = bindings.Any(b => (b.Stages & VkShaderStageFlags.FragmentBit) != 0 && b.Writable);
         program.Blocks = blocks.ToArray();
         program.SamplerUnits = samplerInitial.ToArray();
         // Locations: one per uniform name (array elements get consecutive locations, as in OpenGL).
@@ -333,7 +341,7 @@ internal sealed unsafe partial class VulkanGpu
             fixed (uint* words = reflections[s].Words)
             {
                 var info = new VkShaderModuleCreateInfo { CodeSize = new ByteSize64((ulong)reflections[s].Words.Length * 4), Code = (int*)words };
-                program.Modules[s] = Device.CreateShaderModule(ref info, null);
+                program.Modules[s] = Device.CreateShaderModule(in info, null);
             }
         var layoutBindings = new VkDescriptorSetLayoutBinding[bindings.Count];
         for (var i = 0; i < bindings.Count; i++)
@@ -347,11 +355,11 @@ internal sealed unsafe partial class VulkanGpu
         fixed (VkDescriptorSetLayoutBinding* pointer = layoutBindings)
         {
             var info = new VkDescriptorSetLayoutCreateInfo { BindingCount = layoutBindings.Length, Bindings = pointer };
-            program.SetLayout = Device.CreateDescriptorSetLayout(ref info, null);
+            program.SetLayout = Device.CreateDescriptorSetLayout(in info, null);
         }
         var setLayout = program.SetLayout;
         var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout };
-        program.Layout = Device.CreatePipelineLayout(ref layoutInfo, null);
+        program.Layout = Device.CreatePipelineLayout(in layoutInfo, null);
         program.Linked = true;
         program.Log = "";
     }

@@ -41,6 +41,16 @@ public sealed partial class SceneRenderer
             mesh.SelectChunks(chunkLodView, FrustumCulling ? frustum : null, pose);
             transparentMeshes.Add((mesh, pose, Math.Max(0, float3.Dot(float3.Transform(mesh.Center, pose) - particleEye, particleForward)), transparentMeshes.Count));
         }
+        // Faded opaque entities the opaque pass set aside (see DrawOpaqueMapMesh).
+        foreach (var mesh in fadedMapMeshes)
+        {
+            var pose = CameraFacingMeshTransform(mesh, world, alpha, eye, forward);
+            if (FrustumCulling && !mesh.InView(frustum, pose))
+                continue;
+            mesh.SelectChunks(chunkLodView, FrustumCulling ? frustum : null, pose);
+            transparentMeshes.Add((mesh, pose, Math.Max(0, float3.Dot(float3.Transform(mesh.Center, pose) - particleEye, particleForward)), transparentMeshes.Count));
+        }
+        fadedMapMeshes.Clear();
         foreach (var cell in billboardLodCells)
         {
             if (!cell.Far || !UseTextures && textures.GetValueOrDefault(cell.Mesh.Material) != 0)

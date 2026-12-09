@@ -25,9 +25,9 @@ internal sealed unsafe partial class VulkanGpu
         if (!occlusionPool.IsNull())
             return;
         var occlusion = new VkQueryPoolCreateInfo { QueryType = VkQueryType.Occlusion, QueryCount = QuerySlots };
-        occlusionPool = Device.CreateQueryPool(ref occlusion, null);
+        occlusionPool = Device.CreateQueryPool(in occlusion, null);
         var timestamps = new VkQueryPoolCreateInfo { QueryType = VkQueryType.Timestamp, QueryCount = QuerySlots };
-        timestampPool = Device.CreateQueryPool(ref timestamps, null);
+        timestampPool = Device.CreateQueryPool(in timestamps, null);
     }
 
     public override GpuQuery GenQuery() => new(Queries.Add(new QueryObject()));
@@ -52,7 +52,7 @@ internal sealed unsafe partial class VulkanGpu
     private void ResetSlot(QueryObject query, VkQueryPool pool)
     {
         // Reset outside any pass, before this submission's main work.
-        UploadCommands.ResetQueryPool(pool, query.Slot, 1);
+        QueryResetCommands.ResetQueryPool(pool, query.Slot, 1);
         query.Serial = RecordingSerial;
     }
 
@@ -135,9 +135,15 @@ internal sealed unsafe partial class VulkanGpu
                 VkQueryResultFlags._64Bit | VkQueryResultFlags.WithAvailabilityBit);
             return result == VkResult.Success && values[1] != 0 ? 1UL : 0UL;
         }
-        WaitFor(item.Serial);
         ulong value = 0;
-        Device.GetQueryPoolResults(pool, item.Slot, 1, new ReadOnlySpan<byte>(&value, 8), new ByteSize64(8), VkQueryResultFlags._64Bit | VkQueryResultFlags.WaitBit);
+        // A result the GPU has written is read straight away: its submission's fence may not have signalled yet (the
+        // frame timer's end mark comes just before the present), and waiting for it stalls the next frame.
+        if (item.Serial >= RecordingSerial
+            || Device.GetQueryPoolResults(pool, item.Slot, 1, new ReadOnlySpan<byte>(&value, 8), new ByteSize64(8), VkQueryResultFlags._64Bit) != VkResult.Success)
+        {
+            WaitFor(item.Serial);
+            Device.GetQueryPoolResults(pool, item.Slot, 1, new ReadOnlySpan<byte>(&value, 8), new ByteSize64(8), VkQueryResultFlags._64Bit | VkQueryResultFlags.WaitBit);
+        }
         if (item.Target == QueryTarget.Timestamp)
             return (ulong)(value * (double)Properties.Limits.TimestampPeriod);
         return item.Target == QueryTarget.SamplesPassed ? value : value != 0 ? 1UL : 0UL;

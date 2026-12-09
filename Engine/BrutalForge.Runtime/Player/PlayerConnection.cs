@@ -111,14 +111,24 @@ public sealed class PlayerConnection : IDisposable
         catch (ObjectDisposedException) { }
     }
     public const string FrameReadyMessage = "BRUTALFORGE_PLAYER_FRAME_READY";
-    /// <summary>When the next editor capture at <paramref name="framesPerSecond"/> may start. Hosted players are paced
-    /// to the capture rate, so a frame a little early still captures instead of waiting a whole extra frame.</summary>
+    /// <summary>When the next editor capture at <paramref name="framesPerSecond"/> may start. Hosted players may be paced
+    /// to the capture rate, so a frame up to a quarter interval early still captures instead of waiting a whole extra frame.</summary>
     public static long NextCaptureTime(long captureTime, int framesPerSecond)
-        => captureTime + System.Diagnostics.Stopwatch.Frequency / framesPerSecond - System.Diagnostics.Stopwatch.Frequency / 240;
+    {
+        var interval = System.Diagnostics.Stopwatch.Frequency / Math.Max(1, framesPerSecond);
+        return captureTime + interval - interval / 4;
+    }
     public bool Attached => pipe?.IsConnected == true;
-    public bool RemoteInputAvailable => input != null;
+    public bool RemoteInputAvailable => input != null || automation != null;
     public PlayerInputSnapshot? InputSnapshot => inputSnapshot;
-    public bool PointerCaptureRequested => input?.ReadInt32(InputPointerCaptureOffset) == 1;
+    public bool PointerCaptureRequested => automation?.PointerCaptured ?? input?.ReadInt32(InputPointerCaptureOffset) == 1;
+    private Automation.AutomationDriver? automation;
+
+    /// <summary>
+    /// Takes input from <paramref name="driver"/> instead of the window or an editor (see AUTOMATION.md): each
+    /// <see cref="PollEvents"/> ticks the driver and uses its frame, and pointer capture stays with the driver.
+    /// </summary>
+    public void UseAutomation(Automation.AutomationDriver driver) => automation = driver;
     public bool GameViewVisible => inputSnapshot?.ViewVisible == true;
     public bool StopRequested => stop;
     public bool Paused => paused;
@@ -197,7 +207,13 @@ public sealed class PlayerConnection : IDisposable
         snapshot = cached;
         return true;
     }
-    public void SetPointerCaptureRequested(bool captured) => input?.Write(InputPointerCaptureOffset, captured ? 1 : 0);
+    public void SetPointerCaptureRequested(bool captured)
+    {
+        if (automation != null)
+            automation.PointerCaptured = captured;
+        else
+            input?.Write(InputPointerCaptureOffset, captured ? 1 : 0);
+    }
     public void PublishSceneFrame(int width, int height, byte[] pixels)
     {
         if (sceneFrame == null || width < 1 || height < 1 || width > MaxFrameWidth || height > MaxFrameHeight || pixels.Length < width * height * 4)
@@ -275,7 +291,13 @@ public sealed class PlayerConnection : IDisposable
     }
     public void PollEvents(GlfwWindow window)
     {
-        TryReadInputSnapshot(out _);
+        if (automation != null)
+        {
+            automation.Tick();
+            inputSnapshot = automation.Snapshot;
+        }
+        else
+            TryReadInputSnapshot(out _);
         Glfw.PollEvents();
     }
     public static bool PollEditorEvents()

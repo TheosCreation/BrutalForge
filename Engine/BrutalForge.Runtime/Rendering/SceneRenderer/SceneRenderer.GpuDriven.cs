@@ -22,14 +22,20 @@ public sealed partial class SceneRenderer
     internal bool staticPoolDirty = true;
     /// <summary>The <see cref="RenderPipelineAsset.GpuDrivenRendering"/> value the pool was built for.</summary>
     private bool staticPoolBuiltEnabled;
-    private HiZPyramid? hiZPyramid;
+    // One depth pyramid per view slot, so a Scene view beside the Game view does not rebuild the other's at its size.
+    private readonly HiZPyramid?[] hiZPyramids = new HiZPyramid?[ViewSlots];
     /// <summary>The framebuffer the current scene draw's opaque geometry goes to: the G-buffer when deferred, else its target.</summary>
     internal uint geometryFramebuffer;
     private ClusterCuller? clusterCuller;
     private bool clusterCullerUnavailable;
     /// <summary>The pool is drawing this scene draw (supported, enabled and built).</summary>
-    /// <summary>BRUTALFORGE_NO_GPU_DRIVEN=1 draws static geometry batch by batch whatever the pipeline asks (A/B checks).</summary>
-    private static readonly bool GpuDrivenDisabled = Environment.GetEnvironmentVariable("BRUTALFORGE_NO_GPU_DRIVEN") == "1";
+    /// <summary>
+    /// BRUTALFORGE_NO_GPU_DRIVEN=1 draws static geometry batch by batch whatever the pipeline asks (A/B checks); =0 keeps
+    /// the GPU-driven path on low-tier devices too. Low-tier GPUs (phones) spend more on the cull and depth-pyramid passes
+    /// and the render pass breaks they cause than the batches save: 2.3 ms of a 15.5 ms frame on a Mali-G52 in Red Forest.
+    /// </summary>
+    private static readonly string? GpuDrivenSwitch = Environment.GetEnvironmentVariable("BRUTALFORGE_NO_GPU_DRIVEN");
+    private static bool GpuDrivenDisabled => GpuDrivenSwitch == "1" || (GpuDrivenSwitch != "0" && DeviceClass.Tier == DeviceTier.Low);
     internal bool StaticPoolActive => staticPool is { Groups.Length: > 0 } && Pipeline.GpuDrivenRendering && clusterCuller != null && !GpuDrivenDisabled;
     /// <summary>Clusters the last cull pass kept and tested (for statistics and tests).</summary>
     internal int ClustersTested => staticPool?.Clusters ?? 0;
@@ -85,8 +91,11 @@ public sealed partial class SceneRenderer
         DisposeStaticPool();
         clusterCuller?.Dispose();
         clusterCuller = null;
-        hiZPyramid?.Dispose();
-        hiZPyramid = null;
+        for (var slot = 0; slot < hiZPyramids.Length; slot++)
+        {
+            hiZPyramids[slot]?.Dispose();
+            hiZPyramids[slot] = null;
+        }
     }
 
     /// <summary>
@@ -108,7 +117,7 @@ public sealed partial class SceneRenderer
         if (!occlusion)
             return;
         // Everything drawn so far is a true occluder: the rest is tested against its depth.
-        hiZPyramid ??= new HiZPyramid();
+        var hiZPyramid = hiZPyramids[viewSlot] ??= new HiZPyramid();
         hiZPyramid.Build(depthTexture, size);
         DrawStaticPool(world, frustum, cullEye, cones, new OcclusionTest(2, hiZPyramid, viewProjection), shadowPass);
     }
@@ -168,7 +177,7 @@ public sealed partial class SceneRenderer
                     RendererShadowCasting.ShadowsOnly => StaticGeometryPool.ShadowOnly,
                     _ => 0u
                 };
-                AddClusters(triangles, batch, cones, mesh.Clockwise, shadowFlags, vertices, indices, clusters);
+                AddClusters(triangles, batch, cones, shadowFlags, vertices, indices, clusters);
             }
             if (clusters.Count == first)
                 continue;
@@ -183,12 +192,72 @@ public sealed partial class SceneRenderer
         }
         if (groups.Count == 0)
             return;
+        var vertexArray = vertices.ToArray();
+        var indexArray = indices.ToArray();
+        var clusterArray = clusters.ToArray();
+        var sourceArray = sources.ToArray();
+        // Cluster analysis writes independent records and reads shared, immutable geometry.
+        // Keep buffer creation and uploads on the render thread.
+        void Analyze(int index)
+        {
+            ref var cluster = ref clusterArray[index];
+            var clockwise = sourceArray[cluster.Batch].Clockwise;
+            var coneRequested = (cluster.Flags & 1u) != 0;
+            var first = (int)cluster.FirstIndex;
+            var end = first + (int)cluster.IndexCount;
+            float3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity), axis = float3.Zero;
+            Span<float3> normals = stackalloc float3[StaticGeometryPool.ClusterTriangles];
+            var normalCount = 0;
+            for (var i = first; i < end; i += 3)
+            {
+                var a = vertexArray[indexArray[i]].Position;
+                var b = vertexArray[indexArray[i + 1]].Position;
+                var c = vertexArray[indexArray[i + 2]].Position;
+                min = float3.Min(min, float3.Min(a, float3.Min(b, c)));
+                max = float3.Max(max, float3.Max(a, float3.Max(b, c)));
+                if (!coneRequested)
+                    continue;
+                var normal = float3.Cross(b - a, c - a);
+                if (clockwise)
+                    normal = -normal;
+                if (normal.LengthSquared() > 1e-12f)
+                {
+                    normal = float3.Normalize(normal);
+                    normals[normalCount++] = normal;
+                    axis += normal;
+                }
+            }
+            // Normal cone (https://github.com/zeux/meshoptimizer, meshopt_computeClusterBounds): the cluster faces away from an
+            // eye when dot(center - eye, axis) >= cutoff * |center - eye| + radius, with cutoff the sine of the cone's half angle.
+            var coneValid = normalCount > 0 && axis.LengthSquared() > 1e-12f;
+            var cutoff = 1f;
+            if (coneValid)
+            {
+                axis = float3.Normalize(axis);
+                var minDot = 1f;
+                foreach (var normal in normals[..normalCount])
+                    minDot = MathF.Min(minDot, float3.Dot(normal, axis));
+                coneValid = minDot > .1f;
+                cutoff = MathF.Sqrt(MathF.Max(0, 1 - minDot * minDot));
+            }
+            cluster.Min = new(min, 0);
+            cluster.Max = new(max, 0);
+            cluster.Cone = new(axis, cutoff);
+            if (!coneValid)
+                cluster.Flags &= ~1u;
+        }
+        if (clusterArray.Length >= 256 && Environment.ProcessorCount > 1)
+            Parallel.For(0, clusterArray.Length, Analyze);
+        else
+            for (var i = 0; i < clusterArray.Length; i++)
+                Analyze(i);
+
         var pool = new StaticGeometryPool
         {
-            Buffer = new SceneMeshBuffer([.. vertices], [.. indices]),
+            Buffer = new SceneMeshBuffer(vertexArray, indexArray),
             Groups = [.. groups],
             GroupRanges = [.. ranges],
-            Sources = [.. sources],
+            Sources = sourceArray,
             Clusters = clusters.Count,
             BatchVisible = new uint[sources.Count]
         };
@@ -220,7 +289,6 @@ public sealed partial class SceneRenderer
         pool.BatchBuffer = GenBuffer();
         pool.CommandBuffer = GenBuffer();
         pool.VisibilityBuffer = GenBuffer();
-        var clusterArray = clusters.ToArray();
         BindBuffer(ClusterCuller.Storage, pool.ClusterBuffer);
         fixed (StaticGeometryPool.Cluster* data = clusterArray)
             BufferData(ClusterCuller.Storage, clusterArray.Length * sizeof(StaticGeometryPool.Cluster), data, (BufferUsageHint)0x88E4);
@@ -245,7 +313,7 @@ public sealed partial class SceneRenderer
             material.VertexResolution, material.WindSway, material.ObjectCubemap ? 4 : material.Shader.Contains("Parallax", StringComparison.Ordinal) ? 1 : 0, material.Extensions);
 
     /// <summary>Welds <paramref name="triangles"/> into the pool and cuts them into clusters, in triangle order.</summary>
-    private static void AddClusters(SceneVertex[] triangles, uint batch, bool cones, bool clockwise, uint flags, List<SceneVertex> vertices, List<uint> indices,
+    private static void AddClusters(SceneVertex[] triangles, uint batch, bool cones, uint flags, List<SceneVertex> vertices, List<uint> indices,
         List<StaticGeometryPool.Cluster> clusters)
     {
         var weld = new Dictionary<SceneVertex, uint>();
@@ -254,57 +322,23 @@ public sealed partial class SceneRenderer
         {
             var end = Math.Min(triangleCount, start + StaticGeometryPool.ClusterTriangles);
             var firstIndex = (uint)indices.Count;
-            float3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity), axis = float3.Zero;
-            var normals = new List<float3>(end - start);
-            for (var t = start; t < end; t++)
+            for (var i = start * 3; i < end * 3; i++)
             {
-                for (var corner = 0; corner < 3; corner++)
+                var vertex = triangles[i];
+                if (!weld.TryGetValue(vertex, out var index))
                 {
-                    var vertex = triangles[t * 3 + corner];
-                    if (!weld.TryGetValue(vertex, out var index))
-                    {
-                        index = (uint)vertices.Count;
-                        vertices.Add(vertex);
-                        weld.Add(vertex, index);
-                    }
-                    indices.Add(index);
-                    min = float3.Min(min, vertex.Position);
-                    max = float3.Max(max, vertex.Position);
+                    index = (uint)vertices.Count;
+                    vertices.Add(vertex);
+                    weld.Add(vertex, index);
                 }
-                // The front face's geometric normal: counter-clockwise fronts unless the surface is clockwise.
-                var a = triangles[t * 3].Position;
-                var normal = float3.Cross(triangles[t * 3 + 1].Position - a, triangles[t * 3 + 2].Position - a);
-                if (clockwise)
-                    normal = -normal;
-                if (normal.LengthSquared() > 1e-12f)
-                {
-                    normal = float3.Normalize(normal);
-                    normals.Add(normal);
-                    axis += normal;
-                }
-            }
-            // Normal cone (https://github.com/zeux/meshoptimizer, meshopt_computeClusterBounds): the cluster faces away from an
-            // eye when dot(center - eye, axis) >= cutoff * |center - eye| + radius, with cutoff the sine of the cone's half angle.
-            var coneValid = cones && normals.Count > 0 && axis.LengthSquared() > 1e-12f;
-            var cutoff = 1f;
-            if (coneValid)
-            {
-                axis = float3.Normalize(axis);
-                var minDot = 1f;
-                foreach (var normal in normals)
-                    minDot = MathF.Min(minDot, float3.Dot(normal, axis));
-                coneValid = minDot > .1f;
-                cutoff = MathF.Sqrt(MathF.Max(0, 1 - minDot * minDot));
+                indices.Add(index);
             }
             clusters.Add(new()
             {
-                Min = new(min, 0),
-                Max = new(max, 0),
-                Cone = new(axis, cutoff),
                 FirstIndex = firstIndex,
                 IndexCount = (uint)(indices.Count - firstIndex),
                 Batch = batch,
-                Flags = (coneValid ? 1u : 0u) | flags
+                Flags = (cones ? 1u : 0u) | flags
             });
         }
     }

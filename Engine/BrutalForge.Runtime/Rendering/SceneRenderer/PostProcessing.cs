@@ -18,9 +18,34 @@ namespace BrutalForge.Runtime.Rendering;
 
 public sealed partial class SceneRenderer
 {
-    // Low-end GPUs draw the world into 8-bit colour: half the memory traffic of half floats, at the cost of clipping light
-    // above 1 before tone mapping (and bloom, which only sees light above its threshold).
-    internal readonly RenderTarget worldPostTarget = new() { Hdr = DeviceClass.Tier != DeviceTier.Low, SampleDepth = true };
+    /// <summary>
+    /// Targets sized to one world view. The main or Game view and the editor's Scene view of the same renderer keep their own
+    /// set (<see cref="viewSlot"/>), so drawing both every frame does not reallocate them at each other's size.
+    /// </summary>
+    internal sealed class ViewTargets : IDisposable
+    {
+        // Low-end GPUs draw the world into 8-bit colour: half the memory traffic of half floats, at the cost of clipping light
+        // above 1 before tone mapping (and bloom, which only sees light above its threshold).
+        internal readonly RenderTarget WorldPost = new() { Hdr = DeviceClass.Tier != DeviceTier.Low, SampleDepth = true };
+        // Half-resolution ping-pong pair: bright pass into [0], then alternating blur passes.
+        internal readonly RenderTarget[] Bloom = [new() { Hdr = true }, new() { Hdr = true }];
+        internal readonly GBuffer GBuffer = new();
+
+        public void Dispose()
+        {
+            WorldPost.Dispose();
+            foreach (var target in Bloom)
+                target.Dispose();
+            GBuffer.Dispose();
+        }
+    }
+
+    /// <summary>Number of world views with their own <see cref="ViewTargets"/> and billboard poses: main or Game, and Scene.</summary>
+    internal const int ViewSlots = 2;
+    internal readonly ViewTargets[] viewTargets = [new(), new()];
+    /// <summary>The view being drawn: 0 for the main or Game view, 1 for an editor Scene view (see <see cref="RenderWorldView"/>).</summary>
+    internal int viewSlot;
+    internal RenderTarget worldPostTarget => viewTargets[viewSlot].WorldPost;
     internal GpuProgram postProgram;
     internal GpuVertexArray postVao;
     public PostProcessingSettings PostProcessing { get; } = PostProcessingSettings.Load();
@@ -30,8 +55,7 @@ public sealed partial class SceneRenderer
     internal int2 previousPostSize;
     internal double previousPostTime;
     internal readonly Dictionary<string, int> postUniforms = [];
-    // Half-resolution ping-pong pair: bright pass into [0], then alternating blur passes.
-    internal readonly RenderTarget[] bloomTargets = [new() { Hdr = true }, new() { Hdr = true }];
+    internal RenderTarget[] bloomTargets => viewTargets[viewSlot].Bloom;
     internal GpuProgram bloomProgram;
     internal int bloomMode, bloomDirection, bloomThreshold, bloomKnee;
     /// <summary>Extracts the HDR colour above the bloom threshold from <paramref name="source"/> and blurs it;
@@ -140,8 +164,9 @@ public sealed partial class SceneRenderer
         ActiveTexture(0);
         worldProgram.Use();
         WorldUniform(Uniform("uPostProcessHdr"), 0);
-        // Preserve world depth for guidance and editor selections drawn after the composite.
-        if (ShaderSourceLoader.IsEs)
+        // Preserve world depth for guidance and editor selections drawn after the composite. On OpenGL ES and Vulkan it is
+        // drawn: a transfer blit would end the render pass (tile-based GPUs then store and reload the whole target).
+        if (ShaderSourceLoader.IsEs || Gpu.Backend == GraphicsBackend.Vulkan)
             CopyDepth(source, destination);
         else
         {

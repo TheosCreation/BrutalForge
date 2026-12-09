@@ -724,6 +724,20 @@ must be listed in `overrides`:
 Mods apply in priority order. `BrutalForge.Cli package-mod <mod> <Mods folder>` cooks a mod for
 binary-only distribution.
 
+### Optional C# mod support
+
+Games can reference `Engine/BrutalForge.Modding/BrutalForge.Modding.csproj` to load trusted local
+C# mods. The game chooses when to call `CodeMods.Load` and which local directory it reads.
+Keep that directory separate from downloaded content. Each mod folder contains a
+`code-mod.json` with `format` set to `brutalforge.code-mod`, `version` set to `1`, the entry DLL
+filename in `assembly`, and the full name of an `ICodeMod` implementation in `entryType`.
+
+Forward `RegisterComponents` after the game's component registrations. Call `ConfigureScene`
+and `ConfigureSession` when building the corresponding DI containers, and call `SceneStarted`
+after the live scene is ready. Game authors can expose their public game types and share
+matching compile-time references and the schema generator with modders. Code runs in the
+player process with the player's permissions. Restart the process to change loaded code.
+
 ## Navigation: ground navmesh, air octree, and debugging
 
 `NavigationWorld` combines a ground navmesh (`.navmesh`, walking agents), an air octree (`.ocv`,

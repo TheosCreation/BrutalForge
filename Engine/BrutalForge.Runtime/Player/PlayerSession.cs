@@ -185,6 +185,9 @@ public sealed class PlayerSession : IDisposable
             for (var index = 0; !stopRequested && !host.Window.ShouldClose && !host.Connection.StopRequested && (frameLimit == 0 || index < frameLimit); index++)
             {
                 var dt = (float)Statistics.BeginFrame();
+                // Recording: every frame lasts exactly the video's frame time, however long it took to draw.
+                if (host.Automation?.FixedFrameSeconds is { } fixedFrame)
+                    dt = (float)fixedFrame;
                 host.PollEvents();
                 var focused = (host.Focused || ignoreWindowFocus) && !Plugins.PlatformServices.OverlayActive;
                 var frame = new PlayerFrame(dt, Statistics.ElapsedSeconds, index, focused, clock.Interpolation);

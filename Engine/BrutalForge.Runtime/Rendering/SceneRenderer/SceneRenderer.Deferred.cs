@@ -36,7 +36,7 @@ public sealed partial class SceneRenderer
 
     /// <summary>Frames lit by the deferred lighting pass (diagnostics and checks).</summary>
     internal int DeferredResolves { get; set; }
-    internal readonly GBuffer gBuffer = new();
+    internal GBuffer gBuffer => viewTargets[viewSlot].GBuffer;
     internal GpuVertexArray deferredVao;
     /// <summary>Target framebuffers whose depth could not take the G-buffer's depth; they render forward.</summary>
     internal readonly HashSet<uint> forwardOnlyTargets = [];

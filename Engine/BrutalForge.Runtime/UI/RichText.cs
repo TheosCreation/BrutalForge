@@ -15,7 +15,7 @@ public sealed class RichText : UiComponent
 
     public override void Draw(UiDrawContext context)
     {
-        var text = Content.Length > 0 ? context.Model.Expand(context.Localize(Content), context.Canvas?.Localization) : context.Text;
+        var text = Content.Length > 0 ? context.Model.Expand(context.Localize(Content), context.Canvas.Localization) : context.Text;
         var font = context.Font;
         if (AutoSize || context.AutoSize)
         {

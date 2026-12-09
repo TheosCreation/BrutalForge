@@ -523,23 +523,17 @@ void main() {
 #ifndef WORLD_NO_SURFACE_EFFECTS
     if(surfaceSkip()) return;
 #endif
-#ifdef LOW_END_GPU
+#if defined(LOW_END_GPU) && defined(WORLD_NO_REVEAL)
     // Low-end GPUs end with the material: any code after it (the reveal and hologram colours below) made the whole shader
-    // about half as fast again on an Adreno 504, even for surfaces without the effect. A reveal still cuts the model in.
+    // about half as fast again on an Adreno 504, even for surfaces without the effect. Only the variant for draws with a
+    // reveal or hologram (spawning enemies, a recharging heart) has that code (see SceneRenderer.ShaderVariants).
     gNormal=vec4(0.0,0.0,0.0,2.0);
     gEmission=vec4(0.0);
     gPosition=vec4(vPosition,1.0);
     gBaked=vec4(0.0);
-    float lowProgress=clamp(uRevealProgress,0.0,1.0);
-    if(lowProgress<=0.0) discard;
-    if(lowProgress<0.72 && uHologram<0.5) {
-        vec3 lowLocal=(uRevealSpace*vec4(vPosition,1.0)).xyz;
-        float lowField=clamp(lowLocal.y*0.5+0.5,0.0,1.0)*0.65+revealNoise(floor(lowLocal*12.0))*0.35;
-        if(lowField>=lowProgress/0.72) discard;
-    }
     shadeMaterial();
 #else
-#ifndef WORLD_NO_DEFERRED
+#if !defined(WORLD_NO_DEFERRED) && !defined(LOW_END_GPU)
     if(uDeferredResolve) {resolveDeferred();return;}
 #endif
 #ifdef WORLD_NO_REVEAL

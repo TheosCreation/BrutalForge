@@ -30,7 +30,7 @@ public static class EngineServices
         ArgumentNullException.ThrowIfNull(options);
         Plugins.PluginRuntime.Load(options.Project.Root);
         services.AddEngineInput(options);
-        services.TryAddScoped(_ => new AudioEngine(options.NoAudio, projectBackend: options.Settings.AudioBackendId));
+        services.TryAddScoped(_ => new AudioEngine(options.NoAudio, noSoundOutput: AudioCapture.Enabled, projectBackend: options.Settings.AudioBackendId));
         services.TryAddScoped(_ => Physics.PhysicsBackends.Create2D(options.Settings.PhysicsBackend2DId, Physics.PhysicsSettings.Current.Gravity2D));
         services.TryAddScoped(_ => new AudioEvents());
         services.TryAddScoped<MusicManager>();

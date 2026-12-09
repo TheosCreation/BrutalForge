@@ -394,22 +394,17 @@ public sealed partial class EditorApp
                 }
             }
         }
-        if (play != null && !uiMode && !sceneVisible)
+        if (play != null && !uiMode && !sceneVisible && pausedRuntimeHierarchy != null)
         {
-            if (pausedRuntimeHierarchy != null)
-            {
-                viewport?.ClearRuntimeScene();
-                pausedRuntimeHierarchy = null;
-            }
-            var size = ImGui.GetContentRegionAvail();
-            if (size.X < 1 || size.Y < 1)
-                size = new(Math.Max(1, framebuffer.X * .5f), Math.Max(1, framebuffer.Y * .65f));
-            UpdateRuntimeSceneFrame(camera, size);
+            viewport?.ClearRuntimeScene();
+            pausedRuntimeHierarchy = null;
         }
         ImGui.End();
         var hasSceneCameraTarget = play != null && !uiMode
             || viewport != null && (document.Scene.Root.Name is "level" or "prefab" || viewport is IUiSceneViewport { HasUiPreview: true });
-        if (play != null && (uiMode || !hasSceneCameraTarget))
+        // A hidden Scene tab (for example behind the Game tab) costs the player a second full scene render, so the player
+        // draws the Scene camera only while the tab is shown, docked side by side or detached.
+        if (play != null && (uiMode || !hasSceneCameraTarget || !sceneVisible))
             play.ClearSceneCamera();
         // Embedded (Workshop) editing tests the level in the game itself.
         if (prefabMode || embeddedOptions != null)

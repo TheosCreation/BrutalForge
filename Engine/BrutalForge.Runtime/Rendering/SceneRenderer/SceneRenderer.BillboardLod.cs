@@ -21,9 +21,14 @@ public sealed partial class SceneRenderer
     /// <summary>The same within the LOD distance (about 1 degree), where turning is easier to see.</summary>
     internal const float BillboardNearRefreeze = .99985f;
 
-    internal sealed class BillboardLodCell(GpuMesh mesh, GpuMesh[] members, int[] offsets, SceneVertex[] rest, float3 min, float3 max, bool facesScreen)
+    internal sealed class BillboardLodCell(SceneRenderer renderer, GpuMesh mesh, GpuMesh[] members, int[] offsets, SceneVertex[] rest, float3 min, float3 max, bool facesScreen)
     {
-        public GpuMesh Mesh { get; } = mesh;
+        // One posed mesh per view slot (main or Game, Scene), made when that view first draws the cell.
+        private readonly GpuMesh?[] meshes = [mesh, null];
+        private readonly bool[] frozen = new bool[ViewSlots];
+        private readonly float3[] frozenEye = new float3[ViewSlots], frozenForward = new float3[ViewSlots];
+        /// <summary>The merged mesh posed for the view being drawn.</summary>
+        public GpuMesh Mesh => meshes[renderer.viewSlot] ??= new GpuMesh(renderer, Rest, mesh.Material, false) { Clockwise = mesh.Clockwise, DoubleSided = mesh.DoubleSided };
         public GpuMesh[] Members { get; } = members;
         /// <summary>Where each member's vertices start in <see cref="Rest"/>.</summary>
         public int[] Offsets { get; } = offsets;
@@ -40,8 +45,16 @@ public sealed partial class SceneRenderer
         public bool FacesScreen { get; } = facesScreen;
         /// <summary>Drawn merged in the current scene draw (a LOD cell beyond the LOD distance, or an active shadow group).</summary>
         public bool Far;
-        public bool Frozen;
-        public float3 FrozenEye, FrozenForward;
+        /// <summary>The view's mesh is posed for <see cref="FrozenEye"/> and <see cref="FrozenForward"/>.</summary>
+        public bool Frozen { get => frozen[renderer.viewSlot]; set => frozen[renderer.viewSlot] = value; }
+        public float3 FrozenEye { get => frozenEye[renderer.viewSlot]; set => frozenEye[renderer.viewSlot] = value; }
+        public float3 FrozenForward { get => frozenForward[renderer.viewSlot]; set => frozenForward[renderer.viewSlot] = value; }
+
+        public void Dispose()
+        {
+            foreach (var posed in meshes)
+                posed?.Dispose();
+        }
     }
 
     internal readonly List<BillboardLodCell> billboardLodCells = [];
@@ -112,7 +125,7 @@ public sealed partial class SceneRenderer
         var restArray = rest.ToArray();
         var facesScreen = members.Any(m => m.Billboard!.Data.Boolean("faceScreenInsteadOfCamera"));
         var mesh = new GpuMesh(this, restArray, first.Material, false) { Clockwise = first.Clockwise, DoubleSided = first.DoubleSided };
-        return new BillboardLodCell(mesh, members.ToArray(), offsets, restArray, min, max, facesScreen);
+        return new BillboardLodCell(this, mesh, members.ToArray(), offsets, restArray, min, max, facesScreen);
     }
 
     private static bool StillFacing(BillboardLodCell cell, float3 eye, float3 forward, float threshold)
@@ -132,7 +145,7 @@ public sealed partial class SceneRenderer
             foreach (var member in cell.Members)
                 if (ReferenceEquals(member.LodCell, cell))
                     member.LodCell = null;
-            cell.Mesh.Dispose();
+            cell.Dispose();
         }
         billboardLodCells.Clear();
         foreach (var group in billboardShadowGroups)
@@ -140,7 +153,7 @@ public sealed partial class SceneRenderer
             foreach (var member in group.Members)
                 if (ReferenceEquals(member.ShadowGroup, group))
                     member.ShadowGroup = null;
-            group.Mesh.Dispose();
+            group.Dispose();
         }
         billboardShadowGroups.Clear();
     }
