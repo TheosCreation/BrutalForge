@@ -159,6 +159,7 @@ public sealed partial class EditorApp : IDisposable
             RegisterPlayerSettings = standalone ? section => pluginPlayerSettings.Add(section) : null,
             BuildWindowsAndPublish = standalone ? RequestPluginPublish : null,
             BuildAndPublish = standalone ? RequestPluginBuildPublish : null,
+            RegisterPublishDestination = standalone ? publishDestinations.Add : null,
             RegisterPlayLaunch = standalone ? playLaunchExtensions.Add : null,
             RegisterSceneTool = RegisterSceneTool,
             Scene = () => document.Scene,
@@ -468,20 +469,6 @@ public sealed partial class EditorApp : IDisposable
         playerCompileRequested = true;
         status = "Player build queued.";
     }
-    private void RequestConfiguredPlayerPublish(PlayerBuildProfile profile)
-    {
-        if (play != null || playerBuildTask != null || playerCompileRequested)
-        {
-            RequestPlayerPublish();
-            return;
-        }
-        RequestPlayerPublish();
-        if (!playerCompileRequested || playerBuildOutputDirectory == null)
-            return;
-        playerBuildOutputDirectory = profile.OutputDirectory(playerBuildOutputDirectory);
-        playerBuildProfile = profile;
-        status = profile.Name + " build queued.";
-    }
     private void StartRequestedPlayerCompile()
     {
         if (!playerCompileRequested || play != null || playerBuildTask != null)
@@ -527,7 +514,16 @@ public sealed partial class EditorApp : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             buildProgressMessage = "Uploading builds...";
-            combinedOutput.AppendLine(await publisher(outputs, cancellationToken));
+            try
+            {
+                combinedOutput.AppendLine(await publisher(outputs, cancellationToken));
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // Keep the build log: the builds are in place and only the upload needs repeating.
+                combinedOutput.AppendLine(error.GetBaseException().Message);
+                return new(1, combinedOutput.ToString());
+            }
         }
         return new(0, combinedOutput.ToString());
     }
@@ -668,7 +664,7 @@ public sealed partial class EditorApp : IDisposable
             status = job != null ? result.ExitCode == 0 ? job + " finished." : job + " failed."
                 : result.ExitCode == 0
                 ? publishing ? (uploaded ? "Player build and upload succeeded: ": "Player build succeeded: ") + outputDirectory : "Game compilation succeeded."
-                : publishing ? "Player build failed." : "Game compilation failed.";
+                : publishing ? uploaded ? "Player build or upload failed: see the output below." : "Player build failed." : "Game compilation failed.";
             buildProgressMessage = status;
             if (result.ExitCode != 0)
                 AddConsoleMessage(status, severity);
@@ -1026,6 +1022,7 @@ public sealed partial class EditorApp : IDisposable
                 DrawBuildProgressWindow();
                 DrawAndroidSigningWindow();
                 DrawGooglePlayWindow();
+                DrawBuildPlayerWindow();
                 DrawPlayDiagnosticOverlay();
                 DrawBackgroundTaskPopup();
                 var frameEnd = Stopwatch.GetTimestamp();

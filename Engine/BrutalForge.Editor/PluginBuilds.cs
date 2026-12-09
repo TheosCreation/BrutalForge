@@ -12,13 +12,6 @@ public sealed partial class EditorApp
     private void RequestPluginPublish(Func<string, CancellationToken, Task<string>> publisher)
         => RequestPluginBuildPublish(["win-x64"], (outputs, token) => publisher(outputs["win-x64"], token));
 
-    private void RequestTargetPlayerPublish(params string[] targets)
-    {
-        if (targets is not [BuildSupport.AndroidTarget])
-            ValidateBuildTargets(targets);
-        RequestPlayerPublish();
-        if (playerCompileRequested && playerBuildOutputDirectory != null) playerBuildTargets = targets.ToArray();
-    }
     private static void ValidateBuildTargets(string[] targets)
     {
         if (targets.Length == 0 || targets.Distinct().Count() != targets.Length || targets.Any(target => target is not ("win-x64" or "linux-x64")))

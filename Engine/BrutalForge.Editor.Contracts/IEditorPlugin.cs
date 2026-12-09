@@ -41,6 +41,8 @@ public sealed class EditorPluginContext
     public Action<Func<string, CancellationToken, Task<string>>>? BuildWindowsAndPublish { get; init; }
     /// <summary>Builds each requested runtime before publishing; maps runtime IDs to their fresh output directories.</summary>
     public Action<string[], Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<string>>>? BuildAndPublish { get; init; }
+    /// <summary>Adds a store to the Build Player window, which can build and upload to several stores at once.</summary>
+    public Action<EditorPublishDestination>? RegisterPublishDestination { get; init; }
 
     /// <summary>Adds Play modes and launch arguments (see <see cref="IPlayLaunchExtension"/>). Null in embedded editors.</summary>
     public Action<IPlayLaunchExtension>? RegisterPlayLaunch { get; init; }

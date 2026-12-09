@@ -58,26 +58,7 @@ public sealed partial class EditorApp
                 if (ImGui.MenuItem(U8.Get(L(document.Scene.Root.Name == "prefab" ? "Save Prefab" : "Save"))))
                     Try(SaveInspectorSelection);
                 ImGui.Separator();
-                ImGui.BeginDisabled(play != null || playerBuildTask != null || playerCompileRequested);
-                if (ImGui.BeginMenu(U8.Get(L("Build Player..."))))
-                {
-                    if (ImGui.MenuItem(U8.Get(L("Build Windows..."))))
-                        Try(RequestPlayerPublish);
-                    if (ImGui.MenuItem("Build Linux..."u8)) Try(() => RequestTargetPlayerPublish("linux-x64"));
-                    if (ImGui.MenuItem("Build Windows + Linux..."u8)) Try(() => RequestTargetPlayerPublish("win-x64", "linux-x64"));
-                    BuildSupportMenuItems();
-                    foreach (var item in pluginBuildMenus)
-                    {
-                        ImGui.BeginDisabled(!item.Enabled);
-                        if (ImGui.MenuItem(U8.Get(item.Label))) Try(item.Action);
-                        ImGui.EndDisabled();
-                    }
-                    foreach (var profile in playerBuildProfiles ??= PlayerBuildProfile.Load(project))
-                        if (ImGui.MenuItem(U8.Get(L(profile.Name) + "...")))
-                            Try(() => RequestConfiguredPlayerPublish(profile));
-                    ImGui.EndMenu();
-                }
-                ImGui.EndDisabled();
+                BuildPlayerMenuItems();
                 ImGui.EndMenu();
             }
             if (ImGui.BeginMenu(U8.Get(L("Edit"))))

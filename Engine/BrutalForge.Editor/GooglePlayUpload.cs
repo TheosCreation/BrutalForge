@@ -1,11 +1,12 @@
 using System.Text.Json.Nodes;
 using Brutal.ImGuiApi;
+using BrutalForge.Editor.Contracts;
 using BrutalForge.Runtime.Text;
 
 namespace BrutalForge.Editor;
 
 /// <summary>
-/// File &gt; Build Player &gt; Build and Upload to Google Play: builds the game's App Bundle with the next free version code
+/// The Google Play destination of File &gt; Build Player: builds the game's App Bundle with the next free version code
 /// and releases it on a Google Play track (closed testing by default) through <see cref="GooglePlayPublisher"/>.
 /// </summary>
 public sealed partial class EditorApp
@@ -31,16 +32,6 @@ public sealed partial class EditorApp
         : throw new InvalidOperationException("Set \"applicationId\" (your Play Console package name) in ProjectSettings/Android.json.");
 
     private string GooglePlayTrackName() => AndroidSettings()["playTrack"]?.GetValue<string>() is { Length: > 0 } track ? track : "alpha";
-
-    private void GooglePlayMenuItems(bool installed)
-    {
-        if (ImGui.MenuItem("Build and Upload to Google Play..."u8))
-            Try(RequestGooglePlayUpload);
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(U8.Get(installed ? $"Builds the App Bundle with the next version code and releases it on the '{GooglePlayTrackName()}' track." : "Install Android Build Support first."));
-        if (ImGui.MenuItem("Google Play Upload Settings..."u8))
-            googlePlayOpen = true;
-    }
 
     private void DrawGooglePlayWindow()
     {
@@ -92,10 +83,11 @@ public sealed partial class EditorApp
         ImGui.End();
     }
 
-    private void RequestGooglePlayUpload()
+    private const string GooglePlayDestinationId = "google-play";
+
+    /// <summary>Google Play as a Build Player destination: the Android App Bundle, released on the saved track.</summary>
+    private EditorPublishDestination GooglePlayDestination() => new(GooglePlayDestinationId, "Google Play", [BuildSupport.AndroidTarget], _ =>
     {
-        if (play != null || playerBuildTask != null || playerCompileRequested)
-            throw new InvalidOperationException("Wait for Play or the current build to finish before uploading.");
         if (!BuildSupport.AndroidInstalled)
             throw new InvalidOperationException("Android build support is not installed (File > Build Player > Install Android Build Support).");
         if (BuildSupport.Signing(ProjectId) == null)
@@ -103,26 +95,27 @@ public sealed partial class EditorApp
         var key = GooglePlayPublisher.FindKey(ProjectId) ?? throw new InvalidOperationException("Choose a service account key in File > Build Player > Google Play Upload Settings.");
         var package = GooglePlayPackage();
         var track = GooglePlayTrackName();
-        // Every upload needs a version code above all earlier ones; take the next one and keep it in Android.json.
+        // Every upload needs a version code above all earlier ones; take the next one and keep it in Android.json, which
+        // the Android build reads.
         status = "Asking Google Play for the latest version code...";
         var highest = Task.Run(() => GooglePlayPublisher.HighestVersionCode(key, package)).GetAwaiter().GetResult();
         var settings = AndroidSettings();
         var versionCode = Math.Max(highest + 1, settings["versionCode"]?.GetValue<long>() ?? 1);
         settings["versionCode"] = versionCode;
         SaveAndroidSettings(settings);
-        androidPackageFormat = "aab";
-        playerBuildProfile = null;
-        playerBuildTargets = [BuildSupport.AndroidTarget];
-        playerBuildOutputDirectory = Path.Combine(project.Root, ".build", "google-play", versionCode.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        playerPublisher = (outputs, token) =>
+        var version = versionCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return (outputs, token) =>
         {
             var folder = outputs[BuildSupport.AndroidTarget];
             var bundle = Directory.GetFiles(folder, "*.aab").FirstOrDefault() ?? throw new FileNotFoundException("The build made no .aab in " + folder);
             var symbols = Directory.GetFiles(folder, "*.native-debug-symbols.zip").FirstOrDefault();
-            return GooglePlayPublisher.UploadAsync(key, package, track, bundle, symbols, versionCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                line => buildProgressMessage = line, token);
+            return GooglePlayPublisher.UploadAsync(key, package, track, bundle, symbols, version, line => buildProgressMessage = line, token);
         };
-        playerCompileRequested = true;
-        status = $"Building version {versionCode} for Google Play ({track})...";
-    }
+    })
+    {
+        Description = "Uploads the App Bundle with the next version code to the track set in Google Play Upload Settings.",
+        Unavailable = () => !BuildSupport.AndroidAvailable ? "Android builds are made on Windows."
+            : !BuildSupport.AndroidInstalled ? "install Android Build Support"
+            : GooglePlayPublisher.FindKey(ProjectId) == null ? "no service account key" : null
+    };
 }

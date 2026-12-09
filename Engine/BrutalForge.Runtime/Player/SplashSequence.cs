@@ -42,8 +42,8 @@ public static class SplashSequence
         var scale = Math.Min(bounds.X / width, bounds.Y / height);
         var result = new float2(width, height) * scale;
         // Other logos cannot occupy more display area than the BRUTAL artwork.
-        var brutalScale = Math.Min(bounds.X / 712, bounds.Y / 168);
-        var brutalArea = 712 * 168 * brutalScale * brutalScale;
+        var brutalScale = Math.Min(bounds.X / 4096, bounds.Y / 896);
+        var brutalArea = 4096 * 896 * brutalScale * brutalScale;
         var area = result.X * result.Y;
         if (area > brutalArea)
             result *= MathF.Sqrt(brutalArea / area);

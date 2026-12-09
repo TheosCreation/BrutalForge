@@ -101,42 +101,10 @@ public sealed partial class EditorApp
     // The id in game.project.json, as tools/Build-Android.ps1 reads it; signing is kept per game id.
     private string ProjectId => BuildSupport.ProjectId(project.FilePath);
 
-    private void BuildSupportMenuItems()
-    {
-        ImGui.Separator();
-        var available = BuildSupport.AndroidAvailable;
-        var installed = available && BuildSupport.AndroidInstalled;
-        ImGui.BeginDisabled(!installed);
-        if (ImGui.MenuItem("Build Android (.apk)..."u8))
-            Try(() => RequestAndroidBuild("apk"));
-        AndroidDisabledTooltip(installed, available);
-        if (ImGui.MenuItem("Build Android App Bundle (.aab)..."u8))
-            Try(() => RequestAndroidBuild("aab"));
-        AndroidDisabledTooltip(installed, available);
-        if (ImGui.MenuItem("Android Signing..."u8))
-            androidSigningOpen = true;
-        AndroidDisabledTooltip(installed, available);
-        GooglePlayMenuItems(installed);
-        ImGui.EndDisabled();
-        ImGui.BeginDisabled(!available);
-        if (ImGui.MenuItem(installed ? "Repair Android Build Support"u8 : "Install Android Build Support..."u8))
-            Try(RequestAndroidBuildSupportInstall);
-        ImGui.EndDisabled();
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(U8.Get("Downloads the .NET Android workload, Android SDK, Java JDK and NDK (several GB) into " + BuildSupport.AndroidRoot
-                + ". The workload install may ask for administrator rights."));
-    }
-
     private static void AndroidDisabledTooltip(bool installed, bool available)
     {
         if (!installed && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(available ? "Install Android Build Support first."u8 : "Android builds are made on Windows."u8);
-    }
-
-    private void RequestAndroidBuild(string format)
-    {
-        androidPackageFormat = format;
-        RequestTargetPlayerPublish(BuildSupport.AndroidTarget);
     }
 
     private void RequestAndroidBuildSupportInstall()
