@@ -180,7 +180,7 @@ public sealed class PlayerHost : IDisposable
         windowCreated = true;
         PlayerWindowIcon.Apply(window, Startup);
         playerCursor = PlayerWindowCursor.Apply(window, Startup);
-        if (!GraphicsWindow.UsesVulkan(window))
+        if (GraphicsWindow.UsesOpenGl(window))
         {
             window.MakeContextCurrent();
             Glfw.SwapInterval(1);
@@ -360,16 +360,16 @@ public sealed class PlayerHost : IDisposable
     }
 
     /// <summary>
-    /// The window's graphics device: Vulkan when the window was made for it (BRUTALFORGE_GRAPHICS=vulkan), otherwise the
-    /// window's OpenGL context.
+    /// The window's graphics device: Vulkan or Direct3D 12 when the window was made for it (BRUTALFORGE_GRAPHICS=vulkan or
+    /// d3d12, or the player's choice), otherwise the window's OpenGL context.
     /// </summary>
     private static BrutalForge.Graphics.GraphicsDevice? CreateGraphics(GlfwWindow window)
     {
-        if (GraphicsWindow.UsesVulkan(window))
+        if (!GraphicsWindow.UsesOpenGl(window))
         {
-            var vulkan = BrutalForge.Graphics.GraphicsDevice.Create(BrutalForge.Graphics.GraphicsBackend.Vulkan, window);
-            Logging.DebugConsole.Renderer.Info($"Drawing with Vulkan on {vulkan.DeviceName}.");
-            return vulkan;
+            var device = BrutalForge.Graphics.GraphicsDevice.Create(GraphicsWindow.Backend(window), window);
+            Logging.DebugConsole.Renderer.Info($"Drawing with {device.Backend} on {device.DeviceName}.");
+            return device;
         }
         if (!GlesCompatibility.Load())
             throw new InvalidOperationException("OpenGL entry points are unavailable.");

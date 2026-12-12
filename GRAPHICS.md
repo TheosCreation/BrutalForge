@@ -4,7 +4,7 @@ BrutalForge splits drawing into two layers:
 
 | Layer | Project | Knows about | Never knows about |
 | --- | --- | --- | --- |
-| **Renderer** | `BrutalForge.Runtime` (`Rendering/`) | Scenes, materials, lights, cameras, passes (shadows, deferred, post), what to draw and in which order | OpenGL, Vulkan |
+| **Renderer** | `BrutalForge.Runtime` (`Rendering/`) | Scenes, materials, lights, cameras, passes (shadows, deferred, post), what to draw and in which order | OpenGL, Vulkan, Direct3D 12 |
 | **Graphics** | `BrutalForge.Graphics` | Buffers, textures, samplers, shaders, programs, framebuffers, queries, render state, presenting | Scenes, materials, assets |
 
 The renderer, editor, games and plugins draw through **`Gpu`** (`Engine/BrutalForge.Graphics/Gpu/`), an immediate API
@@ -32,6 +32,25 @@ helpers (`GlesCompatibility`, `GlesShaderTranslator`) call OpenGL.
   - Synchronisation is coarse: images stay in the general layout and full barriers separate passes, copies and compute.
   - Buffer updates never touch data the GPU may still read: idle memory is written in place, small or streaming buffers
     are renamed, others get an ordered GPU copy. Memory is sub-allocated from large blocks; readbacks use cached memory.
+    A buffer keeps a CPU shadow (for renaming) only once it is partly updated or mapped without invalidating. Where buffer
+    memory is video memory (desktop GPUs with resizable BAR), streaming buffers of 64 KB or more are written into system
+    memory and copied by the GPU before the frame's draws (`BRUTALFORGE_VULKAN_HOST_BUFFERS=0` writes them directly).
+  - A query result is available once its submission has finished (the slot's own availability bit is stale until the
+    GPU reaches the slot's reset).
+- **Direct3D 12** (`D3D12/D3D12Gpu*.cs`), Windows, feature level 11.0 and Shader Model 6.0: a state tracker like Vulkan's,
+  sharing its program layout (`ProgramObject.Reflect`), uniform storage and `TextureConversion`.
+  - Shaders go GLSL -> SPIR-V (`SpirvCompiler`, as on Vulkan) -> HLSL (the native shader translator's
+    `bf_shader_spirv_to_hlsl`, SPIRV-Cross, Windows builds only) -> DXIL (DXC from `Vortice.Dxc`). Binding i becomes register
+    i of its kind; vertex stages negate Y. DXIL is cached in `%LocalAppData%/BrutalForge/ShaderCache/dxil`.
+  - Constant buffers (loose uniforms, uniform blocks) are root descriptors; textures, storage buffers and images one
+    descriptor table, samplers another. Tables are written into shader-visible rings and cached per program by what they
+    hold. Root signatures are shared by programs with the same layout; pipeline state objects are cached by state.
+  - Resource states are tracked per subresource and changed with batched transition barriers before the command that
+    needs them; storage writes (dispatches, fragment stores, `MemoryBarrier`) get a UAV barrier before the next command.
+  - Buffers live in GPU memory and are written by copies recorded in order; read-usage buffers live in cached CPU memory.
+    Textures are committed resources. Blits that are not plain copies, mipmap generation and presenting are draws.
+  - Conventions are OpenGL's, as on Vulkan; framebuffer 0 is a texture per window, drawn upside down into a flip-model
+    swapchain at present.
 
 ## Choosing a backend
 
@@ -41,7 +60,7 @@ helpers (`GlesCompatibility`, `GlesShaderTranslator`) call OpenGL.
   connection, and the game's launcher (`PlayerApplication.TakeRestart`) runs again with arguments that bring the player
   back (same level, same menu pages). A new window is needed because GLFW cannot add a Vulkan surface to an OpenGL
   window; every GPU object belongs to one backend, so the session is rebuilt rather than migrated.
-- `BRUTALFORGE_GRAPHICS=vulkan` (or `opengl`) overrides the saved choice until the player switches: players (`GraphicsWindow.Create`, `PlayerHost`) and tests that run inside
+- `BRUTALFORGE_GRAPHICS=vulkan` (or `d3d12`, or `opengl`) overrides the saved choice until the player switches: players (`GraphicsWindow.Create`, `PlayerHost`) and tests that run inside
   the player host make their window for that backend. OpenGL stays the default.
 - Android: debuggable builds take it as a launch extra
   (`adb shell am start -n <package>/<activity> --es BRUTALFORGE_GRAPHICS vulkan`). The engine's Android GLFW
@@ -52,14 +71,24 @@ helpers (`GlesCompatibility`, `GlesShaderTranslator`) call OpenGL.
 
 ## Checks and switches
 
-- `BrutalForge.Tests --graphics-smoke-test [opengl] [vulkan] [geometry] [ui]`: geometry (textures, depth, culling,
+- `BrutalForge.Tests --graphics-smoke-test [opengl] [vulkan] [d3d12] [geometry] [ui]`: geometry (textures, depth, culling,
   blending), uniforms (array elements, int, bool, matrices, texture buffers, stage interfaces) and the ImGui renderer,
-  compared pixel for pixel between backends.
+  each backend compared pixel for pixel with OpenGL (Direct3D 12 joins by default where available).
+- `BRUTALFORGE_D3D12_DEBUG=1` turns on the Direct3D 12 debug layer (Windows Graphics Tools) and logs its warnings and
+  errors after each submission; `BRUTALFORGE_D3D12_STATS=1` logs per-frame counts and uniform bytes uploaded; `BRUTALFORGE_D3D12_DEVICE=<name part>`
+  picks the GPU. Submissions and presents run on a submit thread (`D3D12Gpu.SubmitThread.cs`), which saves the recording
+  thread about 0.2 ms a frame; `BRUTALFORGE_D3D12_SUBMIT_THREAD=0` submits on the recording thread.
 - GPU tests that run inside the player host (`--render-test`, `--fog-gpu-test`, `--level-render-compare`, ...) run on
   Vulkan with `BRUTALFORGE_GRAPHICS=vulkan`.
 - `BRUTALFORGE_VULKAN_TRACE=1` logs passes, draws and dispatches with their bindings and the centre pixel of each pass's
   targets; `BRUTALFORGE_VULKAN_STATS=1` logs per-frame counts (pipelines made, descriptor sets, passes, submissions);
   `BRUTALFORGE_VULKAN_VALIDATION=1` turns on the Khronos validation layer when the Vulkan SDK is installed.
+- Vulkan submissions and presents run on a submit thread (`VulkanGpu.SubmitThread.cs`) except on Android, where
+  presenting from another thread was slower on Mali; `BRUTALFORGE_VULKAN_SUBMIT_THREAD=0` (or `=1`) overrides that. The queue,
+  swapchains and submitted fences need external synchronisation: device waits, image acquires and fence reads first wait
+  for the thread to have sent what they depend on. Each present is held until the next frame begins its first render
+  pass (at most 2 ms), because presenting on Windows held a lock the frame's input polling needed;
+  `BRUTALFORGE_VULKAN_LATE_PRESENT=0` presents at once.
 - `BRUTALFORGE_NO_GPU_DRIVEN=1` draws static geometry batch by batch (A/B for the compute-culled path).
 
 ## Not done yet
@@ -70,5 +99,12 @@ helpers (`GlesCompatibility`, `GlesShaderTranslator`) call OpenGL.
   measure it.
 
 - The editor's docked UI (ImGui's own windows) still uses ImGui's OpenGL backend: editors run on OpenGL.
+- Direct3D 12: no pipeline library (drivers cache pipelines themselves); depth blits only between whole resources of one
+  size; indexed triangle fans, 8-bit indices and 3D mipmap generation are not drawn; pixel-pack reads wait for the GPU;
+  `gl_BaseInstance` under indirect draws reads 0. Like Vulkan, its state tracking costs CPU time that OpenGL's driver
+  does not (about 1 µs a draw). With the same GPU time and an optimised build, D3D12 reaches 80-90% of OpenGL's frame
+  rate on levels 14, HUB and Library and beats it on Red Forest; Vulkan reaches 75-90% (about D3D12's). Measure with an optimised build
+  and without `BRUTALFORGE_VULKAN_VALIDATION`. Vulkan's submit thread (with the held present) saves the recording thread about
+  0.2 ms a frame.
 - Vulkan device-tier choice on Android (which phones should default to Vulkan) and performance tuning (device-local
   static buffers, finer barriers, layouts other than general, render-pass store operations).

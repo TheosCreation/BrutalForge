@@ -17,41 +17,54 @@ public static class GraphicsWindow
     /// <summary>True when windows get an OpenGL ES context: always on Android, on desktop with BRUTALFORGE_GLES=1.</summary>
     public static bool UseOpenGlEs => OperatingSystem.IsAndroid() || Environment.GetEnvironmentVariable("BRUTALFORGE_GLES") is "1" or "true";
 
-    private static readonly HashSet<nint> vulkanWindows = [];
+    /// <summary>Windows made without an OpenGL context, with the backend they were made for.</summary>
+    private static readonly Dictionary<nint, BrutalForge.Graphics.GraphicsBackend> explicitWindows = [];
 
     /// <summary>True when <paramref name="window"/> was made for Vulkan (no OpenGL context: draw through its
     /// <see cref="BrutalForge.Graphics.GraphicsDevice"/>).</summary>
-    public static bool UsesVulkan(GlfwWindow window) => vulkanWindows.Contains(window.NativeHandle);
+    public static bool UsesVulkan(GlfwWindow window) => Backend(window) == BrutalForge.Graphics.GraphicsBackend.Vulkan;
+
+    /// <summary>True when <paramref name="window"/> has an OpenGL context (it was not made for Vulkan or Direct3D 12).</summary>
+    public static bool UsesOpenGl(GlfwWindow window) => Backend(window) == BrutalForge.Graphics.GraphicsBackend.OpenGl;
+
+    /// <summary>The backend <paramref name="window"/> was made for: OpenGL unless <see cref="Create"/> made it without a context.</summary>
+    public static BrutalForge.Graphics.GraphicsBackend Backend(GlfwWindow window)
+        => explicitWindows.GetValueOrDefault(window.NativeHandle, BrutalForge.Graphics.GraphicsBackend.OpenGl);
 
     /// <summary>
     /// Preserves caller window hints while selecting the best supported graphics context. With <paramref name="allowVulkan"/>
-    /// and Vulkan requested (<see cref="GraphicsBackendPreference.Requested"/>) and a Vulkan driver, the window has no OpenGL context; create its
-    /// <see cref="BrutalForge.Graphics.GraphicsDevice"/> with <see cref="BrutalForge.Graphics.GraphicsBackend.Vulkan"/>.
+    /// and Vulkan or Direct3D 12 requested (<see cref="GraphicsBackendPreference.Requested"/>) and available, the window has no
+    /// OpenGL context; create its <see cref="BrutalForge.Graphics.GraphicsDevice"/> with <see cref="Backend"/>.
     /// Callers that draw with OpenGL themselves (the editor's docked UI) leave it off.
     /// </summary>
     public static GlfwWindow Create(GlfwWindow.CreateInfo info, bool allowVulkan = false)
     {
-        var window = CreateWindow(info, allowVulkan, out var vulkan);
+        var window = CreateWindow(info, allowVulkan, out var backend);
         // Window handles are reused once a window is destroyed: a new OpenGL window may get an old Vulkan window's handle.
-        if (!vulkan && !window.IsNull())
-            vulkanWindows.Remove(window.NativeHandle);
+        if (!window.IsNull())
+        {
+            if (backend == BrutalForge.Graphics.GraphicsBackend.OpenGl)
+                explicitWindows.Remove(window.NativeHandle);
+            else
+                explicitWindows[window.NativeHandle] = backend;
+        }
         return window;
     }
 
-    private static GlfwWindow CreateWindow(GlfwWindow.CreateInfo info, bool allowVulkan, out bool madeForVulkan)
+    private static GlfwWindow CreateWindow(GlfwWindow.CreateInfo info, bool allowVulkan, out BrutalForge.Graphics.GraphicsBackend madeFor)
     {
-        madeForVulkan = false;
-        if (allowVulkan && GraphicsBackendPreference.Requested == BrutalForge.Graphics.GraphicsBackend.Vulkan && Glfw.VulkanSupported())
+        madeFor = BrutalForge.Graphics.GraphicsBackend.OpenGl;
+        var requested = GraphicsBackendPreference.Requested;
+        if (allowVulkan && requested != BrutalForge.Graphics.GraphicsBackend.OpenGl && BrutalForge.Graphics.GraphicsDevice.IsAvailable(requested))
         {
-            BrutalForge.Graphics.GraphicsDevice.PrepareWindowHints(BrutalForge.Graphics.GraphicsBackend.Vulkan);
-            var vulkan = Glfw.CreateWindow(info);
+            BrutalForge.Graphics.GraphicsDevice.PrepareWindowHints(requested);
+            var window = Glfw.CreateWindow(info);
             // Later windows (the editor's) choose again.
             Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.Constants.GLFW_OPENGL_API);
-            if (!vulkan.IsNull())
+            if (!window.IsNull())
             {
-                vulkanWindows.Add(vulkan.NativeHandle);
-                madeForVulkan = true;
-                return vulkan;
+                madeFor = requested;
+                return window;
             }
         }
         if (UseOpenGlEs)

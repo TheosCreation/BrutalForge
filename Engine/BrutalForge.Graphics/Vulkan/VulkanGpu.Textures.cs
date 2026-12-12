@@ -34,6 +34,12 @@ internal sealed class TextureObject
     public int BaseLevel, MaxLevel = 1000;
     public float MinLod = -1000, MaxLod = 1000, LodBias, Anisotropy = 1;
     public TextureSwizzle[] Swizzle = [TextureSwizzle.Red, TextureSwizzle.Green, TextureSwizzle.Blue, TextureSwizzle.Alpha];
+    /// <summary>Bumped when a sampling parameter changes, so <see cref="VulkanGpu.Sampler"/> finds the sampler again.</summary>
+    public int ParameterVersion;
+    /// <summary>The sampler last found for these parameters, levels and format (draws look it up per texture they read).</summary>
+    public VkSampler CachedSampler;
+    public int CachedSamplerVersion = -1, CachedSamplerLevels;
+    public VkFormat CachedSamplerFormat;
     // Texture buffers.
     public uint Buffer;
     public GpuFormat BufferFormat;
@@ -491,6 +497,7 @@ internal sealed unsafe partial class VulkanGpu
     {
         if (BoundTexture(target) is not { } texture)
             return;
+        texture.ParameterVersion++;
         switch (parameter)
         {
             case TextureParameter.MinFilter: texture.MinFilter = (TextureFilterMode)value; break;
@@ -514,6 +521,7 @@ internal sealed unsafe partial class VulkanGpu
     {
         if (BoundTexture(target) is not { } texture)
             return;
+        texture.ParameterVersion++;
         switch (parameter)
         {
             case TextureParameter.MinLod: texture.MinLod = value; break;
@@ -629,6 +637,17 @@ internal sealed unsafe partial class VulkanGpu
     /// <summary>The sampler for a texture's parameters.</summary>
     internal VkSampler Sampler(TextureObject texture)
     {
+        if (texture.CachedSamplerVersion == texture.ParameterVersion && texture.CachedSamplerLevels == texture.DefinedLevels
+            && texture.CachedSamplerFormat == texture.VkFormat && !texture.CachedSampler.IsNull())
+            return texture.CachedSampler;
+        var sampler = FindSampler(texture);
+        (texture.CachedSampler, texture.CachedSamplerVersion, texture.CachedSamplerLevels, texture.CachedSamplerFormat)
+            = (sampler, texture.ParameterVersion, texture.DefinedLevels, texture.VkFormat);
+        return sampler;
+    }
+
+    private VkSampler FindSampler(TextureObject texture)
+    {
         static VkSamplerAddressMode Address(TextureWrap wrap) => wrap switch
         {
             TextureWrap.ClampToEdge => VkSamplerAddressMode.ClampToEdge,
@@ -706,7 +725,7 @@ internal sealed unsafe partial class VulkanGpu
         if (width <= 0 || height <= 0)
             return;
         var texel = TextureConversion.TexelSize(texture.VkFormat);
-        var staging = AllocateBuffer((long)width * height * texel, cached: true);
+        var staging = AllocateBuffer((long)width * height * texel, BufferMemory.Cached);
         var commandBuffer = OutsidePass();
         var region = new VkBufferImageCopy
         {

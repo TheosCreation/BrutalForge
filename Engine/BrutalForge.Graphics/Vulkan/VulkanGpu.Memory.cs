@@ -5,6 +5,16 @@ using Brutal.VulkanApi.Abstractions;
 namespace BrutalForge.Graphics.Vulkan;
 
 /// <summary>A range of a memory block. Buffer blocks are one VkBuffer covering the whole block.</summary>
+/// <summary>Where buffer memory lives: <see cref="Device"/> is device local where the GPU has host-visible device-local
+/// memory (phones, desktop GPUs with resizable BAR); <see cref="Host"/> is system memory, for staging copies into it
+/// (writes across PCIe cost the CPU more); <see cref="Cached"/> is cached system memory the CPU reads back.</summary>
+internal enum BufferMemory : byte
+{
+    Device,
+    Host,
+    Cached
+}
+
 internal readonly record struct Allocation(VulkanGpu.MemoryBlock? Block, long Offset, long Size)
 {
     public bool IsNull => Block == null;
@@ -27,13 +37,17 @@ internal sealed unsafe partial class VulkanGpu
         public byte* Mapped;
         public long Size;
         public int MemoryType;
-        public bool Dedicated, Images, Cached;
+        public bool Dedicated, Images;
+        public BufferMemory Kind;
         /// <summary>Free ranges, by offset.</summary>
         public readonly SortedList<long, long> Free = [];
     }
 
     private readonly List<MemoryBlock> blocks = [];
-    private int hostMemoryType = -1;
+    private int hostMemoryType = -1, systemMemoryType = -1;
+    /// <summary>BRUTALFORGE_VULKAN_HOST_BUFFERS=1 puts every buffer in system memory; =0 writes respecified buffers directly
+    /// (see <see cref="StagesUploads"/>).</summary>
+    private static readonly string? HostBuffers = Environment.GetEnvironmentVariable("BRUTALFORGE_VULKAN_HOST_BUFFERS");
 
     private int MemoryType(int typeBits, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred = 0)
     {
@@ -57,12 +71,36 @@ internal sealed unsafe partial class VulkanGpu
 
     private int cachedMemoryType = -1;
 
-    private MemoryBlock CreateBufferBlock(long size, bool dedicated, bool cached = false)
+    private MemoryBlock CreateBufferBlock(long size, bool dedicated, BufferMemory kind)
     {
         var info = new VkBufferCreateInfo { Size = new ByteSize64((ulong)size), Usage = AllBufferUsage, SharingMode = VkSharingMode.Exclusive };
         var buffer = Device.CreateBuffer(in info, null);
         var requirements = Device.GetBufferMemoryRequirements(buffer);
-        if (cached)
+        if (kind == BufferMemory.Host)
+        {
+            // Host-visible memory that is not device local where there is such (desktop), else the device's.
+            if (systemMemoryType < 0)
+            {
+                const VkMemoryPropertyFlags host = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit;
+                for (var i = 0; i < memoryProperties.MemoryTypeCount && systemMemoryType < 0; i++)
+                {
+                    var flags = memoryProperties.MemoryTypes[i].PropertyFlags;
+                    if ((requirements.MemoryTypeBits & (1 << i)) != 0 && (flags & host) == host && (flags & VkMemoryPropertyFlags.DeviceLocalBit) == 0)
+                        systemMemoryType = i;
+                }
+                if (systemMemoryType < 0)
+                    systemMemoryType = MemoryType(requirements.MemoryTypeBits, host);
+            }
+            var systemAllocate = new VkMemoryAllocateInfo { AllocationSize = requirements.Size, MemoryTypeIndex = systemMemoryType };
+            var systemMemory = Device.AllocateMemory(in systemAllocate, null);
+            Device.BindBufferMemory(buffer, systemMemory, new ByteSize64(0));
+            var systemMap = new MapInfo(systemMemory);
+            var systemBlock = new MemoryBlock { Memory = systemMemory, Buffer = buffer, Mapped = (byte*)Device.MapMemory(in systemMap).Pointer, Size = size, MemoryType = systemMemoryType, Dedicated = dedicated, Kind = kind };
+            systemBlock.Free.Add(0, size);
+            blocks.Add(systemBlock);
+            return systemBlock;
+        }
+        if (kind == BufferMemory.Cached)
         {
             // Memory the CPU reads back: cached host memory (write-combined memory reads crawl).
             if (cachedMemoryType < 0)
@@ -71,7 +109,7 @@ internal sealed unsafe partial class VulkanGpu
             var cachedMemory = Device.AllocateMemory(in cachedAllocate, null);
             Device.BindBufferMemory(buffer, cachedMemory, new ByteSize64(0));
             var cachedMap = new MapInfo(cachedMemory);
-            var cachedBlock = new MemoryBlock { Memory = cachedMemory, Buffer = buffer, Mapped = (byte*)Device.MapMemory(in cachedMap).Pointer, Size = size, MemoryType = cachedMemoryType, Dedicated = dedicated, Cached = true };
+            var cachedBlock = new MemoryBlock { Memory = cachedMemory, Buffer = buffer, Mapped = (byte*)Device.MapMemory(in cachedMap).Pointer, Size = size, MemoryType = cachedMemoryType, Dedicated = dedicated, Kind = kind };
             cachedBlock.Free.Add(0, size);
             blocks.Add(cachedBlock);
             return cachedBlock;
@@ -80,7 +118,7 @@ internal sealed unsafe partial class VulkanGpu
         // desktop GPUs with resizable BAR).
         if (hostMemoryType < 0)
             hostMemoryType = MemoryType(requirements.MemoryTypeBits, VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
-                Environment.GetEnvironmentVariable("BRUTALFORGE_VULKAN_HOST_BUFFERS") == "1" ? 0 : VkMemoryPropertyFlags.DeviceLocalBit);
+                HostBuffers == "1" ? 0 : VkMemoryPropertyFlags.DeviceLocalBit);
         var allocate = new VkMemoryAllocateInfo { AllocationSize = requirements.Size, MemoryTypeIndex = hostMemoryType };
         VkDeviceMemory memory;
         try
@@ -96,7 +134,7 @@ internal sealed unsafe partial class VulkanGpu
         }
         Device.BindBufferMemory(buffer, memory, new ByteSize64(0));
         var map = new MapInfo(memory);
-        var block = new MemoryBlock { Memory = memory, Buffer = buffer, Mapped = (byte*)Device.MapMemory(in map).Pointer, Size = size, MemoryType = hostMemoryType, Dedicated = dedicated };
+        var block = new MemoryBlock { Memory = memory, Buffer = buffer, Mapped = (byte*)Device.MapMemory(in map).Pointer, Size = size, MemoryType = hostMemoryType, Dedicated = dedicated, Kind = kind };
         block.Free.Add(0, size);
         blocks.Add(block);
         return block;
@@ -128,21 +166,21 @@ internal sealed unsafe partial class VulkanGpu
         return -1;
     }
 
-    /// <summary>Buffer memory (host visible): <paramref name="size"/> bytes at <see cref="BufferAlignment"/>. With
-    /// <paramref name="cached"/>, memory the CPU reads back quickly (readback staging, pixel pack buffers).</summary>
-    internal Allocation AllocateBuffer(long size, bool cached = false)
+    /// <summary>Buffer memory (host visible, of <paramref name="kind"/>): <paramref name="size"/> bytes at
+    /// <see cref="BufferAlignment"/>.</summary>
+    internal Allocation AllocateBuffer(long size, BufferMemory kind = BufferMemory.Device)
     {
         size = Math.Max(16, (size + 15) & ~15L);
         if (size > BufferBlockSize / 2)
         {
-            var dedicated = CreateBufferBlock(size, true, cached);
+            var dedicated = CreateBufferBlock(size, true, kind);
             dedicated.Free.Clear();
             return new Allocation(dedicated, 0, size);
         }
         foreach (var block in blocks)
-            if (!block.Images && !block.Dedicated && block.Cached == cached && Take(block, size, BufferAlignment) is var offset and >= 0)
+            if (!block.Images && !block.Dedicated && block.Kind == kind && Take(block, size, BufferAlignment) is var offset and >= 0)
                 return new Allocation(block, offset, size);
-        var created = CreateBufferBlock(BufferBlockSize, false, cached);
+        var created = CreateBufferBlock(BufferBlockSize, false, kind);
         return new Allocation(created, Take(created, size, BufferAlignment), size);
     }
 
@@ -277,8 +315,12 @@ internal sealed unsafe partial class VulkanGpu
 
     /// <summary>Forgets every cached descriptor set. Their pools are reset once the work recorded so far has finished (sets
     /// in them may be bound by it).</summary>
+    /// <summary>Times the cached descriptor sets were dropped (a program's last set is only reused from the same flush).</summary>
+    private long descriptorFlushes;
+
     private void FlushDescriptorSets()
     {
+        descriptorFlushes++;
         foreach (var program in programsWithSets)
             program.DescriptorSets?.Clear();
         programsWithSets.Clear();

@@ -59,7 +59,7 @@ public sealed class PerformanceOverlay
         ImGui.SetNextWindowPos(SafeOrigin(0) + new float2(12, 12), ImGuiCond.Always);
         ImGui.SetNextWindowBgAlpha(.8f);
         var visible = Visible;
-        ImGui.Begin("PERFORMANCE (F11 to close)"u8, ref visible,
+        ImGui.Begin("PERFORMANCE"u8, ref visible,
             ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing);
         var text = new ValueStringBuilder<byte>(stackalloc byte[128]);
         text.Append($"FPS: {statistics.FramesPerSecond:0}");

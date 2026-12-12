@@ -26,7 +26,7 @@ public sealed class UiContext : IDisposable
         device = docking ? null : BrutalForge.Graphics.GraphicsDevice.For(window);
         if (device?.Backend == BrutalForge.Graphics.GraphicsBackend.OpenGl && Environment.GetEnvironmentVariable("BRUTALFORGE_LAYER_UI") == "0")
             device = null;
-        if (device?.Backend != BrutalForge.Graphics.GraphicsBackend.Vulkan && !GlesCompatibility.Load())
+        if ((device == null || device.Backend == BrutalForge.Graphics.GraphicsBackend.OpenGl) && !GlesCompatibility.Load())
             throw new InvalidOperationException("OpenGL entry points are unavailable.");
         context = ImGui.CreateContext();
         ImGui.StyleColorsDark();
@@ -36,7 +36,8 @@ public sealed class UiContext : IDisposable
             ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.DockingEnable | ImGuiConfigFlags.ViewportsEnable;
         if (!docking)
             window.OnMouseButton += UiWindowInput.OnMouseButton;
-        platform = new(window, device?.Backend == BrutalForge.Graphics.GraphicsBackend.Vulkan ? GlfwBackend.ClientApi.Vulkan : GlfwBackend.ClientApi.OpenGL);
+        // Windows without an OpenGL context (Vulkan, Direct3D 12): the platform backend must not touch one.
+        platform = new(window, device != null && device.Backend != BrutalForge.Graphics.GraphicsBackend.OpenGl ? GlfwBackend.ClientApi.Vulkan : GlfwBackend.ClientApi.OpenGL);
         if (device != null)
         {
             layerRenderer = new UiGraphicsRenderer();

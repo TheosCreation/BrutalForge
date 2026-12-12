@@ -254,6 +254,33 @@ public sealed class PlayerFrameEndService(PlayerSession session, InputManager in
         nextFrameLog = statistics.ElapsedSeconds + frameLogInterval;
         var phases = statistics.PhaseMilliseconds;
         DebugConsole.Runtime.Info($"Frame: {statistics.FramesPerSecond:0.0} fps, {statistics.FrameMilliseconds:0.0} ms (worst {statistics.WorstFrameMilliseconds:0.0}), CPU {statistics.CpuMilliseconds:0.0} ms (update {phases[0]:0.0}, {statistics.StepsPerFrame:0.0} steps {phases[1]:0.0}, after steps {phases[2]:0.0}, render {phases[3]:0.0}, end {phases[4]:0.0}), GPU {gpuTimer.Milliseconds:0.0} ms, {DrawCalls} draws, {statistics.AllocatedBytesPerFrame:0} B/frame");
+        if (ReadProcessMemory(out var anonymousKb, out var swapKb))
+            DebugConsole.Runtime.Info($"Memory: {(anonymousKb + swapKb) / 1024} MB (anonymous RSS {anonymousKb / 1024} MB + swap {swapKb / 1024} MB), managed heap {GC.GetTotalMemory(false) / 1048576} MB");
+    }
+
+    // Anonymous RSS + swap from /proc/self/status (Linux and Android): the dynamic memory figure Google Play's
+    // memory usage threshold is measured on. False where the file does not exist.
+    private static bool ReadProcessMemory(out long anonymousKb, out long swapKb)
+    {
+        anonymousKb = swapKb = 0;
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
+            return false;
+        try
+        {
+            var found = false;
+            foreach (var line in File.ReadLines("/proc/self/status"))
+            {
+                if (line.StartsWith("RssAnon:", StringComparison.Ordinal))
+                    found = long.TryParse(line.AsSpan(8).Trim().TrimEnd("kB").Trim(), out anonymousKb);
+                else if (line.StartsWith("VmSwap:", StringComparison.Ordinal))
+                    long.TryParse(line.AsSpan(7).Trim().TrimEnd("kB").Trim(), out swapKb);
+            }
+            return found;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     public void EndFrame(PlayerFrame frame)

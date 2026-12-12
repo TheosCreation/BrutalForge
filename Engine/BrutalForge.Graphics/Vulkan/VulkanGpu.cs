@@ -169,6 +169,7 @@ internal sealed unsafe partial class VulkanGpu : GpuApi
         InitializeFormats();
         BeginSubmission();
         InitializeObjects();
+        StartSubmitThread();
     }
 
     private static string Name(VkPhysicalDeviceProperties properties)
@@ -335,7 +336,10 @@ internal sealed unsafe partial class VulkanGpu : GpuApi
     internal VkSemaphore PendingWait;
     internal VkPipelineStageFlags PendingWaitStage;
 
-    internal void Submit(VkSemaphore wait = default, VkSemaphore signal = default, VkPipelineStageFlags waitStage = VkPipelineStageFlags.TransferBit)
+    /// <param name="present">A swapchain to present <paramref name="imageIndex"/> of after the work (waiting for
+    /// <paramref name="signal"/>); the result is the present's when it was made here (see <see cref="Enqueue"/>).</param>
+    internal VkResult Submit(VkSemaphore wait = default, VkSemaphore signal = default, VkPipelineStageFlags waitStage = VkPipelineStageFlags.TransferBit,
+        VkSwapchainKHR present = default, int imageIndex = 0, VulkanSwapchain? presenter = null)
     {
         EndPass();
         if (wait.IsNull() && !PendingWait.IsNull())
@@ -357,29 +361,17 @@ internal sealed unsafe partial class VulkanGpu : GpuApi
         }
         submission.Main.End();
         handles[count++] = submission.Main.Handle;
-        fixed (VkCommandBuffer* handlePointer = handles)
-        {
-            var info = new VkSubmitInfo
-            {
-                CommandBufferCount = count,
-                CommandBuffers = handlePointer,
-                WaitSemaphoreCount = wait.IsNull() ? 0 : 1,
-                WaitSemaphores = &wait,
-                WaitDstStageMask = &waitStage,
-                SignalSemaphoreCount = signal.IsNull() ? 0 : 1,
-                SignalSemaphores = &signal
-            };
-            var submitStarted = Stats ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            Queue.Submit(new Span<VkSubmitInfo>(&info, 1), submission.Fence);
-            if (Stats)
-                StatWaitSites += $" submit {System.Diagnostics.Stopwatch.GetElapsedTime(submitStarted).TotalMilliseconds:0.0}";
-        }
+        var submitStarted = Stats ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        var presented = Enqueue(new QueuedSubmission(submission.Serial, handles[0], handles[1], count, wait, waitStage, signal, submission.Fence, present, imageIndex, presenter));
+        if (Stats)
+            StatWaitSites += $" submit{(present.IsNull() ? "" : "+present")} {System.Diagnostics.Stopwatch.GetElapsedTime(submitStarted).TotalMilliseconds:0.0}";
         pendingSubmissions.Add(submission);
         Retire(false);
         var beginStarted = Stats ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         BeginSubmission();
         if (Stats)
             StatWaitSites += $" begin {System.Diagnostics.Stopwatch.GetElapsedTime(beginStarted).TotalMilliseconds:0.0}";
+        return presented;
     }
 
     /// <summary>Recycles submissions the GPU has finished; with <paramref name="wait"/>, waits for all of them.</summary>
@@ -390,6 +382,8 @@ internal sealed unsafe partial class VulkanGpu : GpuApi
         {
             var submission = pendingSubmissions[retired];
             var fence = submission.Fence;
+            if (!Submitted(submission.Serial, wait))
+                break;
             if (wait)
                 Device.WaitForFences(new ReadOnlySpan<VkFence>(&fence, 1), true, nint.MaxValue);
             else if (Device.GetFenceStatus(fence) != VkResult.Success)
@@ -425,6 +419,7 @@ internal sealed unsafe partial class VulkanGpu : GpuApi
             if (submission.Serial > serial)
                 continue;
             var fence = submission.Fence;
+            Submitted(submission.Serial, true);
             Device.WaitForFences(new ReadOnlySpan<VkFence>(&fence, 1), true, nint.MaxValue);
             break;
         }
@@ -507,7 +502,8 @@ internal sealed unsafe partial class VulkanGpu : GpuApi
     {
         Submit();
         Retire(true);
-        Device.WaitIdle();
+        WaitIdle();
+        StopSubmitThread();
         SavePipelineCache();
         DisposeProfile();
         DisposeBlitDraw();

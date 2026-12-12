@@ -18,6 +18,10 @@ public sealed partial class EditorApp
     private BuildSetup? buildSetup;
     private readonly ImInputString buildOutputField = new(1024);
     private string buildPlayerMessage = "";
+    // Android.json "versionCode", read when the window opens and after a build changes it (not every frame).
+    private long? shownVersionCode;
+
+    private long AndroidVersionCode() => AndroidSettings()["versionCode"]?.GetValue<long>() ?? 1;
 
     /// <summary>The choices of the last build, kept in the project's editor preferences folder.</summary>
     private sealed class BuildSetup
@@ -28,6 +32,8 @@ public sealed partial class EditorApp
         public List<string> Destinations { get; set; } = [];
         public string OutputDirectory { get; set; } = "";
         public string Profile { get; set; } = "";
+        /// <summary>Raise ProjectSettings/Android.json "versionCode" by one before each Android build.</summary>
+        public bool IncreaseVersionCode { get; set; } = true;
     }
 
     private string BuildSetupPath => Path.Combine(preferences.DirectoryPath, "build-setup.json");
@@ -83,7 +89,10 @@ public sealed partial class EditorApp
     private void BuildPlayerMenuItems()
     {
         if (ImGui.MenuItem(U8.Get(L("Build Player..."))))
+        {
             buildPlayerOpen = true;
+            shownVersionCode = null;
+        }
         var setup = Setup();
         ImGui.BeginDisabled(setup.Platforms.Count == 0 || setup.OutputDirectory.Length == 0 || play != null || playerBuildTask != null || playerCompileRequested);
         if (ImGui.MenuItem("Build Again"u8))
@@ -176,6 +185,22 @@ public sealed partial class EditorApp
                         && (!on ? "Tick " + name + " to build it first." : reason ?? destination.Description) is { Length: > 0 } tip)
                         ImGui.SetTooltip(U8.Get(tip));
                 }
+                if (android && on && androidInstalled)
+                {
+                    shownVersionCode ??= AndroidVersionCode();
+                    ImGui.TextDisabled(U8.Get("Version code " + shownVersionCode));
+                    ImGui.SameLine(0, 24);
+                    var increase = setup.IncreaseVersionCode;
+                    if (ImGui.Checkbox(U8.Get("Increase to " + (shownVersionCode + 1) + " when building"), ref increase))
+                    {
+                        setup.IncreaseVersionCode = increase;
+                        changed = true;
+                    }
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip(googlePlay
+                            ? "Every Google Play upload needs a higher version code; the upload also raises it above the latest one on Google Play."u8
+                            : "Devices only install an update over an older install when its version code is higher."u8);
+                }
                 ImGui.Unindent(28);
             }
 
@@ -257,6 +282,13 @@ public sealed partial class EditorApp
         ImGui.End();
     }
 
+    private void SetAndroidVersionCode(long versionCode)
+    {
+        var settings = AndroidSettings();
+        settings["versionCode"] = versionCode;
+        SaveAndroidSettings(settings);
+    }
+
     /// <summary>Starts a build of the remembered setup: validates every ticked store first, so nothing builds when one is misconfigured.</summary>
     private void StartSetupBuild()
     {
@@ -281,12 +313,29 @@ public sealed partial class EditorApp
         var destinations = AllPublishDestinations().Where(d => UploadedPlatforms(setup, d).Length > 0).ToList();
         var uploads = new List<(string Name, string[] Targets, Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<string>> Upload)>();
         foreach (var destination in destinations)
-        {
             if (destination.Unavailable?.Invoke() is { } reason)
                 throw new InvalidOperationException(destination.Name + ": " + reason);
-            var taken = UploadedPlatforms(setup, destination);
-            uploads.Add((destination.Name, taken, destination.Prepare(taken)));
+        // Raised before the stores prepare, so Google Play starts from it; put back when a store stops the build.
+        long? previousVersionCode = null;
+        if (setup.IncreaseVersionCode && targets.Contains(BuildSupport.AndroidTarget))
+        {
+            previousVersionCode = AndroidVersionCode();
+            SetAndroidVersionCode(previousVersionCode.Value + 1);
         }
+        try
+        {
+            foreach (var destination in destinations)
+            {
+                var taken = UploadedPlatforms(setup, destination);
+                uploads.Add((destination.Name, taken, destination.Prepare(taken)));
+            }
+        }
+        catch when (previousVersionCode is { } previous)
+        {
+            SetAndroidVersionCode(previous);
+            throw;
+        }
+        shownVersionCode = null;
         SaveBuildSetup();
         androidPackageFormat = destinations.Any(d => d.Id == GooglePlayDestinationId) ? "aab" : setup.AndroidFormat;
         var directory = profile != null ? profile.OutputDirectory(setup.OutputDirectory, targets.Length == 1 ? targets[0] : "all") : setup.OutputDirectory;

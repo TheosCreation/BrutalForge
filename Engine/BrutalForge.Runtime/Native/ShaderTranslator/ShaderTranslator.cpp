@@ -281,3 +281,52 @@ BF_EXPORT int bf_shader_compile_vulkan(int count, const char* const* sources, co
     cleanup(program);
     return 1;
 }
+
+#if defined(BF_SHADER_HLSL)
+/// Writes one stage's SPIR-V (from bf_shader_compile_vulkan, its bindings already rewritten by the engine) as HLSL for
+/// Direct3D 12. shaderModel is 60 for Shader Model 6.0 and so on. With flipVertexY the vertex stage negates
+/// gl_Position.y, so images keep OpenGL's bottom-first rows as on Vulkan. Each binding N becomes register N of its kind
+/// (b, t, u, and s for a combined sampler's sampler) in space 0; gl_NumWorkGroups becomes the cbuffer
+/// SPIRV_Cross_NumWorkgroups and gl_BaseVertex/gl_BaseInstance the cbuffer SPIRV_Cross_VertexInfo, which the engine
+/// places itself. Returns the HLSL, or NULL with *error set; free both with bf_shader_translator_free.
+BF_EXPORT char* bf_shader_spirv_to_hlsl(const unsigned* spirv, int words, int shaderModel, int flipVertexY, char** error)
+{
+    if (error != nullptr)
+        *error = nullptr;
+    if (spirv == nullptr || words <= 0)
+        return Fail(error, "No SPIR-V.");
+    spvc_context context = nullptr;
+    if (spvc_context_create(&context) != SPVC_SUCCESS)
+        return Fail(error, "SPIRV-Cross could not start.");
+    std::string result;
+    std::string failure;
+    spvc_parsed_ir ir = nullptr;
+    spvc_compiler compiler = nullptr;
+    spvc_compiler_options options = nullptr;
+    const char* output = nullptr;
+    if (spvc_context_parse_spirv(context, reinterpret_cast<const SpvId*>(spirv), static_cast<size_t>(words), &ir) != SPVC_SUCCESS
+        || spvc_context_create_compiler(context, SPVC_BACKEND_HLSL, ir, SPVC_CAPTURE_MODE_TAKE_OWNERSHIP, &compiler) != SPVC_SUCCESS
+        || spvc_compiler_create_compiler_options(compiler, &options) != SPVC_SUCCESS)
+        failure = spvc_context_get_last_error_string(context);
+    else
+    {
+        spvc_compiler_options_set_uint(options, SPVC_COMPILER_OPTION_HLSL_SHADER_MODEL, static_cast<unsigned>(shaderModel));
+        spvc_compiler_options_set_bool(options, SPVC_COMPILER_OPTION_FLIP_VERTEX_Y, flipVertexY != 0 ? SPVC_TRUE : SPVC_FALSE);
+        spvc_compiler_options_set_bool(options, SPVC_COMPILER_OPTION_HLSL_POINT_SIZE_COMPAT, SPVC_TRUE);
+        spvc_compiler_options_set_bool(options, SPVC_COMPILER_OPTION_HLSL_POINT_COORD_COMPAT, SPVC_TRUE);
+        spvc_compiler_options_set_bool(options, SPVC_COMPILER_OPTION_HLSL_SUPPORT_NONZERO_BASE_VERTEX_BASE_INSTANCE, SPVC_TRUE);
+        // Storage buffers are always UAVs, so a block shared by stages that read and write it has one register kind.
+        spvc_compiler_options_set_bool(options, SPVC_COMPILER_OPTION_HLSL_FORCE_STORAGE_BUFFER_AS_UAV, SPVC_TRUE);
+        spvc_compiler_install_compiler_options(compiler, options);
+        spvc_compiler_hlsl_remap_num_workgroups_builtin(compiler);
+        if (spvc_compiler_compile(compiler, &output) != SPVC_SUCCESS)
+            failure = spvc_context_get_last_error_string(context);
+        else
+            result = output;
+    }
+    spvc_context_destroy(context);
+    if (!failure.empty())
+        return Fail(error, failure);
+    return Copy(result);
+}
+#endif

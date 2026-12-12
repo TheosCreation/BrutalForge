@@ -27,7 +27,7 @@ public static class GraphicsBackendPreference
     /// </summary>
     public static bool Switch(GraphicsBackend backend, string[] restartArgs)
     {
-        if (backend == GraphicsBackend.Vulkan && !VulkanAvailable)
+        if (backend == GraphicsBackend.Vulkan && !VulkanAvailable || backend == GraphicsBackend.Direct3D12 && !Direct3D12Available)
             return false;
         Saved = backend;
         switched = true;
@@ -54,6 +54,25 @@ public static class GraphicsBackendPreference
         }
     }
 
+    private static bool? direct3D12Available;
+
+    /// <summary>True when this system can draw with Direct3D 12 (Windows with a Direct3D 12 GPU; asked once).</summary>
+    public static bool Direct3D12Available => direct3D12Available ??= GraphicsDevice.IsAvailable(GraphicsBackend.Direct3D12);
+
+    /// <summary>The backends this system can draw with, OpenGL first.</summary>
+    public static IReadOnlyList<GraphicsBackend> AvailableBackends
+    {
+        get
+        {
+            var backends = new List<GraphicsBackend> { GraphicsBackend.OpenGl };
+            if (VulkanAvailable)
+                backends.Add(GraphicsBackend.Vulkan);
+            if (Direct3D12Available)
+                backends.Add(GraphicsBackend.Direct3D12);
+            return backends;
+        }
+    }
+
     /// <summary>The saved choice: used from the next start. OpenGL when nothing was saved.</summary>
     public static GraphicsBackend Saved
     {
@@ -62,7 +81,13 @@ public static class GraphicsBackendPreference
             try
             {
                 return File.Exists(SettingsPath) && JsonNode.Parse(File.ReadAllText(SettingsPath))?["Backend"]?.GetValue<string>() is { } name
-                    && name.Equals("vulkan", StringComparison.OrdinalIgnoreCase) ? GraphicsBackend.Vulkan : GraphicsBackend.OpenGl;
+                    ? name.ToLowerInvariant() switch
+                    {
+                        "vulkan" => GraphicsBackend.Vulkan,
+                        "d3d12" => GraphicsBackend.Direct3D12,
+                        _ => GraphicsBackend.OpenGl
+                    }
+                    : GraphicsBackend.OpenGl;
             }
             catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
             {
@@ -77,7 +102,7 @@ public static class GraphicsBackendPreference
                 var pending = SettingsPath + ".pending-" + Guid.NewGuid().ToString("N");
                 try
                 {
-                    File.WriteAllText(pending, new JsonObject { ["Backend"] = value == GraphicsBackend.Vulkan ? "vulkan" : "opengl" }.ToJsonString());
+                    File.WriteAllText(pending, new JsonObject { ["Backend"] = value switch { GraphicsBackend.Vulkan => "vulkan", GraphicsBackend.Direct3D12 => "d3d12", _ => "opengl" } }.ToJsonString());
                     File.Move(pending, SettingsPath, true);
                 }
                 finally

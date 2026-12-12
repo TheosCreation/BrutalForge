@@ -516,6 +516,7 @@ internal sealed unsafe partial class VulkanGpu
 
     private void BeginPass(PassTarget target, PendingClear? clear)
     {
+        ReleasePresent();
         var mask = clear?.Mask ?? 0;
         // Attachments whose contents are undefined (the window's images after a present, as EGL destroys them on swap)
         // are not loaded. Drawing defines them again.

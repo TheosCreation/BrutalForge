@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(BrutalForgeShaderTranslator CXX)
-# libshadertranslator: desktop GLSL -> OpenGL ES GLSL, used by the engine on OpenGL ES (Android). glslang and
-# SPIRV-Cross are linked statically; only bf_shader_* is exported. Sources come from tools/Build-Natives.ps1.
+# libshadertranslator: desktop GLSL -> OpenGL ES GLSL, used by the engine on OpenGL ES (Android), GLSL -> SPIR-V for
+# Vulkan and, on Windows, SPIR-V -> HLSL for Direct3D 12. glslang and SPIRV-Cross are linked statically; only
+# bf_shader_* is exported. Sources come from tools/Build-Natives.ps1.
 set(GLSLANG_SOURCE_DIR "" CACHE PATH "glslang checkout")
 set(SPIRV_CROSS_SOURCE_DIR "" CACHE PATH "SPIRV-Cross checkout")
 set(CMAKE_CXX_STANDARD 17)
@@ -22,7 +23,12 @@ set(SPIRV_CROSS_STATIC ON CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_SHARED OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
-set(SPIRV_CROSS_ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+# HLSL output is only for the Direct3D 12 backend (Windows).
+if(WIN32)
+  set(SPIRV_CROSS_ENABLE_HLSL ON CACHE BOOL "" FORCE)
+else()
+  set(SPIRV_CROSS_ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+endif()
 set(SPIRV_CROSS_ENABLE_MSL OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_CPP OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_REFLECT OFF CACHE BOOL "" FORCE)
@@ -34,6 +40,10 @@ add_subdirectory("${SPIRV_CROSS_SOURCE_DIR}" spirv-cross EXCLUDE_FROM_ALL)
 add_library(shadertranslator SHARED ShaderTranslator.cpp)
 target_include_directories(shadertranslator PRIVATE "${GLSLANG_SOURCE_DIR}" "${SPIRV_CROSS_SOURCE_DIR}")
 target_link_libraries(shadertranslator PRIVATE glslang glslang-default-resource-limits spirv-cross-c spirv-cross-glsl spirv-cross-core)
+if(WIN32)
+  target_link_libraries(shadertranslator PRIVATE spirv-cross-hlsl)
+  target_compile_definitions(shadertranslator PRIVATE BF_SHADER_HLSL=1)
+endif()
 if(NOT MSVC)
   target_compile_options(shadertranslator PRIVATE -fvisibility=hidden)
   target_link_options(shadertranslator PRIVATE -Wl,--exclude-libs,ALL)

@@ -166,7 +166,8 @@ public sealed partial class SceneRenderer
         WorldUniform(Uniform("uPostProcessHdr"), 0);
         // Preserve world depth for guidance and editor selections drawn after the composite. On OpenGL ES and Vulkan it is
         // drawn: a transfer blit would end the render pass (tile-based GPUs then store and reload the whole target).
-        if (ShaderSourceLoader.IsEs || Gpu.Backend == GraphicsBackend.Vulkan)
+        // Direct3D 12 copies depth only between whole resources of one size, so it draws too.
+        if (ShaderSourceLoader.IsEs || Gpu.Backend != GraphicsBackend.OpenGl)
             CopyDepth(source, destination);
         else
         {

@@ -16,3 +16,6 @@ shaders run unchanged on Android. Nobody writes or maintains a separate ES copy 
 
 `tools/Build-Natives.ps1` builds it for every RID. `win-x64` exists so it can be tested on desktop: run a player with
 `BRUTALFORGE_GLES=1` to get an OpenGL ES context, which takes the same path as Android.
+
+On Windows it also writes SPIR-V as HLSL for the Direct3D 12 backend (`bf_shader_spirv_to_hlsl`, used by
+`HlslCompiler`); the SPIRV-Cross HLSL backend is only linked there.

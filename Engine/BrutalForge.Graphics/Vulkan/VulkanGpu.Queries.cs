@@ -126,24 +126,16 @@ internal sealed unsafe partial class VulkanGpu
         if (Queries[query.Id] is not { Slot: >= 0 } item || item.Serial == 0)
             return parameter == QueryResult.ResultAvailable ? 1UL : 0UL;
         var pool = item.Target == QueryTarget.Timestamp ? timestampPool : occlusionPool;
+        // A result is ready once its submission has finished. The slot's own availability is not enough: the slot is reset
+        // at the start of that submission, and until the GPU gets there it still reports the result of its previous use.
+        if (item.Serial > completedSerial && item.Serial < RecordingSerial)
+            Retire(false);
         if (parameter == QueryResult.ResultAvailable)
-        {
-            if (item.Serial >= RecordingSerial)
-                return 0;
-            var values = stackalloc ulong[2];
-            var result = Device.GetQueryPoolResults(pool, item.Slot, 1, new ReadOnlySpan<byte>(values, 16), new ByteSize64(16),
-                VkQueryResultFlags._64Bit | VkQueryResultFlags.WithAvailabilityBit);
-            return result == VkResult.Success && values[1] != 0 ? 1UL : 0UL;
-        }
-        ulong value = 0;
-        // A result the GPU has written is read straight away: its submission's fence may not have signalled yet (the
-        // frame timer's end mark comes just before the present), and waiting for it stalls the next frame.
-        if (item.Serial >= RecordingSerial
-            || Device.GetQueryPoolResults(pool, item.Slot, 1, new ReadOnlySpan<byte>(&value, 8), new ByteSize64(8), VkQueryResultFlags._64Bit) != VkResult.Success)
-        {
+            return item.Serial <= completedSerial ? 1UL : 0UL;
+        if (item.Serial > completedSerial)
             WaitFor(item.Serial);
-            Device.GetQueryPoolResults(pool, item.Slot, 1, new ReadOnlySpan<byte>(&value, 8), new ByteSize64(8), VkQueryResultFlags._64Bit | VkQueryResultFlags.WaitBit);
-        }
+        ulong value = 0;
+        Device.GetQueryPoolResults(pool, item.Slot, 1, new ReadOnlySpan<byte>(&value, 8), new ByteSize64(8), VkQueryResultFlags._64Bit | VkQueryResultFlags.WaitBit);
         if (item.Target == QueryTarget.Timestamp)
             return (ulong)(value * (double)Properties.Limits.TimestampPeriod);
         return item.Target == QueryTarget.SamplesPassed ? value : value != 0 ? 1UL : 0UL;

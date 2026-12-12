@@ -20,6 +20,9 @@ internal sealed class BufferObject
     /// <summary>Written by the GPU (storage buffer, pixel pack, copies): no CPU shadow can stand in for its contents.</summary>
     public bool GpuWritten;
     public byte[]? Shadow;
+    /// <summary>Partial updates or non-invalidating maps showed the buffer needs a CPU shadow; until then a buffer respecified
+    /// whole (<see cref="VulkanGpu.BufferData"/>) is copied once, not twice.</summary>
+    public bool ShadowWanted;
     /// <summary>Texel buffer views by format, for the current storage.</summary>
     public Dictionary<VkFormat, VkBufferView> Views = [];
     /// <summary>A write mapping (<see cref="VulkanGpu.MapBufferRange"/>): CPU memory applied at unmap.</summary>
@@ -121,9 +124,24 @@ internal sealed unsafe partial class VulkanGpu
 
     // ---- Data ----
 
-    private static bool KeepsShadow(BufferObject buffer) => !buffer.GpuWritten
+    /// <summary>Buffers a CPU shadow can stand in for: not GPU-written, and small or updated often.</summary>
+    private static bool ShadowFits(BufferObject buffer) => !buffer.GpuWritten
         && (buffer.Usage is BufferUsageHint.StreamDraw or BufferUsageHint.DynamicDraw or BufferUsageHint.StreamCopy or BufferUsageHint.DynamicCopy
             || buffer.Size <= 256 << 10);
+
+    private static bool KeepsShadow(BufferObject buffer) => buffer.ShadowWanted && ShadowFits(buffer);
+
+    /// <summary>Gives <paramref name="buffer"/> a CPU shadow from its storage, waiting for the GPU's work on it first (once
+    /// per buffer: later updates keep the shadow).</summary>
+    private void WantShadow(BufferObject buffer)
+    {
+        buffer.ShadowWanted = true;
+        if (buffer.Shadow != null || !ShadowFits(buffer) || buffer.Storage.IsNull)
+            return;
+        WaitForBuffer(buffer);
+        buffer.Shadow = new byte[buffer.Storage.Size];
+        new ReadOnlySpan<byte>(buffer.Storage.Mapped, (int)buffer.Size).CopyTo(buffer.Shadow);
+    }
 
     /// <summary>
     /// The storage a buffer of <paramref name="size"/> bytes gets: buffers respecified often (<paramref name="dynamic"/>, such
@@ -150,11 +168,11 @@ internal sealed unsafe partial class VulkanGpu
     /// from earlier renames when one is idle, else new memory. Buffers the CPU reads back (<paramref name="cached"/>: pixel
     /// pack, readback) live in cached memory.
     /// </summary>
-    private void ReplaceStorage(BufferObject buffer, long size, long capacity, bool cached)
+    private void ReplaceStorage(BufferObject buffer, long size, long capacity, BufferMemory kind)
     {
         var old = buffer.Storage;
         var viewsKept = false;
-        if (!old.IsNull && old.Size == capacity && old.Block!.Cached == cached && !old.Block.Dedicated && (buffer.Spares?.Count ?? 0) < 8)
+        if (!old.IsNull && old.Size == capacity && old.Block!.Kind == kind && !old.Block.Dedicated && (buffer.Spares?.Count ?? 0) < 8)
         {
             (buffer.Spares ??= []).Add((old, buffer.Views, buffer.Size, RecordingSerial));
             viewsKept = true;
@@ -163,13 +181,13 @@ internal sealed unsafe partial class VulkanGpu
         {
             buffer.DestroyViews(this);
             FreeLater(old);
-            if (old.IsNull || old.Size != capacity || old.Block!.Cached != cached)
+            if (old.IsNull || old.Size != capacity || old.Block!.Kind != kind)
                 buffer.ReleaseSpares(this);
         }
         buffer.LastUse = 0;
         if (buffer.Spares is { Count: > 0 } spares)
             for (var i = 0; i < spares.Count; i++)
-                if (spares[i].Serial <= completedSerial && spares[i].Storage.Size == capacity && spares[i].Storage.Block!.Cached == cached)
+                if (spares[i].Serial <= completedSerial && spares[i].Storage.Size == capacity && spares[i].Storage.Block!.Kind == kind)
                 {
                     (buffer.Storage, buffer.Views) = (spares[i].Storage, spares[i].Views);
                     // Views cover the size they were made for.
@@ -180,7 +198,7 @@ internal sealed unsafe partial class VulkanGpu
                 }
         if (viewsKept)
             buffer.Views = [];
-        buffer.Storage = capacity > 0 ? AllocateBuffer(capacity, cached) : default;
+        buffer.Storage = capacity > 0 ? AllocateBuffer(capacity, kind) : default;
     }
 
     public override void BufferData(BufferTarget target, nint size, void* data, BufferUsageHint usage)
@@ -189,10 +207,11 @@ internal sealed unsafe partial class VulkanGpu
             return;
         // New storage (OpenGL's orphaning) unless the GPU is done with the current one: what the GPU still reads keeps the
         // old storage until it is done.
-        var readback = usage is BufferUsageHint.StreamRead or BufferUsageHint.StaticRead or BufferUsageHint.DynamicRead;
+        var kind = usage is BufferUsageHint.StreamRead or BufferUsageHint.StaticRead or BufferUsageHint.DynamicRead ? BufferMemory.Cached
+            : BufferMemory.Device;
         var capacity = Capacity(size, Dynamic(usage));
-        if (buffer.LastUse > completedSerial || buffer.Storage.IsNull || buffer.Storage.Size != capacity || buffer.Storage.Block!.Cached != readback)
-            ReplaceStorage(buffer, size, capacity, readback);
+        if (buffer.LastUse > completedSerial || buffer.Storage.IsNull || buffer.Storage.Size != capacity || buffer.Storage.Block!.Kind != kind)
+            ReplaceStorage(buffer, size, capacity, kind);
         else if (buffer.Size != size)
             buffer.DestroyViews(this);
         buffer.Size = size;
@@ -204,7 +223,10 @@ internal sealed unsafe partial class VulkanGpu
             return;
         if (data != null)
         {
-            Buffer.MemoryCopy(data, buffer.Storage.Mapped, size, size);
+            if (Dynamic(usage) && size >= StagedUploadSize && StagesUploads(buffer))
+                StageUpload(buffer, data, size);
+            else
+                Buffer.MemoryCopy(data, buffer.Storage.Mapped, size, size);
             if (buffer.Shadow != null)
                 new ReadOnlySpan<byte>(data, (int)size).CopyTo(buffer.Shadow);
         }
@@ -213,6 +235,32 @@ internal sealed unsafe partial class VulkanGpu
             new Span<byte>(buffer.Storage.Mapped, (int)Math.Min(size, int.MaxValue)).Clear();
             buffer.Shadow?.AsSpan(0, (int)size).Clear();
         }
+    }
+
+    /// <summary>Smallest respecified buffer sent through <see cref="StageUpload"/>.</summary>
+    private const long StagedUploadSize = 64 << 10;
+
+    /// <summary>
+    /// Whether the buffer's memory is video memory the CPU writes across PCIe (desktop GPUs with resizable BAR). There,
+    /// buffers respecified often are written into system memory and copied by the GPU before the submission's draws: the
+    /// CPU writes system memory faster, and the passes still read video memory (reading system memory instead doubled the
+    /// GPU time of a level drawing animated foliage several times a frame). <c>BRUTALFORGE_VULKAN_HOST_BUFFERS=0</c> writes
+    /// them directly; <c>=1</c> puts every buffer in system memory.
+    /// </summary>
+    private bool StagesUploads(BufferObject buffer) => HostBuffers != "0" && !OperatingSystem.IsAndroid() && !buffer.Storage.IsNull
+        && buffer.Storage.Block!.Kind == BufferMemory.Device
+        && (memoryProperties.MemoryTypes[buffer.Storage.Block.MemoryType].PropertyFlags & VkMemoryPropertyFlags.DeviceLocalBit) != 0;
+
+    /// <summary>Copies <paramref name="size"/> bytes into the buffer through system memory and a GPU copy that runs before
+    /// this submission's main commands. The storage is new or idle: nothing recorded so far reads it.</summary>
+    private void StageUpload(BufferObject buffer, void* data, long size)
+    {
+        var staging = AllocateBuffer(size, BufferMemory.Host);
+        FreeLater(staging);
+        Buffer.MemoryCopy(data, staging.Mapped, size, size);
+        var region = new VkBufferCopy { SrcOffset = new ByteSize64((ulong)staging.Offset), DstOffset = new ByteSize64((ulong)buffer.Storage.Offset), Size = new ByteSize64((ulong)size) };
+        UploadCommands.CopyBuffer(staging.Buffer, buffer.Storage.Buffer, new ReadOnlySpan<VkBufferCopy>(&region, 1));
+        buffer.LastUse = RecordingSerial;
     }
 
     public override void BufferSubData(BufferTarget target, nint offset, nint size, void* data)
@@ -228,16 +276,32 @@ internal sealed unsafe partial class VulkanGpu
             return;
         if (buffer.LastUse <= completedSerial)
         {
+            // Idle storage holds the current contents: the shadow (once wanted) starts from it.
+            if (buffer.ShadowWanted && buffer.Shadow == null)
+                WantShadow(buffer);
             data.CopyTo(new Span<byte>(buffer.Storage.Mapped + offset, data.Length));
             if (buffer.Shadow != null)
                 data.CopyTo(buffer.Shadow.AsSpan((int)offset));
             return;
         }
+        // The first partial update of a busy buffer is a GPU copy; a buffer updated that way again gets a shadow (waiting once)
+        // and renames from then on.
+        if (buffer.Shadow == null && ShadowFits(buffer))
+        {
+            if (buffer.ShadowWanted)
+            {
+                // Waits for the GPU, which leaves the storage idle: written directly.
+                WantShadow(buffer);
+                WriteBuffer(buffer, offset, data);
+                return;
+            }
+            buffer.ShadowWanted = true;
+        }
         if (buffer.Shadow != null)
         {
             // Renaming: a fresh copy holds the update; the old storage stays with the work that reads it.
             data.CopyTo(buffer.Shadow.AsSpan((int)offset));
-            ReplaceStorage(buffer, buffer.Size, buffer.Storage.Size, buffer.Storage.Block!.Cached);
+            ReplaceStorage(buffer, buffer.Size, buffer.Storage.Size, buffer.Storage.Block!.Kind);
             buffer.Shadow.AsSpan(0, (int)buffer.Size).CopyTo(new Span<byte>(buffer.Storage.Mapped, (int)buffer.Size));
             return;
         }
@@ -282,8 +346,14 @@ internal sealed unsafe partial class VulkanGpu
             WaitForBuffer(buffer);
             new ReadOnlySpan<byte>(buffer.Storage.Mapped + offset, (int)length).CopyTo(data);
         }
-        else if ((access & (MapAccess.InvalidateRange | MapAccess.InvalidateBuffer)) == 0 && buffer.Shadow != null)
-            buffer.Shadow.AsSpan((int)offset, (int)length).CopyTo(data);
+        else if ((access & (MapAccess.InvalidateRange | MapAccess.InvalidateBuffer)) == 0)
+        {
+            // The mapping keeps what it does not write: it starts from the buffer's contents.
+            if (buffer.Shadow == null)
+                WantShadow(buffer);
+            if (buffer.Shadow != null)
+                buffer.Shadow.AsSpan((int)offset, (int)length).CopyTo(data);
+        }
         buffer.Mapping = (offset, data, (access & MapAccess.Write) != 0);
         mappedPins[buffer] = System.Runtime.InteropServices.GCHandle.Alloc(data, System.Runtime.InteropServices.GCHandleType.Pinned);
         return (void*)mappedPins[buffer].AddrOfPinnedObject();

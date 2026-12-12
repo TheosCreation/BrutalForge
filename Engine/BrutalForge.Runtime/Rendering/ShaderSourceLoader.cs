@@ -31,8 +31,8 @@ public static class ShaderSourceLoader
         {
             if (contextVersion != 0 || !Gpu.IsReady)
                 return contextVersion;
-            // Vulkan compiles desktop GLSL with glslang (Vulkan's relaxed rules), whatever the platform.
-            if (Gpu.Backend == GraphicsBackend.Vulkan)
+            // Vulkan and Direct3D 12 compile desktop GLSL with glslang (Vulkan's relaxed rules), whatever the platform.
+            if (Gpu.Backend is GraphicsBackend.Vulkan or GraphicsBackend.Direct3D12)
                 return contextVersion = 450;
             if (EsVersion != 0)
                 return contextVersion = EsVersion >= 310 ? 430 : 330;

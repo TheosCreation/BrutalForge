@@ -431,6 +431,11 @@ internal sealed unsafe partial class VulkanGpu
         // Sets are kept between frames, by the resources they hold: most draws find theirs.
         if (descriptorCacheGeneration != DescriptorGeneration || cachedDescriptorSets >= MaxCachedDescriptorSets)
             FlushDescriptorSets();
+        if (program.LastSetFlush == descriptorFlushes && program.LastSetKey.AsSpan().SequenceEqual(key))
+        {
+            BindSet(program, program.LastSet, point, offsets);
+            return;
+        }
         if (program.DescriptorSets == null)
             program.DescriptorSets = new(DescriptorKeyComparer.Instance);
         if (program.DescriptorSets.Count == 0)
@@ -443,6 +448,10 @@ internal sealed unsafe partial class VulkanGpu
             WriteDescriptors(program, set);
             lookup[key] = set;
         }
+        if (program.LastSetKey.Length != key.Length)
+            program.LastSetKey = new ulong[key.Length];
+        key.CopyTo(program.LastSetKey);
+        (program.LastSet, program.LastSetFlush) = (set, descriptorFlushes);
         BindSet(program, set, point, offsets);
     }
 

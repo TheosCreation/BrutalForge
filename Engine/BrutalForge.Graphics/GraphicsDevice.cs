@@ -8,7 +8,9 @@ public enum GraphicsBackend
     /// <summary>OpenGL 3.3+ on desktop, OpenGL ES 3.x on Android.</summary>
     OpenGl,
     /// <summary>Vulkan 1.1+ on Windows, Linux and Android.</summary>
-    Vulkan
+    Vulkan,
+    /// <summary>Direct3D 12 (feature level 11.0, Shader Model 6.0) on Windows.</summary>
+    Direct3D12
 }
 
 /// <summary>
@@ -24,12 +26,13 @@ public abstract class GraphicsDevice : IDisposable
     public GlfwWindow? Window { get; private set; }
 
     /// <summary>
-    /// The backend <c>BRUTALFORGE_GRAPHICS</c> names (<c>vulkan</c> or <c>opengl</c>), else <paramref name="fallback"/>.
+    /// The backend <c>BRUTALFORGE_GRAPHICS</c> names (<c>vulkan</c>, <c>d3d12</c> or <c>opengl</c>), else <paramref name="fallback"/>.
     /// </summary>
     public static GraphicsBackend PreferredBackend(GraphicsBackend fallback = GraphicsBackend.OpenGl)
         => Environment.GetEnvironmentVariable("BRUTALFORGE_GRAPHICS")?.Trim().ToLowerInvariant() switch
         {
             "vulkan" or "vk" => GraphicsBackend.Vulkan,
+            "d3d12" or "dx12" or "direct3d12" or "direct3d" => GraphicsBackend.Direct3D12,
             "opengl" or "gl" or "gles" => GraphicsBackend.OpenGl,
             _ => fallback
         };
@@ -40,7 +43,7 @@ public abstract class GraphicsDevice : IDisposable
     /// </summary>
     public static void PrepareWindowHints(GraphicsBackend backend)
     {
-        if (backend == GraphicsBackend.Vulkan)
+        if (backend is GraphicsBackend.Vulkan or GraphicsBackend.Direct3D12)
             Glfw.WindowHint(GlfwWindowHint.ClientApi, Glfw.Constants.GLFW_NO_API);
     }
 
@@ -53,6 +56,8 @@ public abstract class GraphicsDevice : IDisposable
         GraphicsDevice device = backend switch
         {
             GraphicsBackend.Vulkan => Vulkan.VulkanGraphicsDevice.ForGlfw(window),
+            GraphicsBackend.Direct3D12 when OperatingSystem.IsWindows() => D3D12.D3D12GraphicsDevice.ForGlfw(window),
+            GraphicsBackend.Direct3D12 => throw new PlatformNotSupportedException("Direct3D 12 is only available on Windows."),
             _ => new OpenGl.OpenGlGraphicsDevice(window)
         };
         device.Window = window;
@@ -73,6 +78,14 @@ public abstract class GraphicsDevice : IDisposable
 
     /// <summary>The device <see cref="Gpu"/> draws with now.</summary>
     public static GraphicsDevice? Current { get; private set; }
+
+    /// <summary>True when <paramref name="backend"/> can draw on this system (GLFW must be initialised to ask about Vulkan).</summary>
+    public static bool IsAvailable(GraphicsBackend backend) => backend switch
+    {
+        GraphicsBackend.Vulkan => Glfw.VulkanSupported(),
+        GraphicsBackend.Direct3D12 => OperatingSystem.IsWindows() && D3D12.D3D12GraphicsDevice.Available,
+        _ => true
+    };
 
     /// <summary>Makes <see cref="Gpu"/> draw with this device, into this window.</summary>
     public virtual void MakeCurrent() => Current = this;

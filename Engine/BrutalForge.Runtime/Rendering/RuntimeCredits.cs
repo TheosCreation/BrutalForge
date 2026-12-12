@@ -12,8 +12,6 @@ public static class RuntimeCredits
     public static void Open() => open = true;
     public static void Draw()
     {
-        if (ImGui.IsKeyPressed(ImGuiKey.F12, false))
-            open = !open;
         if (!open)
             return;
         ImGui.SetNextWindowSize(new float2(840, 550), ImGuiCond.FirstUseEver);

@@ -15,7 +15,7 @@ internal sealed class ShaderObject
 /// A linked program: SPIR-V modules, one descriptor set layout for all its resources, and the CPU copy of each stage's
 /// loose uniforms (the default uniform block), uploaded per draw when changed.
 /// </summary>
-internal sealed partial class ProgramObject
+internal partial class ProgramObject
 {
     public readonly List<uint> Attached = [];
     public bool Linked, IsCompute;
@@ -52,6 +52,11 @@ internal sealed partial class ProgramObject
     public Binding[] Bindings = [];
     /// <summary>Descriptor sets made for this program, by the resources they hold (see <see cref="VulkanGpu.FlushDescriptorSets"/>).</summary>
     public Dictionary<ulong[], VkDescriptorSet>? DescriptorSets;
+    /// <summary>The set the last draw or dispatch with this program found, and its key: most draws repeat it, and comparing
+    /// the key costs less than hashing it.</summary>
+    public ulong[] LastSetKey = [];
+    public VkDescriptorSet LastSet;
+    public long LastSetFlush = -1;
     /// <summary>Texture unit of each sampler (array element), as set through the sampler uniforms.</summary>
     public int[] SamplerUnits = [];
 
@@ -64,6 +69,8 @@ internal sealed partial class ProgramObject
         public bool Dirty = true;
         public Allocation Uploaded;
         public ulong UploadedSerial;
+        /// <summary>Direct3D 12: the GPU address of the uploaded copy.</summary>
+        public ulong D3D12Address;
     }
     public Block[] Blocks = [];
 
@@ -93,73 +100,10 @@ internal sealed partial class ProgramObject
         Layout = default;
         // Sets made with the old layout stay in their pools until the cache is flushed.
         DescriptorSets?.Clear();
+        LastSetKey = [];
+        LastSet = default;
+        LastSetFlush = -1;
         gpu.ForgetPipelines(this);
-    }
-}
-
-internal sealed unsafe partial class VulkanGpu
-{
-    public override GpuShader CreateShader(ShaderType type) => new(Shaders.Add(new ShaderObject { Type = type }));
-    public override void ShaderSource(GpuShader shader, string source)
-    {
-        if (Shaders[shader.Id] is { } item)
-            item.Source = source;
-    }
-    // Stages compile together when their program links (Vulkan's relaxed rules match stage interfaces by name then).
-    public override void CompileShader(GpuShader shader) { }
-    public override ShaderType GetShaderType(GpuShader shader) => Shaders[shader.Id]?.Type ?? ShaderType.Vertex;
-    public override void DeleteShader(GpuShader shader) => Shaders.Remove(shader.Id);
-
-    public override GpuProgram CreateProgram() => new(Programs.Add(new ProgramObject()));
-    public override void AttachShader(GpuProgram program, GpuShader shader) => Programs[program.Id]?.Attached.Add(shader.Id);
-
-    public override void DeleteProgram(GpuProgram program)
-    {
-        if (Programs[program.Id] is { } item)
-            item.Destroy(this);
-        Programs.Remove(program.Id);
-        if (CurrentProgramId == program.Id)
-            CurrentProgramId = 0;
-    }
-
-    public override void UseProgram(GpuProgram program) => CurrentProgramId = program.Id;
-    public override GpuProgram CurrentProgram => new(CurrentProgramId);
-
-    public override int GetProgram(GpuProgram program, ProgramParameter parameter)
-    {
-        var item = Programs[program.Id];
-        return parameter switch
-        {
-            ProgramParameter.LinkStatus or ProgramParameter.ValidateStatus => item?.Linked == true ? 1 : 0,
-            ProgramParameter.InfoLogLength => (item?.Log.Length ?? 0) + 1,
-            ProgramParameter.ActiveUniforms => item?.LocationsByName.Count ?? 0,
-            ProgramParameter.ActiveUniformMaxLength => (item?.LocationsByName.Keys.DefaultIfEmpty("").Max(name => name.Length) ?? 0) + 1,
-            ProgramParameter.ActiveAttributes => item?.Inputs.Length ?? 0,
-            _ => 0
-        };
-    }
-
-    public override void LinkProgram(GpuProgram program)
-    {
-        if (Programs[program.Id] is not { } item)
-            return;
-        var stages = item.Attached.Select(id => Shaders[id]).Where(shader => shader != null).Select(shader => (shader!.Type, shader.Source))
-            .OrderBy(stage => stage.Type == ShaderType.Vertex ? 0 : stage.Type == ShaderType.Fragment ? 2 : 1).ToArray();
-        uint[][] spirv;
-        try
-        {
-            spirv = SpirvCompiler.Compile(stages);
-        }
-        catch (GpuShaderException error)
-        {
-            item.Linked = false;
-            item.Log = error.Message;
-            throw;
-        }
-        if (item.Linked)
-            item.Destroy(this);
-        Link(item, stages, spirv.Select(words => (uint[])words.Clone()).ToArray());
-        item.Version++;
     }
 
     [GeneratedRegex(@"layout\s*\(([^)]*)\)\s*(?:(?:readonly|writeonly|coherent|restrict|volatile|highp|mediump|lowp|flat)\s+)*(uniform|buffer)\s+(?:(?:readonly|writeonly|coherent|restrict|volatile|highp|mediump|lowp)\s+)*(\w+)\s+(\w+)?")]
@@ -205,8 +149,14 @@ internal sealed unsafe partial class VulkanGpu
     private static bool IsTypeName(string word) => word.Contains("sampler") || word.Contains("image") || word.StartsWith("atomic_uint", StringComparison.Ordinal)
         || word is "float" or "int" or "uint" or "bool" or "vec2" or "vec3" or "vec4" or "mat4" or "mat3";
 
-    private void Link(ProgramObject program, (ShaderType Type, string Source)[] stages, uint[][] spirv)
+    /// <summary>
+    /// Reads what the stages bind and lays the program out as one descriptor set (binding i = <see cref="Bindings"/>[i]),
+    /// rewriting the SPIR-V's bindings and stage input locations; fills the uniform locations and blocks. Returns the
+    /// reflections, whose words are the stages' final SPIR-V.
+    /// </summary>
+    public SpirvReflection[] Reflect((ShaderType Type, string Source)[] stages, uint[][] spirv)
     {
+        var program = this;
         var explicitBindings = ExplicitBindings(stages.Select(stage => stage.Source));
         var reflections = spirv.Select(words => new SpirvReflection(words)).ToArray();
         // OpenGL matches a stage's inputs to the previous stage's outputs by name: give each input its output's location.
@@ -335,65 +285,15 @@ internal sealed unsafe partial class VulkanGpu
                 else
                     program.LocationsByName[$"{name}[{element}]"] = location;
             }
-        // Modules and layouts.
-        program.Modules = new VkShaderModule[spirv.Length];
-        for (var s = 0; s < spirv.Length; s++)
-            fixed (uint* words = reflections[s].Words)
-            {
-                var info = new VkShaderModuleCreateInfo { CodeSize = new ByteSize64((ulong)reflections[s].Words.Length * 4), Code = (int*)words };
-                program.Modules[s] = Device.CreateShaderModule(in info, null);
-            }
-        var layoutBindings = new VkDescriptorSetLayoutBinding[bindings.Count];
-        for (var i = 0; i < bindings.Count; i++)
-            layoutBindings[i] = new VkDescriptorSetLayoutBinding
-            {
-                Binding = i,
-                DescriptorType = DescriptorType(bindings[i].Kind),
-                DescriptorCount = bindings[i].Count,
-                StageFlags = bindings[i].Stages
-            };
-        fixed (VkDescriptorSetLayoutBinding* pointer = layoutBindings)
-        {
-            var info = new VkDescriptorSetLayoutCreateInfo { BindingCount = layoutBindings.Length, Bindings = pointer };
-            program.SetLayout = Device.CreateDescriptorSetLayout(in info, null);
-        }
-        var setLayout = program.SetLayout;
-        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout };
-        program.Layout = Device.CreatePipelineLayout(in layoutInfo, null);
-        program.Linked = true;
-        program.Log = "";
+        return reflections;
     }
 
     /// <summary>What a resource is called in the source; the same resource in two stages is one binding.</summary>
     private static string ResourceName(SpirvResource resource)
         => resource.Kind is SpirvResourceKind.UniformBuffer or SpirvResourceKind.StorageBuffer && resource.BlockName.Length > 0 ? resource.BlockName : resource.Name;
 
-    internal static VkDescriptorType DescriptorType(SpirvResourceKind kind) => kind switch
-    {
-        SpirvResourceKind.DefaultUniforms => VkDescriptorType.UniformBufferDynamic,
-        SpirvResourceKind.UniformBuffer => VkDescriptorType.UniformBuffer,
-        SpirvResourceKind.StorageBuffer => VkDescriptorType.StorageBuffer,
-        SpirvResourceKind.TexelBuffer => VkDescriptorType.UniformTexelBuffer,
-        SpirvResourceKind.StorageImage => VkDescriptorType.StorageImage,
-        SpirvResourceKind.StorageTexelBuffer => VkDescriptorType.StorageTexelBuffer,
-        _ => VkDescriptorType.CombinedImageSampler
-    };
 
-    public override int GetUniformLocation(GpuProgram program, string name)
-    {
-        if (Programs[program.Id] is not { } item)
-            return -1;
-        if (item.LocationsByName.TryGetValue(name, out var location))
-            return location;
-        // "name[i]" past the declared elements, or a struct path the block flattened differently.
-        return -1;
-    }
-
-    // ---- Uniform values ----
-
-    private static int ScalarSize(UniformType type) => 4;
-
-    private static (int Components, int Columns, bool Integer) Shape(UniformType type) => type switch
+    internal static (int Components, int Columns, bool Integer) Shape(UniformType type) => type switch
     {
         UniformType.Int or UniformType.UInt => (1, 1, true),
         UniformType.Int2 or UniformType.UInt2 => (2, 1, true),
@@ -408,10 +308,11 @@ internal sealed unsafe partial class VulkanGpu
         _ => (4, 4, false)
     };
 
-    public override void SetUniform(uint program, int location, UniformType type, int count, void* data, bool transpose = false)
+    /// <summary>Sets <paramref name="count"/> values from <paramref name="location"/> (see <see cref="GpuApi.SetUniform"/>).</summary>
+    public unsafe void SetUniform(int location, UniformType type, int count, void* data, bool transpose)
     {
-        var item = Programs[program == 0 ? CurrentProgramId : program];
-        if (item == null || location < 0 || location >= item.Locations.Count)
+        var item = this;
+        if (location < 0 || location >= item.Locations.Count)
             return;
         var (components, columns, integer) = Shape(type);
         var valueSize = components * columns * 4;
@@ -469,10 +370,11 @@ internal sealed unsafe partial class VulkanGpu
         }
     }
 
-    public override void GetUniform(uint program, int location, UniformType type, void* data)
+    /// <summary>Reads the value at <paramref name="location"/> (see <see cref="GpuApi.GetUniform"/>).</summary>
+    public unsafe void GetUniform(int location, UniformType type, void* data)
     {
-        var item = Programs[program == 0 ? CurrentProgramId : program];
-        if (item == null || location < 0 || location >= item.Locations.Count)
+        var item = this;
+        if (location < 0 || location >= item.Locations.Count)
             return;
         var target = item.Locations[location][0];
         if (target.Sampler >= 0)
@@ -496,4 +398,130 @@ internal sealed unsafe partial class VulkanGpu
                 Buffer.MemoryCopy(blockData + offset, data, components * columns * 4, Math.Min(size, components * 4));
         }
     }
+}
+
+internal sealed unsafe partial class VulkanGpu
+{
+    public override GpuShader CreateShader(ShaderType type) => new(Shaders.Add(new ShaderObject { Type = type }));
+    public override void ShaderSource(GpuShader shader, string source)
+    {
+        if (Shaders[shader.Id] is { } item)
+            item.Source = source;
+    }
+    // Stages compile together when their program links (Vulkan's relaxed rules match stage interfaces by name then).
+    public override void CompileShader(GpuShader shader) { }
+    public override ShaderType GetShaderType(GpuShader shader) => Shaders[shader.Id]?.Type ?? ShaderType.Vertex;
+    public override void DeleteShader(GpuShader shader) => Shaders.Remove(shader.Id);
+
+    public override GpuProgram CreateProgram() => new(Programs.Add(new ProgramObject()));
+    public override void AttachShader(GpuProgram program, GpuShader shader) => Programs[program.Id]?.Attached.Add(shader.Id);
+
+    public override void DeleteProgram(GpuProgram program)
+    {
+        if (Programs[program.Id] is { } item)
+            item.Destroy(this);
+        Programs.Remove(program.Id);
+        if (CurrentProgramId == program.Id)
+            CurrentProgramId = 0;
+    }
+
+    public override void UseProgram(GpuProgram program) => CurrentProgramId = program.Id;
+    public override GpuProgram CurrentProgram => new(CurrentProgramId);
+
+    public override int GetProgram(GpuProgram program, ProgramParameter parameter)
+    {
+        var item = Programs[program.Id];
+        return parameter switch
+        {
+            ProgramParameter.LinkStatus or ProgramParameter.ValidateStatus => item?.Linked == true ? 1 : 0,
+            ProgramParameter.InfoLogLength => (item?.Log.Length ?? 0) + 1,
+            ProgramParameter.ActiveUniforms => item?.LocationsByName.Count ?? 0,
+            ProgramParameter.ActiveUniformMaxLength => (item?.LocationsByName.Keys.DefaultIfEmpty("").Max(name => name.Length) ?? 0) + 1,
+            ProgramParameter.ActiveAttributes => item?.Inputs.Length ?? 0,
+            _ => 0
+        };
+    }
+
+    public override void LinkProgram(GpuProgram program)
+    {
+        if (Programs[program.Id] is not { } item)
+            return;
+        var stages = item.Attached.Select(id => Shaders[id]).Where(shader => shader != null).Select(shader => (shader!.Type, shader.Source))
+            .OrderBy(stage => stage.Type == ShaderType.Vertex ? 0 : stage.Type == ShaderType.Fragment ? 2 : 1).ToArray();
+        uint[][] spirv;
+        try
+        {
+            spirv = SpirvCompiler.Compile(stages);
+        }
+        catch (GpuShaderException error)
+        {
+            item.Linked = false;
+            item.Log = error.Message;
+            throw;
+        }
+        if (item.Linked)
+            item.Destroy(this);
+        Link(item, stages, spirv.Select(words => (uint[])words.Clone()).ToArray());
+        item.Version++;
+    }
+
+    private void Link(ProgramObject program, (ShaderType Type, string Source)[] stages, uint[][] spirv)
+    {
+        var reflections = program.Reflect(stages, spirv);
+        var bindings = program.Bindings;
+        // Modules and layouts.
+        program.Modules = new VkShaderModule[spirv.Length];
+        for (var s = 0; s < spirv.Length; s++)
+            fixed (uint* words = reflections[s].Words)
+            {
+                var info = new VkShaderModuleCreateInfo { CodeSize = new ByteSize64((ulong)reflections[s].Words.Length * 4), Code = (int*)words };
+                program.Modules[s] = Device.CreateShaderModule(in info, null);
+            }
+        var layoutBindings = new VkDescriptorSetLayoutBinding[bindings.Length];
+        for (var i = 0; i < bindings.Length; i++)
+            layoutBindings[i] = new VkDescriptorSetLayoutBinding
+            {
+                Binding = i,
+                DescriptorType = DescriptorType(bindings[i].Kind),
+                DescriptorCount = bindings[i].Count,
+                StageFlags = bindings[i].Stages
+            };
+        fixed (VkDescriptorSetLayoutBinding* pointer = layoutBindings)
+        {
+            var info = new VkDescriptorSetLayoutCreateInfo { BindingCount = layoutBindings.Length, Bindings = pointer };
+            program.SetLayout = Device.CreateDescriptorSetLayout(in info, null);
+        }
+        var setLayout = program.SetLayout;
+        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout };
+        program.Layout = Device.CreatePipelineLayout(in layoutInfo, null);
+        program.Linked = true;
+        program.Log = "";
+    }
+
+    internal static VkDescriptorType DescriptorType(SpirvResourceKind kind) => kind switch
+    {
+        SpirvResourceKind.DefaultUniforms => VkDescriptorType.UniformBufferDynamic,
+        SpirvResourceKind.UniformBuffer => VkDescriptorType.UniformBuffer,
+        SpirvResourceKind.StorageBuffer => VkDescriptorType.StorageBuffer,
+        SpirvResourceKind.TexelBuffer => VkDescriptorType.UniformTexelBuffer,
+        SpirvResourceKind.StorageImage => VkDescriptorType.StorageImage,
+        SpirvResourceKind.StorageTexelBuffer => VkDescriptorType.StorageTexelBuffer,
+        _ => VkDescriptorType.CombinedImageSampler
+    };
+
+    public override int GetUniformLocation(GpuProgram program, string name)
+    {
+        if (Programs[program.Id] is not { } item)
+            return -1;
+        if (item.LocationsByName.TryGetValue(name, out var location))
+            return location;
+        // "name[i]" past the declared elements, or a struct path the block flattened differently.
+        return -1;
+    }
+
+    public override void SetUniform(uint program, int location, UniformType type, int count, void* data, bool transpose = false)
+        => Programs[program == 0 ? CurrentProgramId : program]?.SetUniform(location, type, count, data, transpose);
+
+    public override void GetUniform(uint program, int location, UniformType type, void* data)
+        => Programs[program == 0 ? CurrentProgramId : program]?.GetUniform(location, type, data);
 }

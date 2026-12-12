@@ -146,8 +146,9 @@ internal sealed unsafe class VulkanSwapchain
             return;
         if (VulkanGpu.Stats)
             gpu.StatWaitSites += " swapchain-remade";
-        gpu.Device.WaitIdle();
+        gpu.WaitIdle();
         gpu.Retire(true);
+        PresentOutOfDate = false;
         try
         {
             RecreateSwapchain();
@@ -282,7 +283,7 @@ internal sealed unsafe class VulkanSwapchain
     {
         if (RecreateSurface == null)
             return;
-        gpu.Device.WaitIdle();
+        gpu.WaitIdle();
         gpu.Retire(true);
         gpu.PendingWait = default;
         DestroySemaphores();
@@ -305,6 +306,11 @@ internal sealed unsafe class VulkanSwapchain
         {
             gpu.Submit();
             return;
+        }
+        if (acquiredImage < 0 && PresentOutOfDate)
+        {
+            PresentOutOfDate = false;
+            stale = true;
         }
         // Compared with the size the swapchain was made for: the surface's own extent can differ (rotated displays), and
         // remaking the swapchain waits for the GPU to go idle.
@@ -357,23 +363,11 @@ internal sealed unsafe class VulkanSwapchain
         Color!.ContentsUndefined = Depth!.ContentsUndefined = true;
         var signal = finished[index];
         gpu.ProfileFrameEnd();
-        gpu.Submit(wait, signal, VkPipelineStageFlags.ColorAttachmentOutputBit);
-        var chain = swapchain;
-        var present = new VkPresentInfoKHR { WaitSemaphoreCount = 1, WaitSemaphores = &signal, SwapchainCount = 1, Swapchains = &chain, ImageIndices = &index };
-        var presentStarted = VulkanGpu.Stats ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var presentCpuStarted = VulkanGpu.Stats ? ThreadCpuMilliseconds() : 0;
-        VkResult presented;
-        try
-        {
-            presented = gpu.Queue.PresentKHR(present);
-        }
-        catch (VkResultError)
-        {
-            // The surface went away (Android pausing); SurfaceLost makes a new one.
-            presented = VkResult.ErrorOutOfDateKHR;
-        }
+        // Submitted and presented on the submit thread where there is one.
+        var presented = gpu.Submit(wait, signal, VkPipelineStageFlags.ColorAttachmentOutputBit, swapchain, index, this);
         if (VulkanGpu.Stats)
-            gpu.StatWaitSites += $" present {System.Diagnostics.Stopwatch.GetElapsedTime(presentStarted).TotalMilliseconds:0.0} (cpu {ThreadCpuMilliseconds() - presentCpuStarted:0.0})";
+            gpu.StatWaitSites += $" (cpu {ThreadCpuMilliseconds() - presentCpuStarted:0.0})";
         // Only out-of-date remakes the swapchain. Android reports SUBOPTIMAL whenever the pre-transform does not match the
         // display's (the compositor then turns the image), which a remake would not change, and each remake waits for the GPU.
         if (presented is VkResult.ErrorOutOfDateKHR)
@@ -400,12 +394,24 @@ internal sealed unsafe class VulkanSwapchain
         return ClockGetTime(3, out var time) == 0 ? time.Seconds * 1e3 + time.Nanoseconds / 1e6 : 0;
     }
 
+    /// <summary>A present on the submit thread found the swapchain out of date: it is remade before the next image.</summary>
+    internal volatile bool PresentOutOfDate;
+
     /// <summary>Acquires the next image; a lost surface (Android pausing) comes back as an error result, not an exception.</summary>
     private VkResult Acquire(VkSemaphore semaphore, out int index)
     {
         try
         {
             var started = VulkanGpu.Stats ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            // The swapchain is the submit thread's while it presents; an out-of-date present remakes it first.
+            gpu.WaitForPresents();
+            if (PresentOutOfDate)
+            {
+                PresentOutOfDate = false;
+                stale = true;
+                index = -1;
+                return VkResult.ErrorOutOfDateKHR;
+            }
             var result = gpu.Device.AcquireNextImageKHR(swapchain, nint.MaxValue, semaphore, default, out index);
             if (VulkanGpu.Stats)
                 gpu.StatWaitSites += $" acquire {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0.0}";
@@ -427,7 +433,7 @@ internal sealed unsafe class VulkanSwapchain
 
     public void Dispose()
     {
-        gpu.Device.WaitIdle();
+        gpu.WaitIdle();
         gpu.PendingWait = default;
         DestroySemaphores();
         presenter.Dispose();

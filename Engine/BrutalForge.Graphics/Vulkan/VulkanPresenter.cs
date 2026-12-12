@@ -203,7 +203,7 @@ internal sealed unsafe class VulkanPresenter(VulkanGpu gpu) : IDisposable
             // Only when the window's image was remade (resizes): wait until no frame uses the old sets.
             if (!pool.IsNull())
             {
-                Device.WaitIdle();
+                gpu.WaitIdle();
                 Device.DestroyDescriptorPool(pool, null);
             }
             sets.Clear();
