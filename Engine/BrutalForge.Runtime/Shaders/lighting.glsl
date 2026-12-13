@@ -201,8 +201,10 @@ vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNo
     return vec4(applyFog(uPostProcessHdr ? lit + emission : vec3(1.0) - exp(-(lit + emission) * uExposure), position), alpha);
 #else
     vec3 toEye = uEye - position;
+    // The direction the surface is seen from: an orthographic view sees every point along -uForward, whatever the eye.
+    vec3 viewDirection = uOrthographic ? -uForward : toEye;
     vec3 normal = normalize(surfaceNormal);
-    if (dot(normal, toEye) < 0.0) normal = -normal;
+    if (dot(normal, viewDirection) < 0.0) normal = -normal;
     if (retro) {
         vec3 quantized = floor(normal * 16.0) / 16.0;
         if (dot(quantized,quantized)>0.0001) normal = normalize(quantized);
@@ -220,7 +222,7 @@ vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNo
 #ifdef SHADING_PER_VERTEX
     DirectLight direct = DirectLight(vSunLight, vSunSpecular, vLocalLight, vLocalSpecular);
 #else
-    DirectLight direct = directLighting(position, normal, toEye / distanceToEye);
+    DirectLight direct = directLighting(position, normal, uOrthographic ? -uForward : toEye / distanceToEye);
 #endif
     // Lightmapped surfaces hold a Mixed sun and its shadows already: no shadow maps for them.
     bool realtimeSun = !baked || !uSunBaked;
@@ -258,7 +260,7 @@ vec4 shadeWorld(vec3 base,vec3 emission,float alpha,vec3 position,vec3 surfaceNo
     if (uLighting && uReflectionProbeCount > 0 && surfaceSmoothness > 0.001) {
         // Not physically based: the shading model's light stays, and the reflection is mixed in by smoothness, rising
         // towards grazing angles (Schlick's Fresnel curve).
-        vec3 view = -toEye / distanceToEye;
+        vec3 view = uOrthographic ? uForward : -toEye / distanceToEye;
         float fresnel = pow(1.0 - clamp(dot(normal, -view), 0.0, 1.0), 5.0);
         float amount = surfaceSmoothness * mix(0.3, 1.0, fresnel) * uReflectionIntensity;
         vec3 reflection = probeReflection(position, normal, reflect(view, normal), surfaceSmoothness);

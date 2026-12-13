@@ -17,6 +17,8 @@ internal sealed class UserPreferences
     public bool RememberScene = true, ShowGrid = true, AutoCompileOnFocus = true, CompileOnSave;
     /// <summary>The Scene view mode: Lit, Unlit or Wireframe (<see cref="BrutalForge.Runtime.Rendering.SceneViewMode"/>).</summary>
     public string SceneViewMode = "Lit";
+    /// <summary>The edit-mode Game view's shot size, such as "3840x1240"; empty fills the panel (Free Aspect).</summary>
+    public string GamePreviewSize = "";
     /// <summary>Platform the Play player runs: Auto, None, or a platform plugin's name such as Steam or Epic (Project &gt; Play Platform).</summary>
     public string PlayPlatform = BrutalForge.Runtime.Plugins.PlatformServices.Automatic;
     public bool RenderDocEnabled;

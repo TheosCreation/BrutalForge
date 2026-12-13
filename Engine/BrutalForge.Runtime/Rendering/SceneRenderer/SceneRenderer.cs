@@ -682,6 +682,7 @@ public sealed partial class SceneRenderer
         Matrix("uViewProjection", viewProjection);
         WorldUniform(Uniform("uEye"), (eye));
         WorldUniform(Uniform("uForward"), (forward));
+        WorldUniform(Uniform("uOrthographic"), projection.M34 == 0 ? 1 : 0);
         WorldUniform(Uniform("uLighting"), Lighting ? 1 : 0);
         // Lightmaps hold full-strength sun shadows; the world shader lightens them to the pipeline's strength.
         WorldUniform(Uniform("uBakedShadowStrength"), float.IsFinite(Pipeline.ShadowStrength) ? Math.Clamp(Pipeline.ShadowStrength, 0, 1) : 1);
@@ -1027,6 +1028,14 @@ public sealed partial class SceneRenderer
         if (skyVao.Id == 0)
             skyVao = GenVertexArray();
         view.M41 = view.M42 = view.M43 = 0;
+        // An orthographic view casts parallel rays, so every pixel would sample one sky direction: look up the sky as a
+        // perspective view of the same aspect instead.
+        if (projection.M34 == 0 && projection.M11 != 0)
+        {
+            projection = float4x4.CreatePerspectiveFieldOfView(60 * MathF.PI / 180, projection.M22 / projection.M11, .04f, 3000);
+            projection.M33 = 2 * projection.M33 - projection.M34;
+            projection.M43 = 2 * projection.M43 - projection.M44;
+        }
         float4x4.Invert(view * projection, out float4x4 inverse);
         skyProgram.Use();
         skyProgram.Uniform(skyUniforms.InverseViewProjection, (inverse));

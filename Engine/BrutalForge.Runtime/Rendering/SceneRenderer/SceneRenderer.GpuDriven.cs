@@ -355,7 +355,9 @@ public sealed partial class SceneRenderer
         var changed = false;
         for (var i = 0; i < pool.Sources.Length; i++)
         {
-            var visible = BatchUnchanged(pool.Sources[i], world) ? 1u : 0u;
+            // A batch split for editing (Unbatch) is drawn by its per-entity meshes; drawing the pool's copy too would
+            // leave a stale pose in view and in the shadow map.
+            var visible = pool.Sources[i].Unbatched == null && BatchUnchanged(pool.Sources[i], world) ? 1u : 0u;
             changed |= pool.BatchVisible[i] != visible;
             pool.BatchVisible[i] = visible;
         }

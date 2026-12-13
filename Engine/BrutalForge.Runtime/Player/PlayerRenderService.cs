@@ -28,7 +28,7 @@ public sealed class SceneCameraView(SceneSimulation world) : IPlayerView
 {
     private SceneGeometry? scene;
     private AssetNode? entity;
-    private float fieldOfView;
+    private float fieldOfView, orthographicHeight;
 
     public RenderCamera? GetCamera(PlayerFrame frame)
     {
@@ -38,11 +38,20 @@ public sealed class SceneCameraView(SceneSimulation world) : IPlayerView
             entity = scene?.GameData?.Descendants("entity").FirstOrDefault(e => GameComponentData.Find(e, "Engine.Camera") is { } camera
                 && camera.Boolean("m_Enabled", true) && e.AncestorsAndSelf("entity").All(a => (bool?)a.Property("active") != false));
             fieldOfView = GameComponentData.Find(entity, "Engine.Camera")?.Number("field of view", 80) ?? 80;
+            // Native Camera components carry the projection; imported ones read as perspective.
+            orthographicHeight = 0;
+            if (entity?.Children("component").FirstOrDefault(c => (string?)c.Property("type") == "Engine.Camera") is { } component)
+            {
+                var settings = ComponentDocument.Load<Camera>(component);
+                if (component.Children().Any(f => (string?)f.Property("name") == "fov"))
+                    fieldOfView = settings.FieldOfView;
+                orthographicHeight = settings.OrthographicHeight;
+            }
         }
         if (entity == null)
             return null;
         var pose = scene?.RuntimeState is { } state && (string?)entity.Property("id") is { } id ? state.RuntimeWorld(id) : SceneRuntimeState.NativeWorld(entity);
-        return new(pose.Translation, float3.Normalize(float3.TransformNormal(-float3.UnitZ, pose)), float3.UnitY, fieldOfView);
+        return new(pose.Translation, float3.Normalize(float3.TransformNormal(-float3.UnitZ, pose)), float3.Normalize(float3.TransformNormal(float3.UnitY, pose)), fieldOfView, orthographicHeight);
     }
 }
 

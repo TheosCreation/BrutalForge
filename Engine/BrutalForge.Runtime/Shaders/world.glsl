@@ -26,6 +26,9 @@ flat out float vParticleTrail;
 uniform mat4 uViewProjection;
 uniform mat4 uModel;
 uniform vec3 uEye;
+// An orthographic view looks along uForward everywhere: the eye point gives no view direction.
+uniform vec3 uForward;
+uniform bool uOrthographic;
 uniform float uVertexResolution;
 out vec3 vPosition;
 out vec3 vLocalPosition;
@@ -153,7 +156,7 @@ void main() {
 #ifdef SHADING_PER_VERTEX
     lightingBakedSurface = uBakedLighting;
     vec3 lightNormal = shadingNormal(normalize(vNormal), vPosition);
-    vec3 toEye = normalize(uEye - vPosition);
+    vec3 toEye = uOrthographic ? -uForward : normalize(uEye - vPosition);
     if (dot(lightNormal, toEye) < 0.0) lightNormal = -lightNormal;
     DirectLight direct = directLighting(vPosition, lightNormal, toEye);
     vSunLight = direct.sun;
@@ -212,6 +215,7 @@ uniform vec3 uTint;
 uniform float uDesaturate;
 uniform vec3 uEye;
 uniform vec3 uForward;
+uniform bool uOrthographic;
 uniform float uAmbient;
 uniform float uExposure;
 uniform bool uRetroLighting;

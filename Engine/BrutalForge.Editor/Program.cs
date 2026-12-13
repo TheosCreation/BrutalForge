@@ -18,6 +18,16 @@ if (Option("--main-editor-content") is { } channel) editor.SetMainEditorContentC
 if (Option("--window-bounds") is { } bounds) editor.SetInitialWindowBounds(bounds);
 if (Option("--settings-tab") is { } settingsTab) editor.ShowSettings(settingsTab);
 if (Option("--inspect-asset") is { } asset) editor.SelectAsset(asset);
+if (args.Contains("--render-camera"))
+{
+    var renderPath = Option("--render-camera") is { } file && !file.StartsWith("--", StringComparison.Ordinal) ? file : null;
+    if (!BrutalForge.Runtime.Rendering.CameraCapture.TryParseSizes(Option("--render-size") ?? "1920x1080", out var renderSizes))
+    {
+        Console.Error.WriteLine("--render-size must look like 3840x1240 or 3840x1240,1438x410.");
+        return;
+    }
+    editor.RenderCameraOnStart(renderPath, renderSizes);
+}
 editor.DetachGameForSmoke = args.Contains("--detached-play-smoke-test");
 var playSmoke = args.Contains("--play-smoke-test") || editor.DetachGameForSmoke;
 var smoke = args.Contains("--smoke-test") || playSmoke;

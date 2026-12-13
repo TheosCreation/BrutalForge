@@ -1046,7 +1046,7 @@ public sealed partial class EditorApp : IDisposable
         if (contentSession != null)
             mainEditorContentChannel = contentSession.Name;
         var layoutPath = prefabMode ? Path.Combine(preferences.DirectoryPath, "layout-prefab.ini") : preferences.LayoutPath;
-        persistPreferences = !smoke;
+        persistPreferences = !smoke && startupCameraRenderPath == null;
         captureEditorLoading = smoke;
         editorCapturePath = Path.Combine(Path.GetTempPath(), prefabMode ? $"BrutalForge-prefab-{Environment.ProcessId}.ppm" : "BrutalForge-editor.ppm");
         EditorTaskbar.Initialize();
@@ -1203,6 +1203,8 @@ public sealed partial class EditorApp : IDisposable
                 ClearColor(new float4(.08f, .09f, .11f, 1));
                 Clear(BrutalForge.Graphics.ClearMask.Color | BrutalForge.Graphics.ClearMask.Depth);
                 DrawEditorWindows(size, dt, frames, prefabSession);
+                if (UpdateStartupCameraRender(size))
+                    window.ShouldClose = true;
                 if (playSmoke && frames == 5)
                     StartPlay();
                 if (playSmoke && frames == 6 && (playHierarchySnapshot == null || lastGameViewTexture != 0 && gameViewSnapshotTexture == 0

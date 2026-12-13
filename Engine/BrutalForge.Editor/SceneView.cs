@@ -449,6 +449,10 @@ public sealed partial class EditorApp
         {
             if (ImGui.MenuItem("Gizmos"u8, selected: gameGizmosVisible))
                 gameGizmosVisible = !gameGizmosVisible;
+            if (play == null)
+            {
+                DrawCameraRenderMenu(new int2(Math.Max(1, lastGameViewWidth), Math.Max(1, lastGameViewHeight)), framebuffer);
+            }
             ImGui.EndPopup();
         }
         ImGui.SetCursorScreenPos(gameContentOrigin);
@@ -498,10 +502,16 @@ public sealed partial class EditorApp
             var gameSize = ImGui.GetContentRegionAvail();
             gameSize.X = Math.Max(1, gameSize.X);
             gameSize.Y = Math.Max(1, gameSize.Y);
+            var gameArea = gameSize;
+            // A chosen shot size shows exactly what Render Camera to PNG writes: its aspect, drawn as the game draws it.
+            var shotPreview = GamePreviewSize != null;
+            (gameOrigin, gameSize) = LetterboxGamePreview(gameOrigin, gameSize);
             viewport?.PreviewPrefabPlacement(null, float3.Zero);
             if (SceneCamera() is { } sceneCamera)
             {
-                var texture = viewport?.Render(sceneCamera, (int)gameSize.X, (int)gameSize.Y, framebuffer) ?? 0;
+                var texture = shotPreview
+                    ? viewport?.RenderGame(sceneCamera, (int)gameSize.X, (int)gameSize.Y, framebuffer) ?? 0
+                    : viewport?.Render(sceneCamera, (int)gameSize.X, (int)gameSize.Y, framebuffer) ?? 0;
                 lastGameViewTexture = texture;
                 lastGameViewWidth = (int)gameSize.X;
                 lastGameViewHeight = (int)gameSize.Y;
@@ -522,7 +532,12 @@ public sealed partial class EditorApp
             }
             if (gameGizmosVisible && SceneCamera() is { } gameCamera)
                 DrawComponentValueGizmos(gameOrigin, gameSize, gameCamera);
-            ImGui.Dummy(gameSize);
+            ImGui.Dummy(gameArea);
+            var afterGameView = ImGui.GetCursorScreenPos();
+            ImGui.SetCursorScreenPos(gameContentOrigin + new float2(2, 0));
+            DrawGamePreviewSizeCombo();
+            ImGui.SetCursorScreenPos(afterGameView);
+            ImGui.Dummy(float2.Zero);
         }
         var optionsMin = gameContentOrigin + new float2(Math.Max(0, gameContentWidth - ImGui.GetFrameHeight() - 2), 0);
         var optionsMax = optionsMin + new float2(ImGui.GetFrameHeight());
@@ -616,7 +631,11 @@ public sealed partial class EditorApp
             var field = component.Children().FirstOrDefault(e => (string?)e.Property("name") is "fov" or "field of view" or "m_FieldOfView")?.Value;
             var fov = float.TryParse(field, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? Math.Clamp(parsed, 1, 179) : 70;
             var settings = ComponentDocument.Load<Camera>(component);
-            return new(matrix.Translation, forward, up, fov) { NearPlane = settings.NearPlane, FarPlane = settings.FarPlane };
+            return new(matrix.Translation, forward, up, fov)
+            {
+                NearPlane = settings.NearPlane, FarPlane = settings.FarPlane,
+                Orthographic = settings.Projection == CameraProjection.Orthographic, OrthographicHeight = Math.Max(.001f, settings.OrthographicSize * 2)
+            };
         }
         return null;
     }

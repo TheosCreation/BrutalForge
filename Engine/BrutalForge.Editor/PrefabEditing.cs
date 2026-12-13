@@ -212,6 +212,10 @@ public sealed partial class EditorApp
         var sourceRoot = LoadPrefabSource(path);
         var sourceEntity = sourceRoot.Descendants("entity").FirstOrDefault(e => (string?)e.Property("id") == sourceReference)
             ?? throw new InvalidDataException("The selected object is not present in its source prefab.");
+        // The source copy gets the schema sync on every component; give the instance's parts the same (non-authored) sync,
+        // not only the selected object's, or each schema field of a child reads as removed and re-added.
+        foreach (var component in instance.Descendants("component").ToArray())
+            SynchronizeAuthoredFields(component);
         prefabOverrideCache = CollectPrefabOverrides(instance, NormalizedPrefabSource(sourceEntity));
         prefabOverridePath = path;
         prefabOverrideSelection = selection;
@@ -399,7 +403,8 @@ public sealed partial class EditorApp
     }
     private static bool EquivalentPrefabValue(string name, string current, string source, string? instanceGuid, string? sourceGuid, Dictionary<string, string>? instanceToSourceIds = null)
     {
-        if (name == "ref" && instanceToSourceIds?.TryGetValue(current, out var mappedSource) == true && mappedSource == source)
+        // Any attribute naming an object inside the copy (a reference, a skin root) matches the prefab's own object.
+        if (instanceToSourceIds?.TryGetValue(current, out var mappedSource) == true && mappedSource == source)
             return true;
         if (name == "ref" && TryGlobalObjectId(current, out var currentGuid, out var currentFileId) && TryGlobalObjectId(source, out var sourceObjectGuid, out var sourceFileId))
             return currentGuid == instanceGuid && sourceObjectGuid == sourceGuid && currentFileId == sourceFileId || current == source;

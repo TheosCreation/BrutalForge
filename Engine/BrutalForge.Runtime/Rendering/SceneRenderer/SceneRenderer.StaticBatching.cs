@@ -322,7 +322,11 @@ public sealed partial class SceneRenderer
                     CastShadows = mesh.CastShadows
                 });
             }
-            return mesh.Unbatched = result.ToArray();
+            mesh.Unbatched = result.ToArray();
+            // The static pool hides a batch once it is split; make it re-upload which batches it draws.
+            if (staticPool is { } pool)
+                pool.BatchesUploaded = false;
+            return mesh.Unbatched;
         }
         catch { foreach (var child in result) child.Dispose(); throw; }
     }

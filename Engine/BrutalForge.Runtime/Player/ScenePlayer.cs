@@ -153,8 +153,8 @@ public static class ScenePlayer
             if (camera == null)
                 ImGui.Text("No enabled Camera in scene."u8);
             else
-                ScenePresentation.Draw(world.Scene, ImGui.GetCursorScreenPos(), ImGui.GetContentRegionAvail(), eye, forward, cameraSettings.FieldOfView,
-                    nearPlane: cameraSettings.NearPlane, farPlane: cameraSettings.FarPlane);
+                ScenePresentation.Draw(world.Scene, ImGui.GetCursorScreenPos(), ImGui.GetContentRegionAvail(), eye, forward, cameraSettings.FieldOfView, false, true,
+                    orthographicHeight: cameraSettings.OrthographicHeight, nearPlane: cameraSettings.NearPlane, farPlane: cameraSettings.FarPlane);
             world.Draw(float2.Zero, ImGui.GetIO().DisplaySize);
             connection.ApplyInspectionEdits(edit => edit.Apply(world.Scene.Root));
             connection.ApplyInspectionCalls(world.Invoke);

@@ -2,6 +2,8 @@ using System.Globalization;
 using Brutal.Numerics;
 using BrutalForge.Runtime.Documents;
 using BrutalForge.Runtime.Animation;
+using BrutalForge.Runtime.Assets;
+using BrutalForge.Runtime.Scenes;
 
 namespace BrutalForge.Editor;
 
@@ -12,6 +14,7 @@ internal static class AnimationPreviewData
         if (clip == null)
             return;
         time = clip.Loop && clip.Duration > 0 ? time % clip.Duration : Math.Clamp(time, 0, Math.Max(0, clip.Duration));
+        var before = CaptureWorlds(root);
         var eulers = new Dictionary<AssetNode, float3>();
         var rotations = new Dictionary<AssetNode, floatQuat>();
         foreach (var curve in clip.Curves)
@@ -55,8 +58,33 @@ internal static class AnimationPreviewData
             floatQuat q = new floatQuat(values[0], values[1], values[2], values[3]);
             WriteRotation(transform, q.LengthSquared() > 1e-12f ? floatQuat.Normalize(q) : rest);
         }
-        foreach (var transform in root.DescendantsAndSelf("entity").Children("transform"))
-            transform.Property("world")?.Remove();
+        RefreshWorlds(before);
+    }
+
+    /// <summary>Each transform's cached world matrix (prefab-space objects keep one) with its local-chain world.</summary>
+    internal static List<(AssetNode Entity, float4x4 Chain, float4x4 World)> CaptureWorlds(AssetNode root)
+    {
+        var result = new List<(AssetNode, float4x4, float4x4)>();
+        foreach (var entity in root.DescendantsAndSelf("entity"))
+            if ((string?)entity.Child("transform")?.Property("world") is { } world)
+                result.Add((entity, SceneDocument.World(entity), GameAssetCatalog.Matrix(world)));
+        return result;
+    }
+
+    /// <summary>
+    /// Moves cached world matrices with the posed transforms instead of dropping them: without one, a prefab-space
+    /// (imported) bone is read as a native one, which mirrors the rig and turns its normals inward.
+    /// </summary>
+    internal static void RefreshWorlds(List<(AssetNode Entity, float4x4 Chain, float4x4 World)> before)
+    {
+        foreach (var (entity, chain, world) in before)
+        {
+            if (entity.Child("transform") is not { } transform || !float4x4.Invert(chain, out var inverse))
+                continue;
+            var m = SceneDocument.World(entity) * inverse * world;
+            transform.SetProperty("world", string.Join(' ', new[] { m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24,
+                m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44 }.Select(v => v.ToString("R", CultureInfo.InvariantCulture))));
+        }
     }
 
     private static void WriteRotation(AssetNode transform, floatQuat rotation)
@@ -64,6 +92,7 @@ internal static class AnimationPreviewData
 
     internal static void ApplyController(AnimatorPlayback playback, AssetNode root)
     {
+        var before = CaptureWorlds(root);
         var destination = new AssetNode(root);
         Sample(playback.State.Clip, destination, playback.Time);
         if (playback.PreviousStateId is { } previous)
@@ -94,7 +123,6 @@ internal static class AnimationPreviewData
                         a[i] += (b[i] - a[i]) * playback.Blend;
                     transform.SetProperty(attribute, string.Join(' ', a.Select(AnimationTimelineData.Text)));
                 }
-                transform.Property("world")?.Remove();
             }
         }
         else
@@ -104,5 +132,6 @@ internal static class AnimationPreviewData
             if (entity.Child("transform") is { } transform && targets[(string)entity.Property("id")!].Child("transform") is { } target)
                 transform.ReplaceProperties(target.Properties());
         }
+        RefreshWorlds(before);
     }
 }

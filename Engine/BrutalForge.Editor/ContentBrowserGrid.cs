@@ -307,6 +307,9 @@ public sealed partial class EditorApp
             Open(scene.Path);
         else if (IsPrefabAsset(item.Asset!))
             OpenPrefab(path);
+        // Scene files not yet listed in the project's scenes (added outside the editor) still open.
+        else if (path.EndsWith("level.json", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase))
+            Open(path);
         else if (item.Asset!.Type == BrutalForge.Runtime.StateMachines.CodeStateControllerAsset.AssetType)
             SelectContentEntry(item.Asset);
         else if (item.Asset!.Type == "Engine.AnimationClip")

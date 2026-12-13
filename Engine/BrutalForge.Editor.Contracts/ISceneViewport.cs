@@ -80,4 +80,10 @@ public interface ISceneViewport : IDisposable
     string? Pick(float3 origin, float3 direction) => null;
     uint Render(ViewCamera camera, int width, int height, int2 framebuffer);
     uint Render(ViewCamera camera, int width, int height, int2 framebuffer, bool grid) => Render(camera, width, height, framebuffer);
+    /// <summary>
+    /// Draws the scene from <paramref name="camera"/> as the game shows it (no grid, gizmos or selection) to a texture of
+    /// <paramref name="width"/> x <paramref name="height"/> and returns it; used for camera renders to PNG. Viewports that
+    /// draw an editor-only look in <see cref="Render(ViewCamera,int,int,int2)"/> override it.
+    /// </summary>
+    uint RenderGame(ViewCamera camera, int width, int height, int2 framebuffer) => Render(camera, width, height, framebuffer);
 }
