@@ -1,0 +1,52 @@
+# Replaces the old GitHub Pages Script Reference (theoscreation.github.io/BrutalForge) with a
+# redirect to https://deviousdevs.co.nz/brutalforge/docs/api/, so links in older releases keep
+# working. Runs from master because the github-pages environment only accepts master deployments.
+# Needs Settings > Pages > Source: "GitHub Actions".
+name: Documentation redirect
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - ".github/workflows/docs-redirect.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  DOCS_URL: https://deviousdevs.co.nz/brutalforge/docs/
+
+jobs:
+  redirect:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Build the redirect site
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p redirect
+          # GitHub Pages serves 404.html for every missing path, so one page forwards any old URL.
+          page='<!doctype html><meta charset="utf-8"><title>BrutalForge documentation has moved</title>
+          <meta name="robots" content="noindex">
+          <link rel="canonical" href="DOCS_URLapi/">
+          <script>location.replace("DOCS_URLapi/" + location.pathname.replace(/^\/BrutalForge\/?/, "") + location.search + location.hash);</script>
+          <p>The BrutalForge documentation has moved to <a href="DOCS_URL">DOCS_URL</a>.</p>'
+          echo "${page//DOCS_URL/$DOCS_URL}" > redirect/index.html
+          cp redirect/index.html redirect/404.html
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: redirect
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

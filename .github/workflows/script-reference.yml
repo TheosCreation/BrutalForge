@@ -12,8 +12,6 @@
 #      Settings > Deploy keys with "Allow write access".
 #   2. Add the private key to this repository as the Actions secret WEBSITE_DEPLOY_KEY.
 #
-# The old GitHub Pages address (theoscreation.github.io/BrutalForge) is replaced by a small redirect
-# site so links in older releases keep working. It needs Settings > Pages > Source: "GitHub Actions".
 name: Documentation
 
 on:
@@ -29,8 +27,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: documentation
@@ -65,6 +61,20 @@ jobs:
             ./tools/Build-ScriptReference.ps1 -Ref $env:RELEASE_TAG
           }
 
+      - name: Check the website deploy key
+        shell: bash
+        env:
+          WEBSITE_DEPLOY_KEY: ${{ secrets.WEBSITE_DEPLOY_KEY }}
+        run: |
+          if [ -z "$WEBSITE_DEPLOY_KEY" ]; then
+            echo "::error::The WEBSITE_DEPLOY_KEY secret is missing. Add the private deploy key under this repository's Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          case "$WEBSITE_DEPLOY_KEY" in
+            *"PRIVATE KEY-----"*) ;;
+            *) echo "::error::WEBSITE_DEPLOY_KEY is not a private key. Paste the whole private key file (not the .pub file), including the BEGIN and END lines."; exit 1 ;;
+          esac
+
       - name: Check out the website
         uses: actions/checkout@v5
         with:
@@ -86,30 +96,3 @@ jobs:
           git commit -m "Update BrutalForge documentation ($env:RELEASE_TAG)"
           git push origin "HEAD:$env:WEBSITE_BRANCH"
           if ($LASTEXITCODE -ne 0) { throw "Push to the website failed." }
-
-  redirect:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Build the redirect site
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p redirect
-          # GitHub Pages serves 404.html for every missing path, so one page forwards any old URL.
-          page='<!doctype html><meta charset="utf-8"><title>BrutalForge documentation has moved</title>
-          <meta name="robots" content="noindex">
-          <link rel="canonical" href="DOCS_URLapi/">
-          <script>location.replace("DOCS_URLapi/" + location.pathname.replace(/^\/BrutalForge\/?/, "") + location.search + location.hash);</script>
-          <p>The BrutalForge documentation has moved to <a href="DOCS_URL">DOCS_URL</a>.</p>'
-          echo "${page//DOCS_URL/$DOCS_URL}" > redirect/index.html
-          cp redirect/index.html redirect/404.html
-
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: redirect
-
-      - id: deployment
-        uses: actions/deploy-pages@v4
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
