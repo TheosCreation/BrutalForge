@@ -1,6 +1,6 @@
 # Builds the BrutalForge Documentation (home, User Manual, Script Reference) with
 # tools/Build-ScriptReference.ps1 and publishes it to https://deviousdevs.co.nz/brutalforge/docs/
-# by committing it to the website repository (TheosCreation/TermsAndConditionsDeviousDevs, folder
+# by committing it to the website repository (TheosCreation/DeviousDevsWebsite, folder
 # brutalforge/docs, served by its GitHub Pages). tools/Publish-ScriptReference.ps1 keeps every
 # release in docs/<tag>/ for the version switcher and mirrors the newest stable release at docs/.
 #
@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  WEBSITE_REPOSITORY: TheosCreation/TermsAndConditionsDeviousDevs
+  WEBSITE_REPOSITORY: TheosCreation/DeviousDevsWebsite
   WEBSITE_BRANCH: main
   DOCS_FOLDER: brutalforge/docs
   DOCS_URL: https://deviousdevs.co.nz/brutalforge/docs/
