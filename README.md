@@ -66,8 +66,9 @@ Download the separate source ZIP to develop the engine itself.
 To prepare a release, run `pwsh -File tools/Build-EngineRelease.ps1 -Version 0.1.0` from a Windows
 checkout with the C++ build tools below. Build the installer with
 `pwsh -File tools/Build-EditorInstaller.ps1 -Archive .build/EngineRelease/BrutalForge-0.1.0-win-x64.zip`.
-Push a version tag such as `v0.1.0` to build the installer, ZIPs, and checksums and attach them to a draft named after the tag.
-Use **Draft engine release** in GitHub Actions to run it manually for an existing tag.
+Push a version tag such as `v0.1.0` to build the installer, ZIPs, and checksums and publish them as the latest GitHub release
+(tags with a suffix such as `v0.2.0-preview.1` publish as prereleases). The same tag publishes the documentation.
+Use **Engine release** in GitHub Actions to run it manually for an existing tag; it replaces the assets and publishes a draft.
 
 ### 1. Requirements
 

@@ -1,4 +1,4 @@
-name: Draft engine release
+name: Engine release
 
 on:
   push:
@@ -36,7 +36,7 @@ jobs:
           ./tools/Build-EngineRelease.ps1 -Version $env:RELEASE_TAG.Substring(1)
           $version = $env:RELEASE_TAG.Substring(1)
           ./tools/Build-EditorInstaller.ps1 -Archive ".build/EngineRelease/BrutalForge-$version-win-x64.zip"
-      - name: Attach installer and ZIPs to a draft GitHub release
+      - name: Publish the GitHub release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,9 +49,22 @@ jobs:
           foreach ($asset in $assets) {
             if (!(Test-Path -LiteralPath $asset -PathType Leaf)) { throw "Release asset missing: $asset" }
           }
-          $releaseArgs = @('release', 'create', $env:RELEASE_TAG) + $assets + @(
-            '--verify-tag', '--draft', '--title', $env:RELEASE_TAG, '--notes-file', 'tools/EngineRelease.README.md'
-          )
-          if ($version.Contains('-')) { $releaseArgs += '--prerelease' }
-          gh @releaseArgs
-          if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release.' }
+          # Stable versions become the latest release; versions with a suffix (v1.2.0-preview.1) are prereleases.
+          $prerelease = $version.Contains('-')
+          gh release view $env:RELEASE_TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # Re-run for an existing tag: replace the assets and publish it if it is still a draft.
+            gh release upload $env:RELEASE_TAG @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Could not upload the release assets.' }
+            $editArgs = @('release', 'edit', $env:RELEASE_TAG, '--draft=false')
+            $editArgs += if ($prerelease) { '--prerelease' } else { @('--prerelease=false', '--latest') }
+            gh @editArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Could not publish the release.' }
+          } else {
+            $releaseArgs = @('release', 'create', $env:RELEASE_TAG) + $assets + @(
+              '--verify-tag', '--title', $env:RELEASE_TAG, '--notes-file', 'tools/EngineRelease.README.md'
+            )
+            $releaseArgs += if ($prerelease) { '--prerelease' } else { '--latest' }
+            gh @releaseArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the release.' }
+          }
