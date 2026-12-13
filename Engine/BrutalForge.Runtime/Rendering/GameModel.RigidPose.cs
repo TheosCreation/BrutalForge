@@ -4,7 +4,7 @@ using BrutalForge.Runtime.Assets;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Game Model.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Rendering.GameModel.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Rendering.GameModel.html">Open in Script Reference</seealso>.</remarks>
 public sealed partial class GameModel
 {
     // Rigid animation changes node matrices, so its vertices can stay on the GPU.
@@ -28,7 +28,7 @@ public sealed partial class GameModel
     }
 
     /// <summary>Rigid Pose.</summary>
-    /// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Rendering.RigidPose.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Rendering.RigidPose.html">Open in Script Reference</seealso>.</remarks>
     public sealed class RigidPose
     {
         private readonly GameModel model;

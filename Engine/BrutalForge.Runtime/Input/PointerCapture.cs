@@ -6,7 +6,7 @@ using Brutal.GlfwApi.Win32;
 namespace BrutalForge.Runtime.Input;
 
 /// <summary>Pointer Capture.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Input.PointerCapture.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Input.PointerCapture.html">Open in Script Reference</seealso>.</remarks>
 public sealed class PointerCapture(GlfwWindow window) : IDisposable
 {
     private bool captured, embedded;

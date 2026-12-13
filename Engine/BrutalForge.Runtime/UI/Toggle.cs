@@ -5,7 +5,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>A checkbox connected to a public boolean property on a runtime target.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.UI.Toggle.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.UI.Toggle.html">Open in Script Reference</seealso>.</remarks>
 public sealed class Toggle : UiComponent
 {
     [JsonSerialization]

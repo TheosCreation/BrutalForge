@@ -8,7 +8,7 @@ using BrutalForge.Runtime.Assets;
 namespace BrutalForge.Runtime.Scenes;
 
 /// <summary>Shared schema and loader for public editable members of registered scene behaviours.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Scenes.ComponentAuthoring.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Scenes.ComponentAuthoring.html">Open in Script Reference</seealso>.</remarks>
 public static class ComponentAuthoring
 {
     // Weak keys let collectible game assemblies unload when an editor reloads scripts.

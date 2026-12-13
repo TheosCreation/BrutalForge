@@ -6,7 +6,7 @@ using BrutalForge.Runtime.Rendering;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Map Surface.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Rendering.MapSurface.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Rendering.MapSurface.html">Open in Script Reference</seealso>.</remarks>
 public sealed record MapSurface(string Material, SceneVertex[] Vertices, uint[] Indices)
 {
     public string? Entity

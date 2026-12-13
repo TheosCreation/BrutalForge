@@ -3,7 +3,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>A filled UI rectangle with an authored color and corner radius.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.UI.Panel.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.UI.Panel.html">Open in Script Reference</seealso>.</remarks>
 public sealed class Panel : UiComponent
 {
     [JsonSerialization]

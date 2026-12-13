@@ -4,14 +4,14 @@ using BrutalForge.Runtime.Physics;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Game Model.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Rendering.GameModel.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Rendering.GameModel.html">Open in Script Reference</seealso>.</remarks>
 public sealed partial class GameModel
 {
     /// <summary>Builds immutable triangle trees once; rigid animated parts only update their transforms.</summary>
     public CollisionGeometry CreateCollisionGeometry(IEnumerable<int> parts) => new(this, parts);
 
     /// <summary>Collision Geometry.</summary>
-    /// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Rendering.CollisionGeometry.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Rendering.CollisionGeometry.html">Open in Script Reference</seealso>.</remarks>
     public sealed class CollisionGeometry
     {
         private sealed record Entry(Binding Binding, SceneBounds LocalBounds, TriangleBvh? Triangles);

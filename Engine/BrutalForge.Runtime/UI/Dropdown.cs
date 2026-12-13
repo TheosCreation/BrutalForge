@@ -8,7 +8,7 @@ using BrutalForge.Runtime.Text;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>An integer selection connected to a public integer property on a runtime target.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.UI.Dropdown.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.UI.Dropdown.html">Open in Script Reference</seealso>.</remarks>
 public sealed class Dropdown : UiComponent
 {
     [JsonSerialization] public string ValueTarget = "";

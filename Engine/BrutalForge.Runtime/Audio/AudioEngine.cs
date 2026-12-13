@@ -7,7 +7,7 @@ using BrutalForge.Runtime.Accessibility;
 namespace BrutalForge.Runtime.Audio;
 
 /// <summary>Audio Engine.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Audio.AudioEngine.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Audio.AudioEngine.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AudioEngine : IDisposable, IInjectionAware
 {
     private IAudioBackend? backend;

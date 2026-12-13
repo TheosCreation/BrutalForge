@@ -1,6 +1,6 @@
 namespace BrutalForge.Runtime;
 /// <summary>Engine Paths.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.EnginePaths.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.EnginePaths.html">Open in Script Reference</seealso>.</remarks>
 public static class EnginePaths
 {
     /// <summary>Suffix of a packaged player's content folder: <c>&lt;executable name&gt;_Data</c> beside the executable.</summary>

@@ -5,7 +5,7 @@ using BrutalForge.Runtime.Projects;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Player Window Icon.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Player.PlayerWindowIcon.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Player.PlayerWindowIcon.html">Open in Script Reference</seealso>.</remarks>
 public static class PlayerWindowIcon
 {
     public static unsafe void Apply(GlfwWindow window, StartupConfiguration configuration)

@@ -1,7 +1,7 @@
 namespace BrutalForge.Runtime.Assets
 {
     /// <summary>Asset Mounts.</summary>
-    /// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Assets.AssetMounts.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Assets.AssetMounts.html">Open in Script Reference</seealso>.</remarks>
     public sealed class AssetMounts : IDisposable
     {
         private readonly Dictionary<string, Func<byte[]>> files = new(StringComparer.OrdinalIgnoreCase);
@@ -64,7 +64,7 @@ namespace BrutalForge.Runtime.Assets
     }
 
     /// <summary>Material Blend.</summary>
-    /// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Assets.MaterialBlend.html">Open in Script Reference</seealso>.</remarks>
+    /// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Assets.MaterialBlend.html">Open in Script Reference</seealso>.</remarks>
     public enum MaterialBlend
     {
         Opaque, Alpha

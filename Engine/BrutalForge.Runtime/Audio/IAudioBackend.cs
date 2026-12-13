@@ -3,18 +3,18 @@ using Brutal.Numerics;
 namespace BrutalForge.Runtime.Audio;
 
 /// <summary>Audio Bus.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Audio.AudioBus.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Audio.AudioBus.html">Open in Script Reference</seealso>.</remarks>
 public enum AudioBus
 {
     Effects, Music, Preview, UI
 }
 /// <summary>I Audio Sample.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Audio.IAudioSample.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Audio.IAudioSample.html">Open in Script Reference</seealso>.</remarks>
 public interface IAudioSample : IDisposable
 {
 }
 /// <summary>I Audio Voice.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Audio.IAudioVoice.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Audio.IAudioVoice.html">Open in Script Reference</seealso>.</remarks>
 public interface IAudioVoice : IDisposable
 {
     bool Playing
@@ -55,7 +55,7 @@ public interface IAudioEnvironmentBackend
     void SetEnvironment(AudioEnvironment environment);
 }
 /// <summary>I Audio Backend.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Audio.IAudioBackend.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Audio.IAudioBackend.html">Open in Script Reference</seealso>.</remarks>
 public interface IAudioBackend : IDisposable
 {
     string Name
@@ -71,7 +71,7 @@ public interface IAudioPcmBackend
     IAudioSample CreateSample(AudioPcm pcm);
 }
 /// <summary>I Audio Backend Factory.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Audio.IAudioBackendFactory.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Audio.IAudioBackendFactory.html">Open in Script Reference</seealso>.</remarks>
 public interface IAudioBackendFactory
 {
     string Id
@@ -89,5 +89,5 @@ public interface IAudioBackendFactory
     IAudioBackend Create(bool noSoundOutput);
 }
 /// <summary>Audio Backend Exception.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Audio.AudioBackendException.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Audio.AudioBackendException.html">Open in Script Reference</seealso>.</remarks>
 public sealed class AudioBackendException(string message) : Exception(message);

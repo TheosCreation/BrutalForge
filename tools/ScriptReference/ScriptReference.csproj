@@ -4,4 +4,11 @@
     <RootNamespace>ScriptReference</RootNamespace>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Renders the README guide sections into the User Manual pages. -->
+    <PackageReference Include="Markdig" Version="0.40.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Site/**/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

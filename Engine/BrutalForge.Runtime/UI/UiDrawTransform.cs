@@ -4,7 +4,7 @@ using Brutal.ImGuiApi;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>Ui Draw Transform.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.UI.UiDrawTransform.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.UI.UiDrawTransform.html">Open in Script Reference</seealso>.</remarks>
 public static class UiDrawTransform
 {
     public static float3x2 ScreenMatrix(float3x2 canvas, float2 origin, float scale, bool bottomLeft = false)

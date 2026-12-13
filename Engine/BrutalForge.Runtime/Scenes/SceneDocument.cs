@@ -8,7 +8,7 @@ namespace BrutalForge.Runtime.Scenes;
 
 // Unknown components and properties survive load/edit/save. IDs are stable across renames.
 /// <summary>Scene Document.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Scenes.SceneDocument.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Scenes.SceneDocument.html">Open in Script Reference</seealso>.</remarks>
 public sealed class SceneDocument
 {
     private static readonly ConditionalWeakTable<AssetNode, WorldTransforms> worldTransforms = new();

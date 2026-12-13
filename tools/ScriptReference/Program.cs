@@ -1,6 +1,6 @@
-// Generates a static Unity-style Script Reference website from built assemblies and their
-// compiler XML doc files. tools/Build-ScriptReference.ps1 builds the runtime assemblies with
-// GenerateDocumentationFile, then invokes this tool.
+// Generates the static BrutalForge Documentation website (home, User Manual from README.md and
+// the Script Reference from built assemblies plus their compiler XML doc files).
+// tools/Build-ScriptReference.ps1 builds the runtime with GenerateDocumentationFile, then invokes this tool.
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
@@ -40,12 +40,16 @@ internal sealed class ReferenceLoader : IDisposable
     }
 }
 
-internal static class Program
+internal static partial class Program
 {
     private static readonly Regex Arity = new(@"``?\d+", RegexOptions.Compiled);
     private static string OutDirectory = ".build/ScriptReference";
-    private static string Title = "BrutalForge Script Reference";
-    private static string CurrentPage = "";
+    private static string Title = "BrutalForge Documentation";
+    private static string Version = "dev";
+    private static string IconPath = "";
+    private static string ManualPath = "";
+    private static string SourceUrl = "https://github.com/TheosCreation/BrutalForge";
+    private static string DocsUrl = "https://deviousdevs.co.nz/brutalforge/docs/";
     private static readonly List<Type> AllTypes = [];
     private static readonly Dictionary<string, XElement> Docs = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, string> PageForType = new(StringComparer.Ordinal);
@@ -58,6 +62,11 @@ internal static class Program
             var value = args[i];
             if (value is "--out" or "-o") OutDirectory = args[++i];
             else if (value is "--title" or "-t") Title = args[++i];
+            else if (value == "--version") Version = args[++i];
+            else if (value == "--icon") IconPath = args[++i];
+            else if (value == "--manual") ManualPath = args[++i];
+            else if (value == "--source-url") SourceUrl = args[++i].TrimEnd('/');
+            else if (value == "--docs-url") DocsUrl = args[++i].TrimEnd('/') + "/";
             else if (value is "--help" or "-h") { Usage(); return 0; }
             else if (value.StartsWith('-')) { Console.Error.WriteLine($"Unknown option '{value}'."); Usage(); return 1; }
             else assemblies.Add(value);
@@ -82,18 +91,27 @@ internal static class Program
                 // user-facing and their names are not valid file names.
                 if (type.IsVisible && type.FullName != null && !type.FullName.Contains('<')) types.Add(type);
         }
+        types.Sort((a, b) => string.CompareOrdinal(a.FullName, b.FullName));
 
         foreach (var type in types) PageForType["T:" + type.FullName] = PageFile(type);
         AllTypes.Clear();
         AllTypes.AddRange(types);
-        Directory.CreateDirectory(OutDirectory);
-        foreach (var type in types) {
-            CurrentPage = PageForType["T:" + type.FullName];
-            Write(CurrentPage, TypePage(type));
-        }
-        CurrentPage = "index.html";
-        Write(CurrentPage, Index(types));
-        Console.WriteLine($"{Title} -> {Path.GetFullPath(OutDirectory)} ({types.Count} type pages).");
+
+        if (Directory.Exists(OutDirectory)) Directory.Delete(OutDirectory, true);
+        Directory.CreateDirectory(Path.Combine(OutDirectory, "api"));
+        Directory.CreateDirectory(Path.Combine(OutDirectory, "manual"));
+        Directory.CreateDirectory(Path.Combine(OutDirectory, "assets"));
+
+        var manual = ManualPath.Length > 0 && File.Exists(ManualPath) ? Manual.Read(ManualPath) : new Manual();
+        if (ManualPath.Length > 0 && manual.Pages.Count == 0) Console.Error.WriteLine($"No manual sections found in {ManualPath}.");
+
+        foreach (var type in types) Write("api/" + PageForType["T:" + type.FullName], TypePage(type));
+        Write("api/index.html", ApiIndex(types));
+        WriteManual(manual);
+        Write("index.html", HomePage(manual));
+        WriteAssets(manual);
+
+        Console.WriteLine($"{Title} {Version} -> {Path.GetFullPath(OutDirectory)} ({types.Count} type pages, {manual.Pages.Count} manual pages).");
         if (Unresolved.Count > 0) Console.Error.WriteLine($"{Unresolved.Count} cref links were not resolved, for example {Unresolved[0]}.");
         return 0;
     }
@@ -103,8 +121,9 @@ internal static class Program
 
     private static void Usage()
     {
-        Console.WriteLine("Generates a static Script Reference website from built assemblies plus their XML doc files.");
-        Console.WriteLine("Usage: ScriptReference [--out .build/ScriptReference] [--title \"Script Reference\"] <assembly.dll> [...]");
+        Console.WriteLine("Generates the static BrutalForge Documentation website (home, User Manual, Script Reference).");
+        Console.WriteLine("Usage: ScriptReference [--out dir] [--title text] [--version v1.2.3] [--icon logo.png]");
+        Console.WriteLine("                       [--manual README.md] [--source-url url] [--docs-url url] <assembly.dll> [...]");
     }
 
     private static IEnumerable<Type> SafeTypes(Assembly assembly)
@@ -175,7 +194,8 @@ internal static class Program
         var returns = member.Element("returns");
         if (returns != null) html.Append($"<p class=\"docreturns\"><b>Returns:</b> {MemberHtml(returns)}</p>");
         var remarks = member.Element("remarks");
-        if (remarks != null) html.Append($"<p class=\"docremarks\">{MemberHtml(remarks)}</p>");
+        var remarksHtml = remarks == null ? "" : WithoutSelfLink(MemberHtml(remarks));
+        if (remarksHtml.Length > 0) html.Append($"<p class=\"docremarks\">{remarksHtml}</p>");
         return html.ToString();
     }
 
@@ -326,10 +346,23 @@ internal static class Program
 
     private static string Modifiers(EventInfo @event) => Modifiers(@event.AddMethod ?? @event.RemoveMethod);
 
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.Ordinal) {
+        ["System.Boolean"] = "bool", ["System.Byte"] = "byte", ["System.SByte"] = "sbyte", ["System.Char"] = "char",
+        ["System.Int16"] = "short", ["System.UInt16"] = "ushort", ["System.Int32"] = "int", ["System.UInt32"] = "uint",
+        ["System.Int64"] = "long", ["System.UInt64"] = "ulong", ["System.Single"] = "float", ["System.Double"] = "double",
+        ["System.Decimal"] = "decimal", ["System.String"] = "string", ["System.Object"] = "object", ["System.Void"] = "void",
+        ["System.IntPtr"] = "nint", ["System.UIntPtr"] = "nuint",
+    };
+
+    // Engine sources end type remarks with a link back to this site; inside the site it is noise.
+    private static string WithoutSelfLink(string html) =>
+        Regex.Replace(html, @"Full reference:\s*(<a[^>]*>)?\s*Open in Script Reference\s*(</a>)?\s*\.?", "").Trim();
+
     private static string TypeName(Type? type)
     {
         if (type == null) return "";
         if (type.IsGenericParameter) return type.Name;
+        if (Aliases.TryGetValue(type.FullName ?? "", out var alias)) return alias;
         if (type.IsByRef || type.IsPointer)
             return TypeName(type.GetElementType()) + (type.IsPointer ? "*" : "");
         if (type.IsArray) return TypeName(type.GetElementType()) + "[" + new string(',', type.GetArrayRank() - 1) + "]";
@@ -406,346 +439,4 @@ internal static class Program
         IFormattable number => number.ToString(null, System.Globalization.CultureInfo.InvariantCulture) ?? "null",
         _ => value.ToString() ?? "null",
     };
-
-    // ----- pages -----
-
-    private static string TypePage(Type type)
-    {
-        var html = new StringBuilder();
-        html.Append($"<p class=\"crumb\"><a href=\"index.html\">{Esc(Title)}</a>");
-        html.Append($" → <a href=\"index.html#{Id(type.Namespace ?? "Global")}\">{Esc(type.Namespace ?? "Global")}</a>");
-        html.Append($" → {Esc(Strip(type.Name))}</p>");
-        html.Append($"<h1>{Esc(Strip(type.Name))} <span class=\"kind kind-{Kind(type)}\">{Kind(type)}</span></h1>");
-        html.Append($"<pre class=\"signature\">{Esc(Signature(type))}</pre>");
-        if (Docs.TryGetValue(TypeKey(type), out var member)) {
-            var summary = member.Element("summary");
-            if (summary != null) html.Append($"<div class=\"documentation\"><p>{MemberHtml(summary)}</p>");
-            var remarks = member.Element("remarks");
-            if (remarks != null) html.Append($"<p class=\"remarks\">{MemberHtml(remarks)}</p>");
-            if (summary != null) html.Append("</div>");
-        } else html.Append("<div class=\"documentation\"><span class=\"nodoc\">No type documentation yet.</span></div>");
-        html.Append(Members(type));
-        html.Append("<p class=\"backLink\"><a href=\"index.html\">← Back to index</a></p>");
-        return Shell(Strip(type.Name), html.ToString());
-    }
-
-    private static string Kind(Type type) => type.IsInterface ? "interface"
-        : type.IsEnum ? "enum" : type.IsValueType ? "struct" : "class";
-
-    private static string Signature(Type type)
-    {
-        var text = "public ";
-        if (type.IsInterface) text += "interface ";
-        else if (type.IsEnum) text += "enum ";
-        else if (type.IsValueType) text += "struct ";
-        else {
-            if (type.IsAbstract && type.IsSealed) text += "static ";
-            else {
-                if (type.IsAbstract) text += "abstract ";
-                if (type.IsSealed) text += "sealed ";
-            }
-            text += "class ";
-        }
-        text += DisplayName(type.FullName!);
-        if (type.IsEnum) return text;
-        var bases = new List<string>();
-        if (!type.IsInterface && type.BaseType is { } baseType
-            && baseType != typeof(object) && baseType != typeof(ValueType)) bases.Add(Link(baseType));
-        if (type.IsInterface)
-            bases.AddRange(DirectInterface(type).Select(Link));
-        else
-            bases.AddRange(DirectInterface(type).Select(Link));
-        if (bases.Count > 0) text += " : " + string.Join(", ", bases);
-        return text;
-    }
-
-    private static IEnumerable<Type> DirectInterface(Type type)
-    {
-        return type.GetInterfaces()
-            .Where(candidate => !type.GetInterfaces().Any(other => other != candidate && other.IsAssignableFrom(candidate)))
-            .Distinct();
-    }
-
-    private static string Link(Type type) => PageForType.TryGetValue("T:" + type.FullName, out var page)
-        ? $"<a class=\"docLink\" href=\"{page}\">{Esc(TypeName(type))}</a>"
-        : Esc(TypeName(type));
-
-    private static string Members(Type type)
-    {
-        if (type.IsEnum) return EnumMembers(type);
-        const BindingFlags flags = All;
-        var members = type.GetMembers(flags).Where(member => !CompilerGenerated(member)).ToList();
-
-        var fields = new List<Entry>();
-        foreach (var field in members.OfType<FieldInfo>().Where(VisibleField).OrderBy(field => field.Name, StringComparer.Ordinal)) {
-            try {
-                var key = "F:" + (field.DeclaringType!.FullName ?? field.DeclaringType.Name) + "." + field.Name;
-                var constant = field.IsLiteral ? " = " + Constant(field.GetRawConstantValue()) : "";
-                fields.Add(new Entry($"{Modifiers(field)}{TypeName(field.FieldType)} {field.Name};{constant}", DocHtml(key)));
-            } catch { }
-        }
-
-        var properties = new List<Entry>();
-        foreach (var property in members.OfType<PropertyInfo>().Where(VisibleProperty).OrderBy(property => property.Name, StringComparer.Ordinal)) {
-            try {
-                var key = "P:" + (property.DeclaringType!.FullName ?? property.DeclaringType.Name) + "." + property.Name;
-                var setter = property.SetMethod;
-                var access = setter == null ? " { get; }"
-                    : setter.ReturnParameter.GetRequiredCustomModifiers().Any(modifier => modifier.Name is "IsExternalInit" or "IsInitOnly")
-                        ? " { get; init; }" : " { get; set; }";
-                properties.Add(new Entry(
-                    $"{Modifiers(property.GetMethod ?? setter)}{TypeName(property.PropertyType)} {property.Name}{access};",
-                    DocHtml(key)));
-            } catch { }
-        }
-
-        var constructors = new List<Entry>();
-        foreach (var constructor in type.GetConstructors(flags)
-            .Where(constructor => !CompilerGenerated(constructor)
-                && (constructor.IsPublic || constructor.IsFamily || constructor.IsFamilyOrAssembly))
-            .OrderBy(constructor => constructor.GetParameters().Length)) {
-            try {
-                var owner = constructor.DeclaringType!;
-                var parameterCount = constructor.GetParameters().Length;
-                var key = FindMethodKey(owner, "#ctor", parameterCount);
-                var prefix = constructor.IsFamily || constructor.IsFamilyOrAssembly ? "protected " : "";
-                constructors.Add(new Entry(
-                    $"{prefix}{Strip(owner.Name)}({string.Join(", ", constructor.GetParameters().Select(ParamText))});",
-                    DocHtml(key)));
-            } catch { }
-        }
-
-        var methods = new List<Entry>();
-        foreach (var method in members.OfType<MethodInfo>().Where(VisibleMethod).OrderBy(method => method.Name, StringComparer.Ordinal)) {
-            try {
-                var parameterArray = method.GetParameters();
-                var parameters = string.Join(", ", parameterArray.Select(ParamText));
-                var generic = method.IsGenericMethodDefinition
-                    ? "<" + string.Join(", ", method.GetGenericArguments().Select(argument => argument.Name)) + ">" : "";
-                var constraints = WhereConstraints(method);
-                var returnType = method.ReturnType == typeof(void) ? "void " : TypeName(method.ReturnType) + " ";
-                methods.Add(new Entry(
-                    $"{Modifiers(method)}{returnType}{method.Name}{generic}({parameters}){(constraints.Length > 0 ? " " + constraints : "")};",
-                    DocHtml(FindMethodKey(method.DeclaringType!, method.Name, parameterArray.Length))));
-            } catch { }
-        }
-
-        var events = new List<Entry>();
-        foreach (var @event in members.OfType<EventInfo>()
-            .Where(@event => !CompilerGenerated(@event)
-                && (@event.AddMethod != null && VisibleMethod(@event.AddMethod)
-                    || @event.RemoveMethod != null && VisibleMethod(@event.RemoveMethod)))
-            .OrderBy(@event => @event.Name, StringComparer.Ordinal)) {
-            try {
-                var owner = @event.DeclaringType!;
-                var key = "E:" + (owner.FullName ?? owner.Name) + "." + @event.Name;
-                events.Add(new Entry(
-                    $"{Modifiers(@event)}event {TypeName(@event.EventHandlerType)} {@event.Name};",
-                    DocHtml(key)));
-            } catch { }
-        }
-
-        var html = new StringBuilder();
-        html.Append(Section("Fields", fields));
-        html.Append(Section("Constructors", constructors));
-        html.Append(Section("Properties", properties));
-        html.Append(Section("Methods", methods));
-        html.Append(Section("Events", events));
-        return html.ToString();
-    }
-
-    private static string EnumMembers(Type type)
-    {
-        var underlying = Enum.GetUnderlyingType(type);
-        var entries = Enum.GetNames(type).Select(name => {
-            var field = type.GetField(name)!;
-            return new Entry($"{name} = {Convert.ChangeType(field.GetRawConstantValue(), underlying)}", "");
-        }).ToList();
-        return Section("Enum Values", entries);
-    }
-
-    private static string Section(string title, List<Entry> entries)
-    {
-        entries.RemoveAll(entry => entry.Signature.Length == 0 && entry.Text.Length == 0);
-        if (entries.Count == 0) return "";
-        var html = new StringBuilder($"<h2>{Esc(title)}</h2><table class=\"membership\"><thead>");
-        html.Append("<tr><th class=\"member\">Signature</th><th>Description</th></tr></thead><tbody>");
-        foreach (var entry in entries) {
-            var description = entry.Text.Length == 0 ? "<span class=\"nodoc\">Not yet documented.</span>" : entry.Text;
-            var anchorMatch = Regex.Match(entry.Signature, @"([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*[\({;]");
-            var anchor = anchorMatch.Success ? anchorMatch.Groups[1].Value : entry.Signature;
-            html.Append($"<tr id=\"{SafeId(anchor)}\"><td class=\"cell signature\"><code>{Esc(entry.Signature)}</code></td><td class=\"cell\">{description}</td></tr>");
-        }
-        html.Append("</tbody></table>");
-        return html.ToString();
-    }
-
-    private sealed record Entry(string Signature, string Text);
-
-    private static string Index(List<Type> types)
-    {
-        var html = new StringBuilder("<h1>Script Reference</h1>");
-        html.Append("<p>Reference generated from C# documentation comments across the engine and game runtime.");
-        html.Append(" Hover the same symbols in code for the same information.</p>");
-        foreach (var group in types.GroupBy(type => type.Namespace).OrderBy(group => group.Key, StringComparer.Ordinal)) {
-            html.Append($"<h2 id=\"{Id(group.Key ?? "Global")}\" class=\"namespace\">{Esc(group.Key ?? "Global")}</h2><ul class=\"types\">");
-            foreach (var type in group.OrderBy(type => type.Name, StringComparer.Ordinal))
-                html.Append($"<li><a href=\"{PageForType["T:" + type.FullName]}\">{Esc(Strip(type.Name))}</a></li>");
-            html.Append("</ul>");
-        }
-        return Shell(Title, html.ToString());
-    }
-
-    private static string Id(string value) => "ns-" + Regex.Replace(value, "[^a-zA-Z0-9]", "-");
-
-    private static string Shell(string title, string content) => $"""
-        <!doctype html>
-        <html lang="en">
-        <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>{Esc(Title)} — {Esc(title)}</title>
-          <style>{Css}</style>
-        </head>
-        <body>
-          <aside class="sidebar">{Sidebar()}</aside>
-          <div class="main">
-            <header class="topBar">
-              <a class="home" href="index.html">{Esc(Title)}</a>
-            </header>
-            <main class="content">{content}</main>
-            <footer>Generated from C# documentation comments; rebuild with <code>tools/Build-ScriptReference.ps1</code>.</footer>
-          </div>
-        </body>
-        </html>
-        """;
-
-    private static string Sidebar()
-    {
-        var currentNamespace = CurrentNamespace();
-        var html = new StringBuilder();
-        html.Append("<div class=\"sideTitle\"><a href=\"index.html\">Script Reference</a></div>");
-        foreach (var group in AllTypes.GroupBy(type => type.Namespace ?? "Global")
-            .OrderBy(group => group.Key, StringComparer.Ordinal)) {
-            var open = string.Equals(group.Key, currentNamespace, StringComparison.Ordinal) ? " open" : "";
-            html.Append($"<details class=\"nsGroup\"{open}><summary>{Esc(group.Key)}</summary><ul>");
-            foreach (var type in group.OrderBy(type => type.Name, StringComparer.Ordinal)) {
-                var page = PageForType["T:" + type.FullName];
-                var active = page == CurrentPage ? " class=\"active\"" : "";
-                html.Append($"<li><a{active} href=\"{page}\">{Esc(Strip(type.Name))}</a></li>");
-            }
-            html.Append("</ul></details>");
-        }
-        return html.ToString();
-    }
-
-    private static string CurrentNamespace()
-    {
-        var type = AllTypes.FirstOrDefault(candidate => PageForType.TryGetValue("T:" + candidate.FullName, out var page) && page == CurrentPage);
-        return type?.Namespace ?? "";
-    }
-
-    private const string Css = """
-        :root { --line:#e2e2e2; --soft:#fafafa; --accent:#286090; --text:#1b1b1b; --mute:#8a8a8a; --side:#f4f5f7; }
-        html { background:#fff; color:var(--text); font:15px/1.55 "Segoe UI", system-ui, sans-serif; }
-        code, pre { font:13px/1.5 "Cascadia Code", Consolas, monospace; }
-        .sidebar { position:fixed; top:0; left:0; bottom:0; width:290px; background:var(--side);
-                   border-right:1px solid var(--line); overflow-y:auto; padding:14px 10px 40px; z-index:2; }
-        .sideTitle { font-weight:700; font-size:15px; margin:2px 6px 12px; }
-        .sideTitle a { color:var(--accent); text-decoration:none; }
-        details.nsGroup { margin:2px 0; }
-        details.nsGroup > summary { cursor:pointer; font-weight:600; font-size:13px; color:#3a3a3a;
-                                    padding:4px 6px; border-radius:4px; user-select:none; }
-        details.nsGroup > summary:hover { background:#e8eaee; }
-        details.nsGroup[open] > summary { color:var(--accent); }
-        details.nsGroup ul { list-style:none; margin:2px 0 8px; padding:0 0 0 14px; }
-        details.nsGroup li { margin:1px 0; }
-        details.nsGroup a { display:block; padding:2px 6px; border-radius:4px; font-size:12.5px;
-                            color:#2b2b2b; text-decoration:none; }
-        details.nsGroup a:hover { background:#e8eaee; color:var(--accent); }
-        details.nsGroup a.active { background:var(--accent); color:#fff; font-weight:600; }
-        .main { margin-left:290px; min-height:100vh; }
-        .topBar { background:#23272e; padding:12px 22px; }
-        .topBar .home { color:#fff; font-weight:600; text-decoration:none; }
-        footer { color:var(--mute); padding:28px 22px; border-top:1px solid var(--line); margin-top:40px; font-size:13px; }
-        .content { max-width:1100px; margin:0 auto; padding:24px 22px 60px; }
-        .crumb { color:var(--mute); font-size:13px; margin:0 0 12px; }
-        .crumb a { color:var(--accent); text-decoration:none; }
-        h1 { font-size:26px; margin:6px 0 10px; }
-        h2 { font-size:17px; text-transform:uppercase; letter-spacing:.06em; color:#4a4a4a;
-             border-bottom:2px solid var(--line); padding-bottom:6px; margin:34px 0 0; }
-        .kind { font-size:11px; font-weight:600; padding:3px 8px; border-radius:9px;
-                background:#eef2f7; color:#45566b; vertical-align:middle; text-transform:uppercase; }
-        .kind-struct { background:#eaf5ea; color:#2f6b32; }
-        .kind-interface { background:#fdf3e4; color:#8a5b1d; }
-        .kind-enum { background:#f5e9f7; color:#6b3a7d; }
-        .signature { background:var(--soft); border:1px solid var(--line); border-radius:6px;
-                     padding:10px 14px; overflow-x:auto; }
-        .documentation p { margin:10px 0 6px; }
-        .documentation { margin:12px 0 0; }
-        table.membership { width:100%; border-collapse:collapse; margin:12px 0 26px; table-layout:fixed; }
-        th { text-align:left; border-bottom:1px solid var(--line); padding:8px 10px; color:#545454; font-weight:600; }
-        td.cell { vertical-align:top; padding:10px; border-bottom:1px solid #f0f0f0; }
-        td.signature { width:38%; }
-        code { background:#f6f6f6; padding:1px 4px; border-radius:3px; }
-        td.signature code { background:transparent; padding:0; word-break:break-all; }
-        .docsummary code, .docparam code, .docLink { font-size:13px; }
-        .docparam { color:#444; font-size:13px; }
-        .docreturns, .docremarks { color:#444; font-size:13px; }
-        .docsummary { font-size:14px; }
-        a.docLink { color:var(--accent); text-decoration:none; }
-        a.docLink:hover { text-decoration:underline; }
-        .nodoc { color:var(--mute); font-style:italic; font-size:13px; }
-        ul.types { list-style:none; margin:6px 0 26px; padding:0;
-                   display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:2px 18px; }
-        ul.types a { color:var(--accent); text-decoration:none; font-size:14px; }
-        ul.types a:hover { text-decoration:underline; }
-        .backLink { margin-top:34px; }
-        .backLink a { color:var(--accent); text-decoration:none; }
-        pre.codeBlock { background:var(--soft); border:1px solid var(--line); padding:8px 10px; overflow-x:auto; }
-        @media (max-width: 900px) {
-          .sidebar { position:static; width:auto; height:auto; border-right:none; border-bottom:1px solid var(--line); }
-          .main { margin-left:0; }
-          table.membership { display:block; overflow-x:auto; }
-          td.signature { width:auto; }
-        }
-        .crumb { color:var(--mute); font-size:13px; margin:0 0 12px; }
-        .crumb a { color:var(--accent); text-decoration:none; }
-        h1 { font-size:26px; margin:6px 0 10px; }
-        h2 { font-size:17px; text-transform:uppercase; letter-spacing:.06em; color:#4a4a4a;
-             border-bottom:2px solid var(--line); padding-bottom:6px; margin:34px 0 0; }
-        .kind { font-size:11px; font-weight:600; padding:3px 8px; border-radius:9px;
-                background:#eef2f7; color:#45566b; vertical-align:middle; text-transform:uppercase; }
-        .kind-struct { background:#eaf5ea; color:#2f6b32; }
-        .kind-interface { background:#fdf3e4; color:#8a5b1d; }
-        .kind-enum { background:#f5e9f7; color:#6b3a7d; }
-        .signature { background:var(--soft); border:1px solid var(--line); border-radius:6px;
-                     padding:10px 14px; overflow-x:auto; }
-        .documentation p { margin:10px 0 6px; }
-        .documentation { margin:12px 0 0; }
-        table.membership { width:100%; border-collapse:collapse; margin:12px 0 26px; table-layout:fixed; }
-        th { text-align:left; border-bottom:1px solid var(--line); padding:8px 10px; color:#545454; font-weight:600; }
-        td.cell { vertical-align:top; padding:10px; border-bottom:1px solid #f0f0f0; }
-        td.signature { width:38%; }
-        code { background:#f6f6f6; padding:1px 4px; border-radius:3px; }
-        td.signature code { background:transparent; padding:0; word-break:break-all; }
-        .docsummary code, .docparam code, .docLink { font-size:13px; }
-        .docparam { color:#444; font-size:13px; }
-        .docreturns, .docremarks { color:#444; font-size:13px; }
-        .docsummary { font-size:14px; }
-        a.docLink { color:var(--accent); text-decoration:none; }
-        a.docLink:hover { text-decoration:underline; }
-        .nodoc { color:var(--mute); font-style:italic; font-size:13px; }
-        ul.types { list-style:none; margin:6px 0 26px; padding:0;
-                   display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:2px 18px; }
-        ul.types a { color:var(--accent); text-decoration:none; font-size:14px; }
-        ul.types a:hover { text-decoration:underline; }
-        .backLink { margin-top:34px; }
-        .backLink a { color:var(--accent); text-decoration:none; }
-        pre.codeBlock { background:var(--soft); border:1px solid var(--line); padding:8px 10px; overflow-x:auto; }
-        @media (max-width: 720px) {
-          table.membership { display:block; overflow-x:auto; }
-          td.signature { width:auto; }
-        }
-        """;
 }

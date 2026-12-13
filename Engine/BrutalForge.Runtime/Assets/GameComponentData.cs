@@ -6,7 +6,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.Assets;
 
 /// <summary>Game Component Data.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Assets.GameComponentData.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Assets.GameComponentData.html">Open in Script Reference</seealso>.</remarks>
 public sealed class GameComponentData(AssetNode element)
 {
     public AssetNode Element { get; } = element;

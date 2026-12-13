@@ -7,7 +7,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.DependencyInjection;
 
 /// <summary>Game Services.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.DependencyInjection.GameServices.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.DependencyInjection.GameServices.html">Open in Script Reference</seealso>.</remarks>
 public sealed class GameServices : IDisposable
 {
     private readonly ServiceProvider provider;
@@ -74,7 +74,7 @@ public sealed class GameServices : IDisposable
 }
 
 /// <summary>Game Service Scope.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.DependencyInjection.GameServiceScope.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.DependencyInjection.GameServiceScope.html">Open in Script Reference</seealso>.</remarks>
 public sealed class GameServiceScope : IDisposable
 {
     private readonly IServiceScope scope;

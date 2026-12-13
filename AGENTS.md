@@ -49,7 +49,7 @@ Separate repositories share one folder: this engine repository ignores `Plugins/
 - Logging: `DebugConsole.<Category>.Warning($"...")`; pass interpolation directly, never preformat.
 - UTF-8: `Brutal.Strings.Utf8` / `U8.Get(span, stackalloc ...)` / `ValueStringBuilder<byte>` for native text; avoid temporary managed strings. `U8.Get(string)` is thread-local and valid only until the next call.
 - Keep `System` APIs for files/JSON/tasks/reflection. Verify BRUTAL APIs against installed NuGet versions. Remove unused packages at source; never delete copied DLLs.
-- Public engine APIs carry XML documentation comments; they generate the [Script Reference](https://deviousdevs.co.nz/brutalforge/reference/).
+- Public engine APIs carry XML documentation comments; they generate the [Script Reference](https://deviousdevs.co.nz/brutalforge/docs/api/).
 
 ## Build and verify
 

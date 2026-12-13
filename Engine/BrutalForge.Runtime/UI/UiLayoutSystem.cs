@@ -7,7 +7,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>Ui Layout System.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.UI.UiLayoutSystem.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.UI.UiLayoutSystem.html">Open in Script Reference</seealso>.</remarks>
 public static class UiLayoutSystem
 {
     private static readonly ConditionalWeakTable<AssetNode, ResolvedLayout> resolvedLayouts = new();

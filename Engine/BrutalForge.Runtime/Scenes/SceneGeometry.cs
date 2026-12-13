@@ -7,7 +7,7 @@ using BrutalForge.Runtime.Physics;
 namespace BrutalForge.Runtime.Scenes;
 
 /// <summary>Scene Geometry.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Scenes.SceneGeometry.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Scenes.SceneGeometry.html">Open in Script Reference</seealso>.</remarks>
 public class SceneGeometry
 {
     public string Name { get; set; } = "";

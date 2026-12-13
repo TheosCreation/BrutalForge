@@ -9,7 +9,7 @@ using BrutalForge.Graphics;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Startup Configuration.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Player.StartupConfiguration.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Player.StartupConfiguration.html">Open in Script Reference</seealso>.</remarks>
 public sealed record StartupConfiguration(PlayerSettings Settings, string Root)
 {
     public static StartupConfiguration ForProject(GameProject project) => new(PlayerSettings.Load(project), project.Root);
@@ -33,7 +33,7 @@ public sealed record StartupConfiguration(PlayerSettings Settings, string Root)
 }
 
 /// <summary>Startup Splash.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Player.StartupSplash.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Player.StartupSplash.html">Open in Script Reference</seealso>.</remarks>
 public static class StartupSplash
 {
     public static event Action<SplashSlide>? FrameRendered;

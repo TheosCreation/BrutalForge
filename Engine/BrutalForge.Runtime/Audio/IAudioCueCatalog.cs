@@ -1,11 +1,11 @@
 namespace BrutalForge.Runtime.Audio;
 
 /// <summary>Audio Sample.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Audio.AudioSample.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Audio.AudioSample.html">Open in Script Reference</seealso>.</remarks>
 public sealed record AudioSample(string Path, byte[] Bytes);
 
 /// <summary>I Audio Cue Catalog.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Audio.IAudioCueCatalog.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Audio.IAudioCueCatalog.html">Open in Script Reference</seealso>.</remarks>
 public interface IAudioCueCatalog
 {
     IEnumerable<string> CueIds

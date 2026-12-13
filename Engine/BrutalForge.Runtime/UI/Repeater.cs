@@ -3,7 +3,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.UI;
 
 /// <summary>Instantiates a child UI template for every item in a named model list.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.UI.Repeater.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.UI.Repeater.html">Open in Script Reference</seealso>.</remarks>
 public sealed class Repeater : UiComponent
 {
     [JsonSerialization(Type = "list")]

@@ -7,7 +7,7 @@ using BrutalForge.Runtime.Scenes;
 namespace BrutalForge.Runtime.Assets;
 
 /// <summary>A data asset whose editable fields and defaults are declared in C#.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Assets.CodeAsset.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Assets.CodeAsset.html">Open in Script Reference</seealso>.</remarks>
 public abstract class CodeAsset : AssetObject
 {
     /// <summary>Registered code asset types, one per full name. The editor's component catalog loads a second copy of the

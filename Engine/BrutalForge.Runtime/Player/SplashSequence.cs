@@ -4,10 +4,10 @@ using BrutalForge.Runtime.Projects;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Splash Slide.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Player.SplashSlide.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Player.SplashSlide.html">Open in Script Reference</seealso>.</remarks>
 public sealed record SplashSlide(string Name, string Image, float3 Background, double Seconds, bool Brutal);
 /// <summary>Splash Sequence.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Player.SplashSequence.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Player.SplashSequence.html">Open in Script Reference</seealso>.</remarks>
 public static class SplashSequence
 {
     public static bool UseBlackLogo(float3 background)

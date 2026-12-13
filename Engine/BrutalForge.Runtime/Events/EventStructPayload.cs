@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace BrutalForge.Runtime.Events;
 
 /// <summary>Editor-authored payloads use JSON; programmatic Publish&lt;T&gt; needs no serialization.</summary>
-/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Events.EventStructPayload.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/docs/api/BrutalForge.Runtime.Events.EventStructPayload.html">Open in Script Reference</seealso>.</remarks>
 public static class EventStructPayload
 {
     private static readonly JsonSerializerOptions Options = new() { IncludeFields = true, PropertyNameCaseInsensitive = true, WriteIndented = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, Converters = { new JsonStringEnumConverter() } };
