@@ -1,15 +1,22 @@
 # Builds the BrutalForge Script Reference (tools/Build-ScriptReference.ps1) and publishes it to
-# GitHub Pages. Enable Pages once under Settings > Pages > Source: "GitHub Actions".
+# https://deviousdevs.co.nz/brutalforge/reference/ by committing it to the website repository
+# (TheosCreation/TermsAndConditionsDeviousDevs, folder brutalforge/reference, served by its GitHub Pages).
+#
+# One-time setup:
+#   1. Create an SSH key pair. Add the public key to the website repository under
+#      Settings > Deploy keys with "Allow write access".
+#   2. Add the private key to this repository as the Actions secret WEBSITE_DEPLOY_KEY.
+#
+# The old GitHub Pages address (theoscreation.github.io/BrutalForge) is replaced by a small redirect
+# site so links in older releases keep working. It needs Settings > Pages > Source: "GitHub Actions".
+#
+# Runs for release tags and on demand, so the website repository gets one reference commit per release.
 name: Script Reference
 
 on:
   push:
-    branches: [master]
-    paths:
-      - "Engine/**"
-      - "tools/ScriptReference/**"
-      - "tools/Build-ScriptReference.ps1"
-      - ".github/workflows/script-reference.yml"
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -18,11 +25,17 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: script-reference
   cancel-in-progress: true
 
+env:
+  WEBSITE_REPOSITORY: TheosCreation/TermsAndConditionsDeviousDevs
+  WEBSITE_BRANCH: main
+  REFERENCE_FOLDER: brutalforge/reference
+  REFERENCE_URL: https://deviousdevs.co.nz/brutalforge/reference/
+
 jobs:
-  build:
+  website:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -35,16 +48,56 @@ jobs:
         shell: pwsh
         run: ./tools/Build-ScriptReference.ps1
 
+      - name: Check out the website
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.WEBSITE_REPOSITORY }}
+          ref: ${{ env.WEBSITE_BRANCH }}
+          ssh-key: ${{ secrets.WEBSITE_DEPLOY_KEY }}
+          path: website
+
+      - name: Commit the reference to the website
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="website/$REFERENCE_FOLDER"
+          rm -rf "$target"
+          mkdir -p "$target"
+          cp -R .build/ScriptReference/. "$target/"
+          cd website
+          git add -A "$REFERENCE_FOLDER"
+          if git diff --cached --quiet; then
+            echo "Script Reference unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update BrutalForge Script Reference (${GITHUB_REF_NAME}, ${GITHUB_SHA::7})"
+          git push origin "HEAD:$WEBSITE_BRANCH"
+
+  redirect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build the redirect site
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p redirect
+          # GitHub Pages serves 404.html for every missing path, so one page forwards any old URL.
+          page='<!doctype html><meta charset="utf-8"><title>BrutalForge Script Reference has moved</title>
+          <meta name="robots" content="noindex">
+          <link rel="canonical" href="REFERENCE_URL">
+          <script>location.replace("REFERENCE_URL" + location.pathname.replace(/^\/BrutalForge\/?/, "") + location.search + location.hash);</script>
+          <p>The Script Reference has moved to <a href="REFERENCE_URL">REFERENCE_URL</a>.</p>'
+          echo "${page//REFERENCE_URL/$REFERENCE_URL}" > redirect/index.html
+          cp redirect/index.html redirect/404.html
+
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: .build/ScriptReference
+          path: redirect
 
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
+      - id: deployment
+        uses: actions/deploy-pages@v4
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

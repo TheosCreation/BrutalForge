@@ -14,6 +14,7 @@
   <a href="https://discord.gg/RXtXguPNsE"><img alt="Discord" src="https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white"></a>
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/games-Windows%20%7C%20Linux-informational">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <a href="https://github.com/TheosCreation/BrutalForge/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/TheosCreation/BrutalForge?style=social"></a>
 </p>
 
@@ -21,7 +22,7 @@
   <a href="https://github.com/TheosCreation/BrutalForge/releases"><b>Download</b></a> ·
   <a href="https://discord.gg/RXtXguPNsE"><b>Discord</b></a> ·
   <a href="#getting-started"><b>Getting started</b></a> ·
-  <a href="https://theoscreation.github.io/BrutalForge/"><b>Script Reference</b></a> ·
+  <a href="https://deviousdevs.co.nz/brutalforge/reference/"><b>Script Reference</b></a> ·
   <a href="https://github.com/TheosCreation/BrutalForgePlugins"><b>Plugins</b></a>
 </p>
 
@@ -50,7 +51,7 @@ BrutalForge is early and actively developed; see [Status](#status) and
 
 | | |
 | --- | --- |
-| **Script Reference** | <https://theoscreation.github.io/BrutalForge/>: every public engine type and member, generated from the XML documentation comments |
+| **Script Reference** | <https://deviousdevs.co.nz/brutalforge/reference/>: every public engine type and member, generated from the XML documentation comments |
 | **Engine guide** | [Subsystem documentation](#engine-guide) further down this page: runtime, scenes, input, events, rendering, assets, scripting, plugins and more |
 | **Plugins** | <https://github.com/TheosCreation/BrutalForgePlugins>: CSG, terrain, Steamworks, networking, voice, FMOD, Steam Audio, Box3D |
 | **Community** | [Discord](https://discord.gg/RXtXguPNsE): help, feedback, devlogs and games made with BrutalForge |
@@ -159,7 +160,7 @@ has an editable speed property and uses Space to pause its rotation. A module re
 its own component behaviours through `IGameModule`/`ComponentRegistry`. The generated Editor
 launcher uses the shared editor rather than copying its source into the game. Write gameplay
 as scene scripts; see [Scene scripts](#scene-scripts) and the
-[Script Reference](https://theoscreation.github.io/BrutalForge/).
+[Script Reference](https://deviousdevs.co.nz/brutalforge/reference/).
 
 `Templates/EmptyGame` is also a standard `dotnet new` template. Outside this repository,
 pass its `EngineRuntimeProject`/`EngineEditorProject`/`EngineAssetCookingTargets`/`EngineInstalledPluginsTargets` parameters,
@@ -213,7 +214,7 @@ fork it, make the change on a branch and open a pull request. Keep the
 [architecture boundaries](#shared-runtime-and-game-adapters): the runtime must not depend on
 the editor, plugins or games, and anything specific to one plugin belongs in that plugin.
 Follow the [contribution rules](#contributing) for formatting and documentation comments; they
-also feed the [Script Reference](https://theoscreation.github.io/BrutalForge/), which is rebuilt
+also feed the [Script Reference](https://deviousdevs.co.nz/brutalforge/reference/), which is rebuilt
 and published from `master` by `.github/workflows/script-reference.yml`.
 
 ## Editor
@@ -373,7 +374,7 @@ BrutalForge is designed to be easy for AI assistants to work on, not just people
 - **Everything is text.** Code is C#, and scenes, prefabs, materials, input and project settings are
   JSON with stable IDs, so an agent can read, diff and edit them like source code.
 - **Documented APIs.** XML comments on public types feed IDE hover help and the
-  [Script Reference](https://theoscreation.github.io/BrutalForge/); this README holds the
+  [Script Reference](https://deviousdevs.co.nz/brutalforge/reference/); this README holds the
   architecture guide, and `AGENTS.md` gives agents the repository's rules.
 - **Verifiable changes.** Agents can build from the command line and run the same automated checks
   as you, so their work is tested rather than guessed.
@@ -391,7 +392,7 @@ limitations.
 
 # Engine guide
 
-How the engine's systems fit together. The [Script Reference](https://theoscreation.github.io/BrutalForge/)
+How the engine's systems fit together. The [Script Reference](https://deviousdevs.co.nz/brutalforge/reference/)
 documents every public type and member; this guide covers what the API listing does not.
 
 - [Shared runtime and game adapters](#shared-runtime-and-game-adapters)
@@ -527,7 +528,7 @@ carry tags (`FindByTag`, `LoadByTag<T>`).
 
 Public engine APIs carry `///` XML documentation, so Rider shows it on hover, and
 `tools/Build-ScriptReference.ps1` turns the same comments into the
-[Script Reference](https://theoscreation.github.io/BrutalForge/) (`.build/ScriptReference/index.html`
+[Script Reference](https://deviousdevs.co.nz/brutalforge/reference/) (`.build/ScriptReference/index.html`
 locally). `.github/workflows/script-reference.yml` publishes it from `master`.
 
 ## Dependency injection
@@ -922,3 +923,13 @@ Document public types and members with XML comments that describe behaviour: uni
 spaces, return values, failure cases, threading and ownership where relevant. Explain why
 non-obvious constraints exist. Update this guide when a change alters architecture, ownership,
 persistence or host integration.
+
+## License
+
+BrutalForge is released under the [MIT License](LICENSE), Copyright (c) 2026 Devious Devs.
+
+Third-party components keep their own licenses. BrutalForge is built on
+[BRUTAL](https://github.com/ahwootech/BRUTAL) by Ahwoo Limited under the
+[BRUTAL License v1.0](Engine/BrutalForge.Runtime/ThirdParty/BRUTAL/LICENSE.txt): games built with
+BrutalForge must credit BRUTAL, show its logo before gameplay and ship its `NOTICE.txt`. Players do
+all three by default. See [`NOTICE.txt`](Engine/BrutalForge.Runtime/NOTICE.txt) for other notices.

@@ -90,6 +90,7 @@ function Write-SdkProps([string]$publish, [string]$relative, [string]$props, [st
 Write-SdkProps $cli '../Tools/cli/' 'Runtime.props' @('Shaders', 'Branding', 'ThirdParty')
 Write-SdkProps $editor '../' 'Editor.props' @('Shaders', 'Branding', 'ThirdParty', 'PluginRegistry')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'EngineRelease.README.md') -Destination (Join-Path $editor 'README.md')
+Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $editor 'LICENSE.txt')
 
 if (!(Test-Path -LiteralPath (Join-Path $editor 'PluginRegistry/registries.json'))) {
     throw 'The editor build did not include its default plugin registries.'

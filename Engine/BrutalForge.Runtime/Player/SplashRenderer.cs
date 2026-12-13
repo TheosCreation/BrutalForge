@@ -6,7 +6,7 @@ using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Player;
 
 /// <summary>Splash Renderer.</summary>
-/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Player.SplashRenderer.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Player.SplashRenderer.html">Open in Script Reference</seealso>.</remarks>
 public sealed class SplashRenderer : IDisposable
 {
     private readonly Dictionary<string, (uint Texture, int Width, int Height)> images = [];

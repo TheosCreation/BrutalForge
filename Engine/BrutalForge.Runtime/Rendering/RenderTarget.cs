@@ -4,7 +4,7 @@ using static BrutalForge.Graphics.Gpu;
 namespace BrutalForge.Runtime.Rendering;
 
 /// <summary>Render Target.</summary>
-/// <remarks>Full reference: <seealso href="https://theoscreation.github.io/BrutalForge/BrutalForge.Runtime.Rendering.RenderTarget.html">Open in Script Reference</seealso>.</remarks>
+/// <remarks>Full reference: <seealso href="https://deviousdevs.co.nz/brutalforge/reference/BrutalForge.Runtime.Rendering.RenderTarget.html">Open in Script Reference</seealso>.</remarks>
 public sealed class RenderTarget : IDisposable
 {
     public GpuFramebuffer Framebuffer
