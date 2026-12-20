@@ -246,7 +246,11 @@ public sealed partial class GameModel
     /// </summary>
     /// <param name="prefabId">The source prefab, for imported-model settings; empty for a scene object.</param>
     /// <param name="meshCache">Optional cache of loaded meshes shared between rebuilds.</param>
-    public static GameModel Load(GameAssetCatalog assets, AssetNode root, string prefabId, Dictionary<string, GameMesh>? meshCache = null)
+    /// <param name="nativeLocals">
+    /// Whether a native transform's local values are render space (mirrored on Z), as in a hierarchy converted to native
+    /// transforms. By default every local is read as imported (source) space, as the authored rigs expect.
+    /// </param>
+    public static GameModel Load(GameAssetCatalog assets, AssetNode root, string prefabId, Dictionary<string, GameMesh>? meshCache = null, bool nativeLocals = false)
     {
         var entities = root.DescendantsAndSelf("entity").ToArray();
         var nodes = new List<Node>();
@@ -259,6 +263,12 @@ public sealed partial class GameModel
             float3 p = GameAssetCatalog.Vector((string?)t.Property("position"));
             float3 s = GameAssetCatalog.Vector((string?)t.Property("scale"));
             var q = GameAssetCatalog.Numbers((string?)t.Property("rotation"), 4);
+            // The model poses in imported (source) space; a converted native transform's locals are mirrored back to it.
+            if (nativeLocals && (bool?)t.Property("native") == true)
+            {
+                p.Z = -p.Z;
+                q = [-q[0], -q[1], q[2], q[3]];
+            }
             // Editor-authored entities (SceneDocument.CreateEntity) have no transform id; the entity id names the same node.
             var id = (string?)t.Property("id") ?? (string?)entity.Property("id") ?? throw new InvalidDataException("Prefab entity has no id.");
             var path = parent < 0 ? "" : (nodes[parent].Path.Length == 0 ? "" : nodes[parent].Path + "/") + (string?)entity.Property("name");

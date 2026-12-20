@@ -30,6 +30,26 @@ internal static partial class Program
 
     private sealed record TocItem(string Id, string Text, int Level);
 
+    // Script Reference pages are many and thin, so they are kept out of search results; every
+    // other page names its copy at the docs root (the latest release) as canonical, so the copies
+    // kept for older releases in docs/<version>/ do not compete with it.
+    private static string SearchHead(string area, string page) =>
+        area == "api" ? "<meta name=\"robots\" content=\"noindex, follow\">" : $"<link rel=\"canonical\" href=\"{Attr(CanonicalUrl(page))}\">";
+
+    private static string CanonicalUrl(string page) =>
+        DocsUrl + (page == "index.html" ? "" : page.EndsWith("/index.html", StringComparison.Ordinal) ? page[..^"index.html".Length] : page);
+
+    // sitemap.xml lists the pages search engines should index: the documentation home and the User Manual.
+    private static void WriteSitemap(Manual manual)
+    {
+        var xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
+        var pages = new List<string> { "index.html", "manual/index.html" };
+        pages.AddRange(manual.Pages.Select(page => "manual/" + page.File));
+        foreach (var page in pages) xml.Append($"  <url><loc>{Esc(CanonicalUrl(page))}</loc></url>\n");
+        xml.Append("</urlset>\n");
+        Write("sitemap.xml", xml.ToString());
+    }
+
     private static string Shell(string title, string description, string depth, string area, string page,
         string crumbs, string content, IReadOnlyList<TocItem> toc)
     {
@@ -53,6 +73,7 @@ internal static partial class Program
               <meta name="bf-version" content="{Attr(Version)}">
               <meta name="bf-area" content="{area}">
               <meta name="bf-page" content="{Attr(page)}">
+              {SearchHead(area, page)}
               <link rel="icon" type="image/png" href="{depth}assets/brutalforge-icon.png">
               <link rel="preconnect" href="https://fonts.googleapis.com">
               <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

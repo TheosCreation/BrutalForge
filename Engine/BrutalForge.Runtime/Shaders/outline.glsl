@@ -21,6 +21,11 @@ uniform bool uSmoothNormals;
 uniform bool uFlipNormals;
 // 2 * width / screen size, precomputed on the CPU.
 uniform vec2 uPixelScale;
+// The object's world centre and bounding radius (w 0: unknown). A fixed-width border around something only a few pixels
+// across buries it (a distant grapple point turned into a black blob), so the border thins once the object's on-screen
+// radius falls below OutlineFullWidthRadius widths and vanishes as the object shrinks to a point.
+uniform vec4 uOutlineBounds;
+const float OutlineFullWidthRadius = 4.0;
 out vec3 vPosition;
 // The surface normal (not the extrusion direction), to tell which side of each triangle faces the camera.
 out vec3 vNormal;
@@ -38,8 +43,16 @@ void main() {
     vec4 clipPosition = uViewProjection * world;
     vec3 normal = (uSmoothNormals ? aOutlineNormal : aNormal) * flip;
     vec3 clipNormal = mat3(uViewProjection) * (mat3(uModel) * normal);
+    float widthScale = 1.0;
+    if (uOutlineBounds.w > 0.0) {
+        vec4 centre = uViewProjection * vec4(uOutlineBounds.xyz, 1.0);
+        // The first row's length is the projection's horizontal scale (the view part is a rotation).
+        float horizontal = length(vec3(uViewProjection[0][0], uViewProjection[1][0], uViewProjection[2][0]));
+        float radius = uOutlineBounds.w * horizontal / max(centre.w, 1e-4);
+        widthScale = clamp(radius / (uPixelScale.x * OutlineFullWidthRadius), 0.0, 1.0);
+    }
     if (dot(clipNormal.xy, clipNormal.xy) > 1e-12)
-        clipPosition.xy += normalize(clipNormal.xy) * uPixelScale * clipPosition.w;
+        clipPosition.xy += normalize(clipNormal.xy) * uPixelScale * widthScale * clipPosition.w;
     gl_Position = clipPosition;
 }
 

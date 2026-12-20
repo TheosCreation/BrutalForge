@@ -25,7 +25,7 @@
   <ItemGroup>
     <!-- libshadertranslator (Engine/BrutalForge.Runtime/Native/ShaderTranslator, built by tools/Build-Natives.ps1): compiles
          desktop GLSL to SPIR-V for the Vulkan backend (and to OpenGL ES GLSL for the OpenGL backend on Android). -->
-    <None Condition="Exists('$(MSBuildThisFileDirectory)../../.build/natives/win-x64/shadertranslator.dll')" Include="$(MSBuildThisFileDirectory)../../.build/natives/win-x64/shadertranslator.dll" Link="shadertranslator.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
-    <None Condition="Exists('$(MSBuildThisFileDirectory)../../.build/natives/linux-x64/libshadertranslator.so')" Include="$(MSBuildThisFileDirectory)../../.build/natives/linux-x64/libshadertranslator.so" Link="libshadertranslator.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Condition="Exists('$(MSBuildThisFileDirectory)../../.build/natives/win-x64/shadertranslator.dll')" Include="$(MSBuildThisFileDirectory)../../.build/natives/win-x64/shadertranslator.dll" Link="shadertranslator.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+    <None Condition="Exists('$(MSBuildThisFileDirectory)../../.build/natives/linux-x64/libshadertranslator.so')" Include="$(MSBuildThisFileDirectory)../../.build/natives/linux-x64/libshadertranslator.so" Link="libshadertranslator.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
   </ItemGroup>
 </Project>

@@ -15,10 +15,32 @@ public static class NativeFilePicker
     public static void Register()
     {
         if (OperatingSystem.IsAndroid() || FilePicker.Handler != null) return;
-        FilePicker.Handler = request => Task.FromResult(Pick(request));
+        FilePicker.Handler = request => OperatingSystem.IsWindows() ? PickOnDialogThread(request) : Task.FromResult(Pick(request));
     }
 
-    // The dialog is modal and runs on the calling (game) thread; one file per pick.
+    // The Windows file dialog is a COM object that needs a single-threaded apartment; the game thread is multithreaded,
+    // where the dialog and shell extensions loaded into it can crash the process. Each pick gets its own STA thread
+    // (the game keeps running; the task completes when the dialog closes).
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static Task<IReadOnlyList<string>> PickOnDialogThread(FilePickRequest request)
+    {
+        var completion = new TaskCompletionSource<IReadOnlyList<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                NativeFileDialog.Initialize();
+                try { completion.SetResult(Open(request)); }
+                finally { NativeFileDialog.Shutdown(); }
+            }
+            catch (Exception error) { completion.SetException(error); }
+        }) { IsBackground = true, Name = "File picker" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return completion.Task;
+    }
+
+    // Elsewhere the dialog is modal and runs on the calling (game) thread; one file per pick.
     private static IReadOnlyList<string> Pick(FilePickRequest request)
     {
         if (!initialized)
@@ -26,6 +48,11 @@ public static class NativeFilePicker
             NativeFileDialog.Initialize();
             initialized = true;
         }
+        return Open(request);
+    }
+
+    private static IReadOnlyList<string> Open(FilePickRequest request)
+    {
         var folder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         var spec = string.Join(',', request.Extensions.Select(extension => extension.TrimStart('.')));
         var path = spec.Length > 0

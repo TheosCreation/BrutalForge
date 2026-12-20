@@ -104,6 +104,7 @@ public sealed record GameMesh(SceneVertex[] Vertices, uint[][] Parts)
                 }
             }
         }
+        OutlineHulls.Mark(vertices, parts);
         return new(vertices, parts)
         {
             BindPoses = binds,

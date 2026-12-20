@@ -969,6 +969,7 @@ public sealed class Canvas : UiComponent, IDisposable
         string? wheelTarget = null;
         string? dragTarget = null;
         float wheelSpeed = 0;
+        var wheelSpeeds = new Dictionary<string, float>();
         ImGui.PushID(treeScope);
         var suppressedBefore = suppressClicks;
         suppressClicks = state.DragScrolling;
@@ -977,6 +978,15 @@ public sealed class Canvas : UiComponent, IDisposable
             for (var root = document.FirstChild; root != null; root = root.NextSibling)
                 if (root.Name == "entity")
                     DrawNode(root, new(float2.Zero, logicalSize), float3x2.Identity, model, "");
+            // A scroll bar belongs to its target view even when it sits outside that view (often inside an outer one):
+            // the wheel over it scrolls its target, and pressing it drags the handle instead of drag-scrolling the view under it.
+            foreach (var (target, bar) in state.ScrollbarRects)
+                if (scrollInteractive && state.ScrollRanges.ContainsKey(target) && ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(bar.Min, bar.Max, true))
+                {
+                    wheelTarget = target;
+                    wheelSpeed = wheelSpeeds.GetValueOrDefault(target, 100);
+                    dragTarget = null;
+                }
             if (wheelTarget != null)
             {
                 var range = state.ScrollRanges[wheelTarget];
@@ -1034,10 +1044,11 @@ public sealed class Canvas : UiComponent, IDisposable
                 var min = this.Point(r.X, r.Y);
                 var maxPoint = this.Point(r.X + r.Width, r.Y + r.Height);
                 state.ScrollRects[id] = (min, maxPoint);
+                wheelSpeeds[id] = Number(scroller, "wheelSpeed", 100, data);
                 if (scrollInteractive && ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(min, maxPoint, true))
                 {
                     wheelTarget = id;
-                    wheelSpeed = Number(scroller, "wheelSpeed", 100, data);
+                    wheelSpeed = wheelSpeeds[id];
                     // Dragging scrolls the innermost view under the pointer that has something to scroll.
                     if (max > 0)
                         dragTarget = id;

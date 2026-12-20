@@ -47,7 +47,14 @@ void main(){
  world/=world.w;
  vec2 velocity=vec2(0);
  if(uMotion>0.0){
-  vec4 old=uPrevious*world;
+  vec4 motionWorld=world;
+#ifdef POST_MOTION_DEPTH
+  // A view into another scene can supply its own reprojection depth. Other effects use physical depth.
+  float motionDepth=postMotionDepth(d);
+  if(motionDepth!=d)
+   motionWorld=uInverse*vec4(uv*2.0-1.0,motionDepth*2.0-1.0,1);
+#endif
+  vec4 old=uPrevious*motionWorld;
   velocity=old.w>0.0001 ? (uv-(old.xy/old.w*.5+.5))*uMotion : vec2(0);
   float len=length(velocity);if(len<.00001)velocity=vec2(0);velocity*=min(1.0,.06/max(len,.00001));
  }

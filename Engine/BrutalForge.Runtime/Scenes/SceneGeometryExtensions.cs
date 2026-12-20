@@ -13,7 +13,31 @@ public interface ISceneBoundary
     IReadOnlyList<ScenePolygon> Polygons { get; }
     IEnumerable<SceneTriangle> Triangulate();
 }
-public sealed record SceneGeometryPart(string MaterialId, bool Collider, ISceneBoundary Solid);
+/// <summary>Box projection shared by baked meshes and procedural scene boundaries.</summary>
+/// <param name="WorldToTexture">Maps world positions to the brush's texture space.</param>
+/// <param name="TileSize">Texture-space units per repeat.</param>
+public readonly record struct SceneTextureProjection(float4x4 WorldToTexture, float TileSize)
+{
+    /// <summary>Project along the dominant normal axis. Both wall orientations keep V vertical.</summary>
+    public float2 Project(float3 position, float3 normal)
+    {
+        var point = float3.Transform(position, WorldToTexture);
+        var face = float3.TransformNormal(normal, WorldToTexture);
+        var x = MathF.Abs(face.X);
+        var y = MathF.Abs(face.Y);
+        var z = MathF.Abs(face.Z);
+        var uv = x >= y && x >= z ? new float2(point.Z, point.Y) :
+            y >= x && y >= z ? new float2(point.X, point.Z) : new float2(point.X, point.Y);
+        return uv * (TileSize > 1e-4f && float.IsFinite(TileSize) ? 1 / TileSize : 1);
+    }
+}
+
+/// <summary>A material group supplied by a procedural geometry provider.</summary>
+public sealed record SceneGeometryPart(string MaterialId, bool Collider, ISceneBoundary Solid)
+{
+    /// <summary>Optional mapping for textured faces, including new vertices produced by lighting subdivision.</summary>
+    public SceneTextureProjection? Projection { get; init; }
+}
 /// <summary>Scene contributions from an optional runtime plugin.</summary>
 public interface ISceneGeometryProvider
 {

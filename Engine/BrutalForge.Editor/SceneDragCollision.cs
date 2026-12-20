@@ -11,8 +11,9 @@ internal static class SceneDragCollision
     /// <param name="geometry">Collision triangles of procedural geometry (CSG, terrain) without the moving objects, in the
     /// moving objects' space, three points per triangle.</param>
     /// <param name="geometryBounds">Local bounds of a moving object's procedural geometry (a CSG brush or terrain).</param>
+    /// <param name="meshBoxes">Fitted boxes of a mesh asset by id, in mesh space, as <paramref name="rendererBoxes"/> uses.</param>
     internal static float AllowedTranslation(AssetNode scene,AssetNode[] moving,float3 delta,Func<AssetNode,(float3 Min,float3 Max)?>? bounds=null,bool includeColliders=true,Func<AssetNode,(float3 Min,float3 Max)[]?>? rendererBoxes=null,
-        IReadOnlyList<float3>? geometry=null,Func<AssetNode,(float3 Min,float3 Max)[]>? geometryBounds=null)
+        IReadOnlyList<float3>? geometry=null,Func<AssetNode,(float3 Min,float3 Max)[]>? geometryBounds=null,Func<string,(float3 Min,float3 Max)[]?>? meshBoxes=null)
     {
         if(delta.LengthSquared()<1e-12f) return 1;
         var movingNodes=moving.SelectMany(n=>n.DescendantsAndSelf("entity")).ToHashSet();
@@ -31,6 +32,17 @@ internal static class SceneDragCollision
             {
                 foreach(var collider in colliders)
                 {
+                    // A mesh collider has no center or size: it sweeps its mesh's bounds (the renderer's), not a unit cube
+                    // around the pivot, which left a gap under objects such as vehicles placed on the ground.
+                    // It uses the same fitted boxes as a renderer of that mesh: one box around an irregular mesh (a rock
+                    // under its parent) sticks out past the surface and leaves a gap.
+                    if((string?)collider.Property("type")=="MeshCollider")
+                    {
+                        if((string?)collider.Property("mesh") is { Length: > 0 } meshId && meshBoxes?.Invoke(meshId) is { Length: > 0 } fittedMesh)
+                            foreach(var box in fittedMesh) target.Add(Create((box.Min+box.Max)*.5f,(box.Max-box.Min)*.5f,world));
+                        else if(bounds?.Invoke(node) is { } mesh) target.Add(Create((mesh.Min+mesh.Max)*.5f,(mesh.Max-mesh.Min)*.5f,world));
+                        continue;
+                    }
                     var center=SceneDocument.Vector((string?)collider.Property("center"));
                     var half=SceneDocument.Vector((string?)collider.Property("size"),float3.One)*.5f;
                     if((string?)collider.Property("type") is "SphereCollider" or "CapsuleCollider")

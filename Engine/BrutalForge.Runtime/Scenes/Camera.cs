@@ -27,6 +27,15 @@ public sealed class Camera : ComponentDocument
     public float NearPlane = .05f;
     [JsonSerialization(Name = "farPlane")]
     public float FarPlane = 1000f;
+    /// <summary>
+    /// Geometry nearer than this many world units is blurred, more as it approaches the camera (a near depth of field for
+    /// first-person hands and weapons). 0 turns it off. Drawn by the scene player's primitive presenter.
+    /// </summary>
+    [JsonSerialization(Name = "nearBlur")]
+    public float NearBlur;
+    /// <summary>Largest blur radius, in pixels at 720 lines of output height, reached at the camera.</summary>
+    [JsonSerialization(Name = "nearBlurRadius")]
+    public float NearBlurRadius = 6;
 
     /// <summary>The full view height of an orthographic camera, or 0 for a perspective one (the renderers' convention).</summary>
     public float OrthographicHeight => Projection == CameraProjection.Orthographic ? Math.Max(.001f, OrthographicSize * 2) : 0;

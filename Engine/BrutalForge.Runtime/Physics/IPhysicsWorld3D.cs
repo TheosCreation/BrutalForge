@@ -137,6 +137,18 @@ public interface IPhysicsWorld3DQueries
     bool CapsuleCast(float3 origin, float radius, float height, float3 translation, out PhysicsQueryHit3D hit, PhysicsBodyId3D ignoredBody = default, bool includeSensors = true, bool queryOnlyOnly = false, uint? layerMask = null);
     bool SphereCast(float3 origin, float radius, float3 translation, out PhysicsQueryHit3D hit, PhysicsBodyId3D ignoredBody = default, bool includeSensors = true, bool queryOnlyOnly = false, uint? layerMask = null);
     PhysicsBodyId3D[] OverlapSphere(float3 center, float radius, bool includeSensors = true, bool queryOnlyOnly = false, uint? layerMask = null);
+
+    /// <summary>
+    /// Writes the distinct bodies overlapping a sphere to <paramref name="destination"/> without allocating, for queries that
+    /// run every frame. Returns how many bodies overlap; when that exceeds the destination's length, only the first ones
+    /// were written, so call again with a larger destination.
+    /// </summary>
+    int OverlapSphere(float3 center, float radius, Span<PhysicsBodyId3D> destination, bool includeSensors = true, bool queryOnlyOnly = false, uint? layerMask = null)
+    {
+        var bodies = OverlapSphere(center, radius, includeSensors, queryOnlyOnly, layerMask);
+        bodies.AsSpan(0, Math.Min(bodies.Length, destination.Length)).CopyTo(destination);
+        return bodies.Length;
+    }
 }
 
 /// <summary>Backend-neutral kinematic capsule-character operations.</summary>

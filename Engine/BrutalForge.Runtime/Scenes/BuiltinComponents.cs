@@ -112,6 +112,7 @@ public static class BuiltinComponents
         Generated<PageSelection>("Engine.UI.PageSelection"),
         Generated<CanvasGroup>("Engine.UI.CanvasGroup"),
         Generated<Camera>("Engine.Camera"),
+        Generated<AnimationPose>("Engine.AnimationPose"),
         Generated<PrimitiveMesh>("Engine.PrimitiveMesh"),
         Generated<SevenSegmentDisplay>("Engine.SevenSegmentDisplay"),
         Generated<Light>("Engine.Light"),

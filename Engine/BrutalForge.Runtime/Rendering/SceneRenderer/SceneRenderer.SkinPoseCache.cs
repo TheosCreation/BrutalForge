@@ -49,8 +49,8 @@ public sealed partial class SceneRenderer
             }
             if (entry == null && entries.Count < capacity)
             {
-                var mesh = new GpuMesh(renderer, source.Vertices, source.Material, false);
-                mesh.UpdatePose(source.Vertices);
+                // The dispatch below overwrites every vertex: upload once, in input order, without re-indexing the rest mesh.
+                var mesh = new GpuMesh(renderer, source.Vertices, source.Material, SceneMeshBuffer.InputOrder.Posed);
                 entry = new(mesh, skin.Matrices.Length);
             }
             else if (entry == null)

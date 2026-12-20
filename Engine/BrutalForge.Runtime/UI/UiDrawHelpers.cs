@@ -26,6 +26,21 @@ public static class UiDrawHelpers
     public static float Number(AssetNode c, string key, float fallback, UiModel model)
         => float.TryParse(model.Expand(Value(c, key)), System.Globalization.CultureInfo.InvariantCulture, out var value) && float.IsFinite(value) ? value : fallback;
 
+    /// <summary>The color a model value names (a <see cref="BrutalForge.Runtime.Color"/> or "r g b a" text), or <paramref name="fallback"/>.</summary>
+    public static BrutalForge.Runtime.Color Bound(UiModel model, string binding, BrutalForge.Runtime.Color fallback)
+    {
+        if (binding.Length == 0) return fallback;
+        switch (model.Get(binding))
+        {
+            case BrutalForge.Runtime.Color color: return color;
+            case string text when text.Length > 0:
+                Span<float> n = stackalloc float[4];
+                n[3] = 1;
+                GameAssetCatalog.ReadNumbers(text, n);
+                return new(n[0], n[1], n[2], n[3]);
+            default: return fallback;
+        }
+    }
     public static ImColor8 Color(AssetNode c, UiModel model)
     {
         var value = Value(c, "color", "1 1 1 1");

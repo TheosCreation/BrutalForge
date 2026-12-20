@@ -28,6 +28,8 @@ internal sealed class EntityBodies : IDisposable, IRigidbodySource, IHingeJointS
     private readonly List<int> queryCandidates = [];
     private int[] candidateMarks = [];
     private int queryGeneration;
+    // Reused like queryCandidates: overlap results for one candidate sphere.
+    private uint[] overlapBuffer = new uint[64];
     private const float QuerySpacing = 32;
     private const float MaximumIndexedRayLength = 65536;
     internal int LastRayCandidates => queryCandidates.Count;
@@ -289,7 +291,10 @@ internal sealed class EntityBodies : IDisposable, IRigidbodySource, IHingeJointS
         {
             var distance = Math.Min(rayLength, segment * spacing);
             var center = origin + direction * (distance / directionLength);
-            foreach (var body in world.OverlapSphere(center, radius))
+            var count = world.OverlapSphere(center, radius, overlapBuffer);
+            if (count > overlapBuffer.Length)
+                count = world.OverlapSphere(center, radius, overlapBuffer = new uint[count * 2]);
+            foreach (var body in overlapBuffer.AsSpan(0, Math.Min(count, overlapBuffer.Length)))
                 if (bodyOrder.TryGetValue(body, out var index) && candidateMarks[index] != queryGeneration)
                 {
                     candidateMarks[index] = queryGeneration;

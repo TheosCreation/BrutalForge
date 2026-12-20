@@ -599,6 +599,13 @@ public sealed partial class EditorApp
     }
     private void ApplyAnimationTimelinePreview()
     {
+        var sceneAnimatorsOnly = play == null && !(animationEditorOpen && animationPreview && animationEditorXml != null && animationTarget != null)
+            && !(controllerEditorOpen && animatorPreviewPlayback != null && animatorPreviewTarget != null) && SceneAnimatorsActive;
+        if (!sceneAnimatorsOnly)
+            scenePoseSignature = null;
+        // Held poses alone are rebuilt only when something changed; copying a large level every frame is not free.
+        else if (!SceneAnimatorsChanged())
+            return;
         var hierarchy = BuildAnimationPreviewHierarchy();
         if (hierarchy != null)
             viewport?.UpdateRuntimeScene(hierarchy);

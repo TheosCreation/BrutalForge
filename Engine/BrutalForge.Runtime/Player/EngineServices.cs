@@ -30,7 +30,14 @@ public static class EngineServices
         ArgumentNullException.ThrowIfNull(options);
         Plugins.PluginRuntime.Load(options.Project.Root);
         services.AddEngineInput(options);
-        services.TryAddScoped(_ => new AudioEngine(options.NoAudio, noSoundOutput: AudioCapture.Enabled, projectBackend: options.Settings.AudioBackendId));
+        // Services take the engine through plain constructor injection, which skips [Inject] members: inject here so the
+        // game's IAudioCueCatalog loads its cue samples (hurt, hit marker, pickups).
+        services.TryAddScoped(sp =>
+        {
+            var audio = new AudioEngine(options.NoAudio, noSoundOutput: AudioCapture.Enabled, projectBackend: options.Settings.AudioBackendId);
+            DependencyInjection.MemberInjection.Apply(audio, sp);
+            return audio;
+        });
         services.TryAddScoped(_ => Physics.PhysicsBackends.Create2D(options.Settings.PhysicsBackend2DId, Physics.PhysicsSettings.Current.Gravity2D));
         services.TryAddScoped(_ => new AudioEvents());
         services.TryAddScoped<MusicManager>();

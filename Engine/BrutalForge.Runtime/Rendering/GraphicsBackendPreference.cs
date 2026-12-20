@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BrutalForge.Graphics;
@@ -48,7 +49,7 @@ public static class GraphicsBackendPreference
                 return known;
             try
             {
-                return (vulkanAvailable = Glfw.Init() && Glfw.VulkanSupported()).Value;
+                return (vulkanAvailable = ShaderTranslatorAvailable && Glfw.Init() && Glfw.VulkanSupported()).Value;
             }
             catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { return (vulkanAvailable = false).Value; }
         }
@@ -57,7 +58,16 @@ public static class GraphicsBackendPreference
     private static bool? direct3D12Available;
 
     /// <summary>True when this system can draw with Direct3D 12 (Windows with a Direct3D 12 GPU; asked once).</summary>
-    public static bool Direct3D12Available => direct3D12Available ??= GraphicsDevice.IsAvailable(GraphicsBackend.Direct3D12);
+    public static bool Direct3D12Available => direct3D12Available ??= ShaderTranslatorAvailable && GraphicsDevice.IsAvailable(GraphicsBackend.Direct3D12);
+
+    private static bool? shaderTranslatorAvailable;
+
+    /// <summary>
+    /// True when the native shader translator (shadertranslator) loads. Vulkan and Direct3D 12 compile their shaders with it,
+    /// so a build without it for this platform can only draw with OpenGL.
+    /// </summary>
+    public static bool ShaderTranslatorAvailable
+        => shaderTranslatorAvailable ??= NativeLibrary.TryLoad("shadertranslator", typeof(GraphicsDevice).Assembly, null, out _);
 
     /// <summary>The backends this system can draw with, OpenGL first.</summary>
     public static IReadOnlyList<GraphicsBackend> AvailableBackends
@@ -118,6 +128,17 @@ public static class GraphicsBackendPreference
         }
     }
 
-    /// <summary>The backend to make the player's window with: <c>BRUTALFORGE_GRAPHICS</c> if set, else <see cref="Saved"/>.</summary>
-    public static GraphicsBackend Requested => switched ? Saved : GraphicsDevice.PreferredBackend(Saved);
+    /// <summary>
+    /// The backend to make the player's window with: <c>BRUTALFORGE_GRAPHICS</c> if set, else <see cref="Saved"/>; OpenGL when
+    /// that backend cannot draw on this system (for example a saved Vulkan choice in a build without the shader translator).
+    /// </summary>
+    public static GraphicsBackend Requested
+    {
+        get
+        {
+            var backend = switched ? Saved : GraphicsDevice.PreferredBackend(Saved);
+            return backend == GraphicsBackend.Vulkan && !VulkanAvailable || backend == GraphicsBackend.Direct3D12 && !Direct3D12Available
+                ? GraphicsBackend.OpenGl : backend;
+        }
+    }
 }

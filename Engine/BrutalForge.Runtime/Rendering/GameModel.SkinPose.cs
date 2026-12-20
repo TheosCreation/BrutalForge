@@ -76,7 +76,7 @@ public sealed partial class GameModel
                     else
                         weights /= total;
                     vertices[i] = new(new(vertex.Position * binding.SpriteScale, total > 0 ? 1 : 0), new(vertex.Normal, 0),
-                        new(vertex.UV.X, 1 - vertex.UV.Y, vertex.LightUV.X, vertex.LightUV.Y), new(vertex.Color, 1), bones, weights);
+                        new(vertex.UV.X, 1 - vertex.UV.Y, vertex.LightUV.X, vertex.LightUV.Y), new(vertex.Color, 1 - vertex.Transparency), bones, weights);
                 }
                 Parts[binding.Part] = new(vertices, new SkinMatrix[binding.Bones.Length + 1]);
             }

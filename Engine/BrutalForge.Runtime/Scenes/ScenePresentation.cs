@@ -18,7 +18,7 @@ public static class ScenePresentation
 
     public static void Draw(SceneDocument scene, float2 origin, float2 size, float3 eye, float3 forward,
         float fieldOfView, bool showGrid, bool expandCanvasToScreen, float3? up = null, float orthographicHeight = 0, BrutalForge.Runtime.Assets.PrimitiveMaterialLibrary? materials = null, float nearPlane = .05f, float farPlane = 1000f,
-        BrutalForge.Runtime.Rendering.SceneViewMode viewMode = BrutalForge.Runtime.Rendering.SceneViewMode.Lit)
+        BrutalForge.Runtime.Rendering.SceneViewMode viewMode = BrutalForge.Runtime.Rendering.SceneViewMode.Lit, Camera? camera = null)
     {
         var draw = ImGui.GetWindowDrawList();
         draw.AddRectFilled(origin, origin + size, new ImColor8(24, 28, 37));
@@ -68,7 +68,9 @@ public static class ScenePresentation
                 }
             }
         }
-        PrimitiveScenePresentation.Draw(scene, origin, size, eye, vp, materials, viewMode);
+        // Camera.NearBlur: a near depth of field (perspective only).
+        var nearBlur = camera is { NearBlur: > 0 } && orthographicHeight <= 0 ? (camera.NearBlur, camera.NearBlurRadius, nearPlane, farPlane) : default;
+        PrimitiveScenePresentation.Draw(scene, origin, size, eye, vp, materials, viewMode, nearBlur);
         var canvasSettings = CanvasSettings.From(scene.Root);
         if (!expandCanvasToScreen)
             canvasSettings = canvasSettings with

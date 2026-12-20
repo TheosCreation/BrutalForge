@@ -77,7 +77,8 @@ public sealed class PlayerRenderService(PlayerHost host, SceneRenderer renderer,
         renderer.BeginDrawFrame();
         var alpha = (float)frame.Interpolation;
         DebugGizmos.Enabled = renderer.AuthoringCamera != null || host.Connection.DebugGizmosEnabled;
-        if (view.Loading && world.Map == null)
+        // A load spread over frames can hold a world whose scene the renderer has not prepared yet.
+        if (view.Loading && (world.Map == null || !ReferenceEquals(renderer.PreparedScene, world.Map)))
         {
             renderer.DrawLoadingFrame(size);
             drawn = true;

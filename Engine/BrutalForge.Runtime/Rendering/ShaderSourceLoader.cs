@@ -137,7 +137,7 @@ public static class ShaderSourceLoader
     public static byte[] ReadFile(string path, ShaderStage stage, IReadOnlyDictionary<string, string>? includeOverrides, bool upgradeVersion)
     {
         var fullPath = Path.GetFullPath(path);
-        var source = File.ReadAllText(fullPath);
+        var source = ReadText(fullPath);
         var expanded = Expand(SelectStage(source, stage), fullPath, new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal), includeOverrides);
         if (!upgradeVersion)
             return Encoding.UTF8.GetBytes(expanded);
@@ -242,6 +242,23 @@ public static class ShaderSourceLoader
         return false;
     }
 
+    // Shader files by full path. A level load compiles a hundred world variants that share the same dozen includes;
+    // reading each from disk every time was about half of their compile time. The write time keeps edits live.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Written, long Length, string Text)> texts =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    private static string ReadText(string fullPath)
+    {
+        var info = new FileInfo(fullPath);
+        if (!info.Exists)
+            return File.ReadAllText(fullPath);
+        if (texts.TryGetValue(fullPath, out var cached) && cached.Written == info.LastWriteTimeUtc && cached.Length == info.Length)
+            return cached.Text;
+        var text = File.ReadAllText(fullPath);
+        texts[fullPath] = (info.LastWriteTimeUtc, info.Length, text);
+        return text;
+    }
+
     private static string Expand(string source, string sourcePath, HashSet<string> includeStack, IReadOnlyDictionary<string, string>? includeOverrides = null)
     {
         var fullPath = Path.GetFullPath(sourcePath);
@@ -261,7 +278,7 @@ public static class ShaderSourceLoader
                 }
                 var resolved = includeOverrides != null && includeOverrides.TryGetValue(includePath, out var replacement)
                     ? Path.GetFullPath(replacement) : ResolveIncludePath(fullPath, includePath);
-                result.AppendLine(Expand(File.ReadAllText(resolved), resolved, includeStack, includeOverrides));
+                result.AppendLine(Expand(ReadText(resolved), resolved, includeStack, includeOverrides));
             }
             return result.ToString();
         }

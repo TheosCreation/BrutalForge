@@ -2,6 +2,7 @@ using Brutal.ImGuiApi;
 using Brutal.Numerics;
 using BrutalForge.Runtime.Rendering;
 using BrutalForge.Runtime.Text;
+using BrutalForge.Editor.Contracts;
 
 namespace BrutalForge.Editor;
 
@@ -9,13 +10,15 @@ namespace BrutalForge.Editor;
 /// Shot sizes for the scene's Camera. The edit-mode Game view previews a chosen shot size (letterboxed to its aspect) from
 /// the dropdown at its top-left, and renders it to PNG from the "..." menu. At start-up,
 /// <c>--render-camera [file.png] --render-size 3840x1240,1438x410</c> renders each size once the scene has loaded and closes
-/// the editor.
+/// the editor; <c>--render-view "eye;target;lens"</c> renders from that view instead of the scene's Camera (see
+/// <see cref="TryParseRenderView"/>).
 /// </summary>
 public sealed partial class EditorApp
 {
     private int2 cameraRenderCustomSize = new(3840, 2160);
     private string? startupCameraRenderPath;
     private int2[] startupCameraRenderSizes = [];
+    private ViewCamera? startupCameraRenderView;
     private int startupCameraRenderFrames;
 
     /// <summary>The last camera render written, for tools and tests.</summary>
@@ -30,6 +33,51 @@ public sealed partial class EditorApp
     {
         startupCameraRenderPath = path ?? "";
         startupCameraRenderSizes = sizes;
+    }
+
+    /// <summary>
+    /// Makes the start-up render (<see cref="RenderCameraOnStart"/>) look from <paramref name="view"/> instead of the scene's
+    /// Camera, so any scene can be rendered from any spot without adding a Camera to it.
+    /// </summary>
+    public void RenderCameraViewOnStart(ViewCamera view) => startupCameraRenderView = view;
+
+    /// <summary>
+    /// Parses a render view: <c>eyeX,eyeY,eyeZ;targetX,targetY,targetZ;lens</c> in world space, where the lens is a vertical
+    /// field of view in degrees (<c>40</c>) or an orthographic half height (<c>ortho12</c>). The lens defaults to 70 degrees.
+    /// </summary>
+    public static bool TryParseRenderView(string? text, out ViewCamera view)
+    {
+        view = null!;
+        var parts = (text ?? "").Split(';', StringSplitOptions.TrimEntries);
+        if (parts.Length is < 2 or > 3 || !TryParseVector(parts[0], out var eye) || !TryParseVector(parts[1], out var target))
+            return false;
+        var forward = target - eye;
+        if (forward.Length() < 1e-4f)
+            return false;
+        forward = float3.Normalize(forward);
+        var right = float3.Cross(forward, float3.UnitY);
+        var up = right.Length() < 1e-4f ? float3.UnitZ : float3.Normalize(float3.Cross(float3.Normalize(right), forward));
+        var lens = parts.Length > 2 ? parts[2] : "70";
+        var orthographic = lens.StartsWith("ortho", StringComparison.OrdinalIgnoreCase);
+        if (!float.TryParse(orthographic ? lens[5..] : lens, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var value) || value <= 0 || !orthographic && value >= 179)
+            return false;
+        view = new ViewCamera(eye, forward, up, orthographic ? 70 : value) { Orthographic = orthographic, OrthographicHeight = orthographic ? value * 2 : 10 };
+        return true;
+
+        static bool TryParseVector(string text, out float3 vector)
+        {
+            vector = default;
+            var values = text.Split(',', StringSplitOptions.TrimEntries);
+            var parsed = new float[3];
+            if (values.Length != 3)
+                return false;
+            for (var i = 0; i < 3; i++)
+                if (!float.TryParse(values[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out parsed[i]))
+                    return false;
+            vector = new(parsed[0], parsed[1], parsed[2]);
+            return true;
+        }
     }
 
     /// <summary>The shot size the edit-mode Game view previews, or null for Free Aspect.</summary>
@@ -109,10 +157,13 @@ public sealed partial class EditorApp
         AddConsoleMessage($"Saved {size.X} x {size.Y} camera render to {path}", ConsoleSeverity.Info);
     });
 
-    /// <summary>Draws the scene's first enabled Camera as the game shows it and saves it; returns the file written.</summary>
-    private string RenderCameraToPng(string? path, int2 size, int2 framebuffer)
+    /// <summary>
+    /// Draws <paramref name="view"/>, or the scene's first enabled Camera, as the game shows it and saves it; returns the file
+    /// written.
+    /// </summary>
+    private string RenderCameraToPng(string? path, int2 size, int2 framebuffer, ViewCamera? view = null)
     {
-        if (SceneCamera() is not { } camera)
+        if ((view ?? SceneCamera()) is not { } camera)
             throw new InvalidOperationException("The scene has no enabled Camera to render from.");
         if (viewport == null)
             throw new InvalidOperationException("The scene view is not ready.");
@@ -150,7 +201,7 @@ public sealed partial class EditorApp
                 if (path.Length > 0 && startupCameraRenderSizes.Length > 1)
                     path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,
                         $"{Path.GetFileNameWithoutExtension(path)}-{size.X}x{size.Y}{Path.GetExtension(path)}");
-                Console.WriteLine($"Saved camera render: {RenderCameraToPng(path, size, framebuffer)}");
+                Console.WriteLine($"Saved camera render: {RenderCameraToPng(path, size, framebuffer, startupCameraRenderView)}");
             }
         }
         catch (Exception error)

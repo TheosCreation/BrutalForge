@@ -62,4 +62,15 @@ public sealed class GraphicsSettings
         GraphicsLevel.Medium => .75f,
         _ => 1f
     };
+
+    /// <summary>
+    /// How far views drawn into textures (mirrors, portals) keep their resolution at the <see cref="Reflections"/> level:
+    /// distance-based quality steps are stretched by this factor, so higher levels lose detail later.
+    /// </summary>
+    public float ReflectionViewDistanceScale => Reflections switch
+    {
+        GraphicsLevel.Off or GraphicsLevel.Low => 1f,
+        GraphicsLevel.Medium => 1.5f,
+        _ => 2.5f
+    };
 }

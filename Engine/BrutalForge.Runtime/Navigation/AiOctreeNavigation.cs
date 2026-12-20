@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using BrutalForge.Runtime.Spatial;
 
 namespace BrutalForge.Runtime.Navigation;
@@ -30,11 +31,11 @@ public sealed class AiOctreeNavigation
     {
         public readonly float[] Costs = new float[count];
         public readonly int[] Previous = new int[count], Seen = new int[count];
-        public readonly PriorityQueue<(int Node, float Cost), float> Queue = new();
+        public readonly PriorityQueue<(int Node, float Cost), float> Queue = new(Math.Min(count, 512));
         public readonly float[] ClusterCosts = new float[clusters];
         public readonly int[] ClusterPrevious = new int[clusters], ClusterSeen = new int[clusters], Corridor = new int[clusters];
-        public readonly PriorityQueue<(int Node, float Cost), float> ClusterQueue = new();
-        public readonly List<int> Path = [];
+        public readonly PriorityQueue<(int Node, float Cost), float> ClusterQueue = new(Math.Min(clusters, 128));
+        public readonly List<int> Path = new(Math.Min(count, 32));
         public int Generation;
         public void Begin()
         {
@@ -271,7 +272,6 @@ public sealed class AiOctreeNavigation
         {
             search.Begin();
             var generation = search.Generation;
-            var queue = search.Queue;
             var startCluster = clusterOf[first];
             var goalCluster = clusterOf[goal];
             var localSize = Math.Max(nodes[first].Bounds.Size.Length(), nodes[goal].Bounds.Size.Length());
@@ -320,13 +320,37 @@ public sealed class AiOctreeNavigation
                 if (search.Corridor[goalCluster] != generation)
                     useHierarchy = false;
             }
+            var refinementBudget = useHierarchy ? maxVisits - nodes.Length : maxVisits;
+            var result = SearchLeaves(refinementBudget, useHierarchy, dijkstra);
+            if (result.ReachedDestination || !useHierarchy)
+                return result;
+            // Disconnected cluster interiors can invalidate the coarse route.
+            // Reuse the same graph-sized arrays with a fresh generation for the fallback.
+            corridorVisited = result.Visited;
+            search.Begin();
+            return SearchLeaves(maxVisits - corridorVisited, false, true);
+        }
+        finally
+        {
+            search.Queue.Clear();
+            search.ClusterQueue.Clear();
+            search.Path.Clear();
+            if (searches.Count < 4)
+                searches.Add(search);
+        }
+
+        // Compile the hot loop during preparation rather than switching tiers mid-search.
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        AiOctreePath SearchLeaves(int refinementBudget, bool useHierarchy, bool dijkstra)
+        {
+            var generation = search.Generation;
+            var queue = search.Queue;
             search.Seen[first] = generation;
             search.Costs[first] = 0;
             search.Previous[first] = -1;
             queue.Enqueue((first, 0), dijkstra ? 0 : float3.Distance(nodes[first].Bounds.Center, nodes[goal].Bounds.Center));
             var visited = 0;
             var reached = false;
-            var refinementBudget = useHierarchy ? maxVisits - nodes.Length : maxVisits;
             while (queue.TryDequeue(out var item, out _) && visited < refinementBudget)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -356,16 +380,7 @@ public sealed class AiOctreeNavigation
                 }
             }
             if (!reached)
-            {
-                if (useHierarchy)
-                {
-                    // Disconnected cluster interiors can invalidate the coarse route.
-                    var fallback = FindPathSnapshot(start, destination, radius, maxVisits - visited, cancellation, false, first, goal, graph, out _, out _, out _, true);
-                    corridorVisited = visited;
-                    return fallback;
-                }
                 return new([], false, visited);
-            }
             for (var node = goal; node >= 0; node = search.Previous[node])
                 search.Path.Add(node);
             var points = new float3[search.Path.Count + 1];
@@ -374,14 +389,6 @@ public sealed class AiOctreeNavigation
                 points[i] = nodes[search.Path[search.Path.Count - 1 - i]].Bounds.Center;
             points[^1] = Inset(nodes[goal].Bounds, destination, radius);
             return new(points, true, visited);
-        }
-        finally
-        {
-            search.Queue.Clear();
-            search.ClusterQueue.Clear();
-            search.Path.Clear();
-            if (searches.Count < 4)
-                searches.Add(search);
         }
     }
     private static float3 Inset(SpatialBounds bounds, float3 p, float radius) => float3.Clamp(p, bounds.Min + new float3(radius), bounds.Max - new float3(radius));

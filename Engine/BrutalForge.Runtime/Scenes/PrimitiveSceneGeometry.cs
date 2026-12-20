@@ -18,6 +18,9 @@ internal static class PrimitiveSceneGeometry
     private sealed record Lighting(SceneLight[] Lights);
     private sealed record BoundaryInstance(ISceneBoundary Solid, float4 Color, float3 Emission, int Surface, VertexOcclusionSettings Occlusion)
     {
+        public string? Texture { get; init; }
+        public SceneTextureProjection? Projection { get; init; }
+        public float4 TextureST { get; init; }
         /// <summary>Samples at mesh vertices instead of a face grid (set for the largest surfaces of a level over budget).</summary>
         public bool PerVertex { get; init; }
         public float Area { get; } = Solid.Polygons.Sum(polygon =>
@@ -41,6 +44,7 @@ internal static class PrimitiveSceneGeometry
         internal Lighting? Lighting;
         internal Geometry Geometry=new([],0,[]);
         internal Geometry? StaticGeometry;
+        internal Vertex[] Stream = [];
         internal PendingBake? Pending;
     }
     private static readonly ConditionalWeakTable<AssetNode,Cache> caches=new();
@@ -55,6 +59,7 @@ internal static class PrimitiveSceneGeometry
     {
         materials ??= scene.Materials;
         var cache=caches.GetValue(scene.Root,_=>new Cache());
+        var stream = scene.BakedOcclusionOnly && backgroundUpdates ? cache : null;
         var shared=new Dictionary<string,GameMaterial>(StringComparer.Ordinal);
         var instances=new List<Instance>();
         foreach(var entity in scene.Entities.Where(e=>e.AncestorsAndSelf("entity").All(a=>(bool?)a.Property("active")!=false)))
@@ -112,10 +117,18 @@ internal static class PrimitiveSceneGeometry
         }
         var boundaries = SceneGeometryExtensions.GetParts(scene).Select(part =>
         {
-            var material = string.IsNullOrEmpty(part.MaterialId) ? new GameMaterial() : materials?.Load(part.MaterialId)
-                ?? throw new InvalidDataException("No material library is bound to this scene.");
+            GameMaterial material;
+            if (string.IsNullOrEmpty(part.MaterialId)) material = new GameMaterial();
+            else if (!shared.TryGetValue(part.MaterialId, out material!))
+                shared[part.MaterialId] = material = materials?.Load(part.MaterialId)
+                    ?? throw new InvalidDataException("No material library is bound to this scene.");
             return new BoundaryInstance(part.Solid, material.Color, material.Emission,
-                material.PrimitiveSurface switch { "Carpet" => 1, "Wallpaper" => 2, "Ceiling" => 3, "Wood" => 4, _ => 0 }, material.Occlusion);
+                material.PrimitiveSurface switch { "Carpet" => 1, "Wallpaper" => 2, "Ceiling" => 3, "Wood" => 4, _ => 0 }, material.Occlusion)
+            {
+                Texture = material.Diffuse != null && part.Projection != null ? materials!.Catalog.Resolve(material.Diffuse) : null,
+                Projection = part.Projection,
+                TextureST = material.TextureST
+            };
         }).ToArray();
         var lights=scene.Entities.Where(EntityEnabled).SelectMany(entity=>entity.Children("component")
             .Where(c=>(string?)c.Property("type")=="Engine.Light" && (bool?)c.Property("enabled")!=false)
@@ -134,7 +147,7 @@ internal static class PrimitiveSceneGeometry
             if(cache.Pending is { } pending && (!backgroundUpdates || pending.Work.IsCompleted))
             {
                 cache.Pending=null;
-                try {cache.StaticGeometry=StaticOnly(pending.Work.GetAwaiter().GetResult());cache.Geometry=Merge(cache.StaticGeometry,Bake([],cache.Renders,[],[],lighting));}
+                try {cache.StaticGeometry=pending.Work.GetAwaiter().GetResult();cache.Geometry=Merge(cache.StaticGeometry,BuildRenders(cache.Renders,stream));}
                 finally {pending.Cancellation.Dispose();}
             }
             return cache.Geometry;
@@ -147,11 +160,11 @@ internal static class PrimitiveSceneGeometry
             if (cache.Pending is { } finished && finished.Work.IsCompleted)
             {
                 cache.Pending = null;
-                try { cache.StaticGeometry = StaticOnly(finished.Work.GetAwaiter().GetResult()); }
+                try { cache.StaticGeometry = finished.Work.GetAwaiter().GetResult(); }
                 finally { finished.Cancellation.Dispose(); }
             }
             cache.Renders = renders.ToArray();
-            cache.Geometry = Merge(cache.StaticGeometry, Bake([], cache.Renders, [], [], lighting));
+            cache.Geometry = Merge(cache.StaticGeometry, BuildRenders(cache.Renders, stream));
             return cache.Geometry;
         }
         if(cache.Pending is { } previous)
@@ -163,25 +176,29 @@ internal static class PrimitiveSceneGeometry
         var current=instances.ToArray();
         var currentRenders=renders.ToArray();
         string? artifact = null;
+        var textures=boundaries.Select(b=>b.Texture).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
         if (materials != null)
         {
             var signature = string.Join("|", current.Select(v => $"{v.World}:{v.Color}:{v.Emission}:{v.Surface}:{v.Occlusion}"))
                 + string.Join("|", boundaries.Select(v => $"{v.Color}:{v.Emission}:{v.Surface}:{v.Occlusion}:" + string.Join(";", v.Solid.Polygons.SelectMany(p => p.Vertices))))
                 + string.Join("|", lighting.Lights.Select(l => l.ToString()));
+            if (textures.Length>0)
+                signature+="|projected:"+string.Join("|",boundaries.Select(b=>b.Texture==null ? "" :
+                    $"{Path.GetRelativePath(materials.Catalog.Root,b.Texture).Replace('\\','/')}:{b.Projection}:{b.TextureST}"));
             artifact = PrimitiveOcclusionCache.PathFor(materials.Catalog.Root, signature);
-            if (PrimitiveOcclusionCache.Read(artifact) is { } saved)
+            if (PrimitiveOcclusionCache.Read(artifact,textures) is { } saved)
             {
                 cache.Instances=current; cache.Renders=currentRenders; cache.Boundaries=boundaries; cache.Lighting=lighting;
                 cache.StaticGeometry=saved;
-                cache.Geometry=Merge(saved,Bake([],currentRenders,[],[],lighting));
+                cache.Geometry=Merge(saved,BuildRenders(currentRenders,stream));
                 return cache.Geometry;
             }
         }
         if (scene.BakedOcclusionOnly)
         {
             cache.Instances=current; cache.Renders=currentRenders; cache.Boundaries=boundaries; cache.Lighting=lighting;
-            cache.Geometry=Bake(current,currentRenders,boundaries,[],lighting,preview:true);
-            cache.StaticGeometry=StaticOnly(cache.Geometry);
+            cache.StaticGeometry=Bake(current,boundaries,[],lighting,preview:true);
+            cache.Geometry=Merge(cache.StaticGeometry,BuildRenders(currentRenders,stream));
             BrutalForge.Runtime.Logging.DebugConsole.Runtime.Warning($"Saved vertex lighting is missing or stale. Save this scene in the editor to bake occlusion before playing.");
             return cache.Geometry;
         }
@@ -200,9 +217,9 @@ internal static class PrimitiveSceneGeometry
         })).ToArray();
         Geometry BakeAndSave(CancellationToken cancellation = default,int maximumParallelism=-1)
         {
-            var result = Bake(current,currentRenders,boundaries,occluders,lighting,cancellation,maximumParallelism:maximumParallelism);
+            var result = Bake(current,boundaries,occluders,lighting,cancellation,maximumParallelism:maximumParallelism);
             cancellation.ThrowIfCancellationRequested();
-            if (artifact != null) PrimitiveOcclusionCache.Write(artifact,StaticOnly(result));
+            if (artifact != null) PrimitiveOcclusionCache.Write(artifact,result,textures);
             return result;
         }
         var hadGeometry=cache.Instances.Length>0 || cache.Renders.Length>0 || cache.Boundaries.Length>0;
@@ -217,34 +234,19 @@ internal static class PrimitiveSceneGeometry
         {
             // Transform edits show immediately; expensive ambient visibility refreshes on workers.
             // Keep the last shaded result during material-only rebakes. Geometry edits still preview immediately.
-            if (!hadGeometry || !sameShape) cache.Geometry=Bake(current,currentRenders,boundaries,occluders,lighting,preview:true);
+            if (!hadGeometry || !sameShape || cache.StaticGeometry == null) cache.StaticGeometry=Bake(current,boundaries,occluders,lighting,preview:true);
             var cancellation=new CancellationTokenSource();
             cache.Pending=new(cancellation,Task.Run(() =>
                 BakeAndSave(cancellation.Token, BackgroundBakeParallelism()),cancellation.Token));
         }
-        else cache.Geometry=BakeAndSave();
-        cache.StaticGeometry = StaticOnly(cache.Geometry);
-        cache.Geometry = Merge(cache.StaticGeometry,Bake([],currentRenders,[],[],lighting));
+        else cache.StaticGeometry=BakeAndSave();
+        cache.Geometry = Merge(cache.StaticGeometry,BuildRenders(currentRenders,stream));
         return cache.Geometry;
     }
 
     internal static void TransferCache(AssetNode source,AssetNode target)
     {
         if(caches.TryGetValue(source,out var cache)) caches.Add(target,cache);
-    }
-
-    private static Geometry StaticOnly(Geometry geometry)
-    {
-        if (geometry.Environment != null) return geometry.Environment;
-        if (geometry.Ranges.All(r => r.Cull)) return geometry;
-        var vertices = new List<Vertex>();
-        var ranges = new List<DrawRange>();
-        foreach (var range in geometry.Ranges.Where(r => r.Cull))
-        {
-            ranges.Add(range with { First = vertices.Count });
-            vertices.AddRange(geometry.Vertices.AsSpan(range.First, range.Count).ToArray());
-        }
-        return new(vertices.ToArray(), ranges.Where(r => !r.Transparent).Sum(r => r.Count), ranges.ToArray());
     }
 
     private static Geometry Merge(Geometry environment, Geometry meshes)
@@ -256,10 +258,9 @@ internal static class PrimitiveSceneGeometry
 
     private static int BackgroundBakeParallelism() => Math.Max(1, Environment.ProcessorCount / 2);
 
-    private static Geometry Bake(Instance[] instances,RenderInstance[] renders,BoundaryInstance[] boundaries,Occluder[] occluders,Lighting lighting,CancellationToken cancellation=default,bool preview=false,int maximumParallelism=-1)
+    private static Geometry Bake(Instance[] instances,BoundaryInstance[] boundaries,Occluder[] occluders,Lighting lighting,CancellationToken cancellation=default,bool preview=false,int maximumParallelism=-1)
     {
-        var renderOffset=instances.Length;
-        var boundaryOffset=renderOffset+renders.Length;
+        var boundaryOffset=instances.Length;
         // Face-grid sampling of every surface can exceed memory and the cache's vertex limit on very large levels (huge
         // terrains, kilometre-long roads): the largest surfaces sample per mesh vertex until the grid fits the budget.
         var gridSamples=boundaries.Sum(b=>(double)b.Area/(b.Occlusion.CellSize*b.Occlusion.CellSize));
@@ -284,8 +285,6 @@ internal static class PrimitiveSceneGeometry
                     if (preview) instance = instance with { Occlusion = instance.Occlusion with { Strength = 0 } };
                     meshes[index] = Build(instance,index,occluders,lighting,cancellation,preview);
                 }
-                else if(index<boundaryOffset)
-                    meshes[index]=BuildRender(renders[index-renderOffset]);
                 else
                 {
                     var part = boundaries[index-boundaryOffset];
@@ -293,28 +292,55 @@ internal static class PrimitiveSceneGeometry
                     meshes[index] = BuildBoundary(part,occluders,lighting,cancellation,preview);
                 }
             });
-        float Alpha(int index)=>index<renderOffset ? instances[index].Color.W : index<boundaryOffset ? renders[index-renderOffset].Color.W : boundaries[index-boundaryOffset].Color.W;
-        string? Texture(int index)=>index>=renderOffset && index<boundaryOffset ? renders[index-renderOffset].Texture : null;
-        bool Cull(int index)=>index<renderOffset || index>=boundaryOffset;
+        float Alpha(int index)=>index<boundaryOffset ? instances[index].Color.W : boundaries[index-boundaryOffset].Color.W;
+        string? Texture(int index)=>index<boundaryOffset ? null : boundaries[index-boundaryOffset].Texture;
         var ordered=meshes.Select((vertices,index)=>(Vertices:vertices,Index:index)).OrderBy(item=>Alpha(item.Index)<.999f).ThenBy(item=>Texture(item.Index),StringComparer.Ordinal).ToArray();
         var vertices=new List<Vertex>();
         var ranges=new List<DrawRange>();
-        foreach(var group in ordered.GroupBy(item=>(Transparent:Alpha(item.Index)<.999f,Texture:Texture(item.Index),Cull:Cull(item.Index))))
+        foreach(var group in ordered.GroupBy(item=>(Transparent:Alpha(item.Index)<.999f,Texture:Texture(item.Index))))
         {
             var first=vertices.Count;
             foreach(var item in group) vertices.AddRange(item.Vertices);
-            ranges.Add(new(first,vertices.Count-first,group.Key.Texture,group.Key.Transparent,group.Key.Cull));
+            ranges.Add(new(first,vertices.Count-first,group.Key.Texture,group.Key.Transparent,true));
         }
         var opaque=ranges.Where(range=>!range.Transparent).Sum(range=>range.Count);
         return new Geometry(vertices.ToArray(),opaque,ranges.ToArray());
     }
 
-    private static Vertex[] BuildRender(RenderInstance instance)
+    // Imported meshes never participate in the lighting bake. Write each part directly into its
+    // final draw range, avoiding a per-part array and several full copies on every animation tick.
+    private static Geometry BuildRenders(RenderInstance[] renders, Cache? stream)
     {
-        if(!float4x4.Invert(instance.World,out var inverse)) return [];
-        var normalMatrix=float4x4.Transpose(inverse);
+        var parts = new List<(RenderInstance Render, float4x4 Normal, int Offset)>(renders.Length);
+        var ranges = new List<DrawRange>();
+        var count = 0;
+        var opaque = 0;
+        foreach (var render in renders.OrderBy(r => r.Color.W < .999f).ThenBy(r => r.Texture, StringComparer.Ordinal))
+        {
+            if (!float4x4.Invert(render.World, out var inverse)) continue;
+            var transparent = render.Color.W < .999f;
+            if (ranges.Count == 0 || ranges[^1].Texture != render.Texture || ranges[^1].Transparent != transparent)
+                ranges.Add(new(count, 0, render.Texture, transparent, false));
+            parts.Add((render, float4x4.Transpose(inverse), count));
+            count += render.Indices.Length;
+            ranges[^1] = ranges[^1] with { Count = count - ranges[^1].First };
+            if (!transparent) opaque = count;
+        }
+        // Only the running player's upload path consumes and releases vertex data immediately.
+        // Editor and synchronous bake callers retain independent snapshots.
+        var vertices = stream != null && stream.Stream.Length == count ? stream.Stream : new Vertex[count];
+        if (stream != null) stream.Stream = vertices;
+        Parallel.For(0, parts.Count, i =>
+        {
+            var (render, normal, offset) = parts[i];
+            BuildRender(render, normal, vertices.AsSpan(offset, render.Indices.Length));
+        });
+        return new(vertices, opaque, ranges.ToArray());
+    }
+
+    private static void BuildRender(RenderInstance instance, float4x4 normalMatrix, Span<Vertex> result)
+    {
         var clockwise=instance.World.GetDeterminant()>0;
-        var result=new Vertex[instance.Indices.Length];
         for(var triangle=0;triangle<instance.Indices.Length;triangle+=3)
         for(var corner=0;corner<3;corner++)
         {
@@ -325,7 +351,6 @@ internal static class PrimitiveSceneGeometry
             var color=source.Color*new float3(instance.Color.X,instance.Color.Y,instance.Color.Z);
             result[triangle+corner]=new(position,normal,color,instance.Color.W,instance.Emission,0,1,float3.One,0,0,default,new(source.UV.X,1-source.UV.Y),instance.Texture==null ? 0 : 1);
         }
-        return result;
     }
 
     private static float3[] Corners(float4x4 world)=>Enumerable.Range(0,8).Select(i=>float3.Transform(new float3(
@@ -440,8 +465,18 @@ internal static class PrimitiveSceneGeometry
                 }
             }
             meshes[index]=vertices.ToArray();
-            Vertex VertexAt(float3 point,float visibility,float3 illumination=default)=>new(point,normal,new(part.Color.X,part.Color.Y,part.Color.Z),part.Color.W,part.Emission,part.Surface,visibility,settings.Tint,settings.Strength,
-                settings.Style==VertexOcclusionStyle.Blocky ? settings.Levels : 0,illumination);
+            Vertex VertexAt(float3 point,float visibility,float3 illumination=default)
+            {
+                var uv=float2.Zero;
+                if(part.Texture!=null && part.Projection is { } projection)
+                {
+                    var st=part.TextureST;
+                    var projected=projection.Project(point,normal);
+                    uv=new float2(projected.X*st.X+st.Z,1-(projected.Y*st.Y+st.W));
+                }
+                return new(point,normal,new(part.Color.X,part.Color.Y,part.Color.Z),part.Color.W,part.Emission,part.Surface,visibility,settings.Tint,settings.Strength,
+                    settings.Style==VertexOcclusionStyle.Blocky ? settings.Levels : 0,illumination,uv,part.Texture==null ? 0 : 1);
+            }
             Vertex Sample(int x,int y)
             {
                 if (samples.TryGetValue((x,y),out var vertex)) return vertex;

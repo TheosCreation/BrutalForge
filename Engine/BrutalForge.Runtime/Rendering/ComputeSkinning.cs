@@ -168,7 +168,8 @@ internal sealed unsafe class ComputeSkinning : IDisposable
             outputValues[at+6]=v.uvLight.x;outputValues[at+7]=v.uvLight.y;
             outputValues[at+8]=v.color.x;outputValues[at+9]=v.color.y;outputValues[at+10]=v.color.z;
             outputValues[at+11]=v.uvLight.z;outputValues[at+12]=v.uvLight.w;
-            outputValues[at+13]=0.0;outputValues[at+14]=0.0;
+            // Colour w carries 1 - transparency (SkinPose): keeps outline hull marks (SceneVertex.OutlineHullTransparency).
+            outputValues[at+13]=1.0-v.color.w;outputValues[at+14]=0.0;
         }
         """;
 }

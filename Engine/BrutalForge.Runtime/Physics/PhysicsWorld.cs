@@ -257,15 +257,36 @@ public abstract class PhysicsWorld : IPhysicsWorld3D
     }
     internal uint[] OverlapSphere(float3 center, float radius, bool includeSensors = true, bool queryOnlyOnly = false, uint? layerMask = null)
     {
-        var bodies = queries.OverlapSphere(center, radius, includeSensors, queryOnlyOnly, layerMask);
-        if (bodies.Length == 0)
-            return [];
-        Span<uint> result = bodies.Length <= 32 ? stackalloc uint[32] : new uint[bodies.Length];
+        Span<uint> buffer = stackalloc uint[32];
+        var count = OverlapSphere(center, radius, buffer, includeSensors, queryOnlyOnly, layerMask);
+        if (count <= buffer.Length)
+            return count == 0 ? [] : buffer[..count].ToArray();
+        var result = new uint[count];
+        return result[..OverlapSphere(center, radius, result, includeSensors, queryOnlyOnly, layerMask)];
+    }
+
+    /// <summary>
+    /// Game bodies overlapping a sphere, written to <paramref name="destination"/> without allocating (sight checks and
+    /// candidate gathering run every tick). Returns how many there are; past the destination's length, call again larger.
+    /// </summary>
+    internal int OverlapSphere(float3 center, float radius, Span<uint> destination, bool includeSensors = true, bool queryOnlyOnly = false, uint? layerMask = null)
+    {
+        Span<PhysicsBodyId3D> hits = stackalloc PhysicsBodyId3D[64];
+        var count = queries.OverlapSphere(center, radius, hits, includeSensors, queryOnlyOnly, layerMask);
+        if (count > hits.Length)
+        {
+            hits = new PhysicsBodyId3D[count];
+            count = Math.Min(count, queries.OverlapSphere(center, radius, hits, includeSensors, queryOnlyOnly, layerMask));
+        }
         var written = 0;
-        foreach (var bodyId in bodies)
+        foreach (var bodyId in hits[..count])
             if (TryGameBody(bodyId, out var id))
-                result[written++] = id;
-        return result[..written].ToArray();
+            {
+                if (written < destination.Length)
+                    destination[written] = id;
+                written++;
+            }
+        return written;
     }
 
     internal PhysicsCharacterId3D CreateCharacter(PhysicsCharacterSettings3D settings, float3 position) => characters.CreateCharacter(settings, position);

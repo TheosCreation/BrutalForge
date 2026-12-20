@@ -16,6 +16,8 @@ out vec3 vertexLighting;
 flat out vec2 aoControl;
 flat out vec3 aoTint;
 uniform mat4 uViewProjection;
+// RetroLook: half the render size in pixels; zero disables vertex snapping.
+uniform vec2 uSnap;
 out float vertexVisibility;
 out vec3 worldPosition;
 flat out vec3 faceNormal;
@@ -27,6 +29,7 @@ out vec2 textureUv;
 flat out float useTexture;
 void main() {
     gl_Position=uViewProjection*vec4(position,1);
+    if(uSnap.x>0 && gl_Position.w>0) gl_Position.xy=floor(gl_Position.xy/gl_Position.w*uSnap+.5)/uSnap*gl_Position.w;
     vertexLighting=illumination;
     vertexVisibility=ambientVisibility;aoTint=occlusionTint;aoControl=occlusionControl;
     worldPosition=position;faceNormal=normal;baseColor=color;baseAlpha=alpha;emissive=emission;material=int(surface);textureUv=uv;useTexture=textured;
@@ -49,7 +52,26 @@ flat in float useTexture;
 uniform sampler2D uTexture;
 // Editor view mode (SceneViewMode): 0 lit, 1 unlit, 2 wireframe.
 uniform int uViewMode;
+// RetroLook: fog colour and (start, end) distances from uEye; colour levels per channel (0 = off), dither on/off.
+uniform vec3 uFogColor;
+uniform vec2 uFog;
+uniform vec3 uEye;
+uniform float uLevels;
+uniform int uDither;
 out vec4 result;
+vec3 retro(vec3 color) {
+    if(uFog.y>uFog.x) color=mix(color,uFogColor,clamp((distance(worldPosition,uEye)-uFog.x)/(uFog.y-uFog.x),0,1));
+    if(uLevels>0) {
+        float threshold=0;
+        if(uDither!=0) {
+            ivec2 c=ivec2(gl_FragCoord.xy)&3;
+            const float bayer[16]=float[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
+            threshold=(bayer[c.y*4+c.x]+.5)/16-.5;
+        }
+        color=floor(clamp(color,0,1)*(uLevels-1)+.5+threshold)/(uLevels-1);
+    }
+    return color;
+}
 float noise(vec3 p) {return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 void main() {
     vec3 p=worldPosition;
@@ -83,5 +105,5 @@ void main() {
     // A transparent texel must not write depth or hide geometry behind the cutout.
     if(baseAlpha*albedo.a<=.001) discard;
     if(uViewMode==1) {result=vec4(baseColor*albedo.rgb*tint+emissive,baseAlpha*albedo.a);return;}
-    result=vec4(baseColor*albedo.rgb*(vertexLighting+max(uAmbient,vec3(0)))*tint*mix(aoTint,vec3(1),visibility)+emissive,baseAlpha*albedo.a);
+    result=vec4(retro(baseColor*albedo.rgb*(vertexLighting+max(uAmbient,vec3(0)))*tint*mix(aoTint,vec3(1),visibility)+emissive),baseAlpha*albedo.a);
 }

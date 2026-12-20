@@ -27,6 +27,11 @@ public sealed class Text : UiComponent
     [JsonSerialization]
     public Color Color = Color.White;
 
+    /// <summary>Model value (a <see cref="BrutalForge.Runtime.Color"/> or "r g b a" text) that replaces <see cref="Color"/>,
+    /// such as the highlighted tab of a leaderboard. Empty uses <see cref="Color"/>.</summary>
+    [JsonSerialization]
+    public string ColorBinding = "";
+
     [JsonSerialization]
     public TextAlignment Alignment = TextAlignment.Left;
 
@@ -50,7 +55,7 @@ public sealed class Text : UiComponent
             TextAlignment.Right => context.Rect.X + context.Rect.Width - textWidth,
             _ => context.Rect.X
         };
-        var tint = context.ParentHighlighted ? Canvas.ButtonHighlightColor : UiDrawHelpers.Tint(Color, context.Opacity);
+        var tint = context.ParentHighlighted ? Canvas.ButtonHighlightColor : UiDrawHelpers.Tint(UiDrawHelpers.Bound(context.Model, ColorBinding, Color), context.Opacity);
         if (RichText)
             context.Canvas.RichText(text, x, context.Rect.Y + ((AutoSize || context.AutoSize) ? font * .12f : 0), font, Alignment == TextAlignment.Center, tint, Chromatic);
         else

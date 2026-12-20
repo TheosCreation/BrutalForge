@@ -301,7 +301,9 @@ public sealed partial class EditorApp : IDisposable
     private void Change(Action edit, bool? gestureOverride = null)
     {
         if (drawingContentInspector && contentDocument != null) RequireWritable(contentDocument.Path);
-        else if (Selected is { } node && !Editable(node)) throw new InvalidOperationException("This object is outside the editable level hierarchy.");
+        // Select refuses objects outside the editable hierarchy, so a selection that is not editable is stale (restored from
+        // an earlier session or made before the host locked it): drop it rather than refuse scene-wide edits.
+        else if (Selected is { } node && !Editable(node)) Select(null);
         viewportDirtyBeforeChange = viewportDirty;
         var dragging = gestureOverride ?? ImGui.GetIO().MouseDown[0];
         if (stateGraphEditingDocument != null && stateGraph != null)

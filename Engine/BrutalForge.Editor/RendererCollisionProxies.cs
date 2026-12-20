@@ -18,29 +18,41 @@ internal sealed class RendererCollisionProxies
         var result = new List<(float3, float3)>();
         foreach (var render in renders.Where(r => (bool?)r.Property("enabled") != false))
         {
-            var id = (string?)render.Property("mesh") ?? "";
-            if (!materials.Catalog.Assets.ContainsKey(id)) continue;
-            var path = materials.Catalog.PathFor(id);
-            try
-            {
-                var modified = File.GetLastWriteTimeUtc(path);
-                if (!cache.TryGetValue(path, out var entry) || entry.Modified != modified)
-                {
-                    var boxes = RendererColliderGeneration.Boxes(GameMesh.Load(path)).Select(c =>
-                    {
-                        var center = SceneDocument.Vector((string?)c.Property("center"));
-                        var half = SceneDocument.Vector((string?)c.Property("size")) * .5f;
-                        return (center - half, center + half);
-                    }).ToArray();
-                    cache[path] = entry = (modified, boxes);
-                }
-                result.AddRange(entry.Boxes);
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-            {
-                return null;
-            }
+            if (!TryMeshBoxes((string?)render.Property("mesh"), materials, out var boxes)) return null;
+            if (boxes != null) result.AddRange(boxes);
         }
         return result.ToArray();
+    }
+
+    /// <summary>Fitted boxes of one mesh asset, in mesh space; null when the mesh is unknown or unreadable.</summary>
+    internal (float3 Min, float3 Max)[]? MeshBoxes(string? id, PrimitiveMaterialLibrary? materials) =>
+        materials != null && TryMeshBoxes(id, materials, out var boxes) ? boxes : null;
+
+    /// <returns>False when the mesh file cannot be read; true with null boxes when the id is not a catalog mesh.</returns>
+    private bool TryMeshBoxes(string? id, PrimitiveMaterialLibrary materials, out (float3 Min, float3 Max)[]? boxes)
+    {
+        boxes = null;
+        if (id == null || !materials.Catalog.Assets.ContainsKey(id)) return true;
+        var path = materials.Catalog.PathFor(id);
+        try
+        {
+            var modified = File.GetLastWriteTimeUtc(path);
+            if (!cache.TryGetValue(path, out var entry) || entry.Modified != modified)
+            {
+                var fitted = RendererColliderGeneration.Boxes(GameMesh.Load(path)).Select(c =>
+                {
+                    var center = SceneDocument.Vector((string?)c.Property("center"));
+                    var half = SceneDocument.Vector((string?)c.Property("size")) * .5f;
+                    return (center - half, center + half);
+                }).ToArray();
+                cache[path] = entry = (modified, fitted);
+            }
+            boxes = entry.Boxes;
+            return true;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }

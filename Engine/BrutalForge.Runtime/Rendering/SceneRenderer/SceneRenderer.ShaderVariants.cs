@@ -100,6 +100,9 @@ public sealed partial class SceneRenderer
     }
 
     private readonly Dictionary<int, WorldVariant> worldVariants = [];
+    private readonly List<int> pendingVariants = [];
+    /// <summary>Use compatible programs for new draws until the next load, avoiding compiler stalls during play.</summary>
+    internal bool DeferWorldVariants { get; set; }
     private WorldVariant? activeVariant;
     // Read before every world draw: lock-free reads (renderers on other threads, such as thumbnail renderers, add theirs).
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, SceneRenderer> variantOwners = new();
@@ -125,6 +128,10 @@ public sealed partial class SceneRenderer
 
     private void DisposeWorldVariants()
     {
+        foreach (var key in pendingVariants)
+            RememberVariant(key);
+        pendingVariants.Clear();
+        variantQueue.Clear();
         foreach (var variant in worldVariants.Values.Distinct())
         {
             variantOwners.TryRemove(variant.Program.Id, out _);
@@ -151,10 +158,25 @@ public sealed partial class SceneRenderer
         return merged;
     }
 
-    private WorldVariant WorldVariantFor(int key)
+    private WorldVariant WorldVariantFor(int key, bool defer = false)
     {
         if (worldVariants.TryGetValue(key, out var variant))
             return variant;
+        if (defer)
+        {
+            // Key bits are features compiled OUT. A subset keeps every feature this draw needs,
+            // and its extra features stay switched off by uniforms. Key zero always qualifies.
+            variant = worldVariants[0];
+            foreach (var candidate in worldVariants.Values)
+                if ((candidate.Key & key) == candidate.Key &&
+                    System.Numerics.BitOperations.PopCount((uint)candidate.Key) > System.Numerics.BitOperations.PopCount((uint)variant.Key))
+                    variant = candidate;
+            pendingVariants.Add(key);
+            // While the queue is draining after a load, a newly needed variant joins it rather than waiting for the next load.
+            if (variantQueue.Count > 0)
+                variantQueue.Enqueue(key);
+            return worldVariants[key] = variant;
+        }
         try
         {
             variant = AddWorldVariant(key, Compile("world", WorldVariantIncludes(key)));
@@ -201,18 +223,66 @@ public sealed partial class SceneRenderer
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>Compiles the variants drawn in earlier runs that this one has not compiled yet (called while a level loads).</summary>
+    // Variants waiting to compile after a load or shader reload. Compiling them all at once (a hundred or more, a few ms
+    // each) froze the loading screen for a second on every level switch; CompileQueuedVariants works through them a few
+    // per frame while draws use compatible compiled variants (see WorldVariantFor's defer).
+    private readonly Queue<int> variantQueue = new();
+    /// <summary>True while variants queued by a load or shader reload are still compiling (draws use compatible ones meanwhile).</summary>
+    internal bool CompilingWorldVariants => variantQueue.Count > 0;
+    /// <summary>
+    /// Time per frame for deferred warm-up work: <see cref="BeginDrawFrame"/> compiles queued variants within it, and games
+    /// pace their own preparation (models loaded ahead of use) by it. Larger behind a loading screen.
+    /// </summary>
+    internal double WarmUpBudgetMilliseconds { get; set; } = 4;
+    /// <summary>
+    /// Set by a game while a loading screen hides this frame's view: features may skip drawing what would otherwise load
+    /// on the main thread, since nothing they draw is seen.
+    /// </summary>
+    internal bool LoadingScreenCovers { get; set; }
+
+    /// <summary>
+    /// Queues the variants drawn in earlier runs that this one has not compiled yet, and those aliased since the last load
+    /// (called while a level loads and after a shader reload). They compile within <see cref="WarmUpBudgetMilliseconds"/> a frame.
+    /// </summary>
     internal void PrewarmWorldVariants()
     {
+        variantQueue.Clear();
         if (!VariantsEnabled || DiagnosticShader || !worldVariants.ContainsKey(0))
             return;
-        var previous = activeVariant;
-        // Every variant drawn before on desktops (a few ms each); phones and low-end devices, which compile slowly, the first 64.
+        foreach (var key in pendingVariants)
+            variantQueue.Enqueue(key);
+        // Every variant drawn before on desktops; phones and low-end devices, which compile slowly, the first 64.
         var limit = OperatingSystem.IsAndroid() || DeviceClass.Tier == DeviceTier.Low ? 64 : 256;
-        foreach (var key in KnownVariants().Take(limit).ToArray())
+        foreach (var key in KnownVariants().Take(limit))
+            if (!worldVariants.ContainsKey(key))
+                variantQueue.Enqueue(key);
+    }
+
+    /// <summary>Compiles queued variants for up to <paramref name="budgetMilliseconds"/>, replacing their temporary aliases.</summary>
+    internal void CompileQueuedVariants(double budgetMilliseconds)
+    {
+        if (variantQueue.Count == 0)
+            return;
+        if (!VariantsEnabled || DiagnosticShader || !worldVariants.ContainsKey(0))
+        {
+            variantQueue.Clear();
+            return;
+        }
+        var previous = activeVariant;
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        do
+        {
+            var key = variantQueue.Dequeue();
+            // A real program for this key already (not an alias to another key's program).
+            if (worldVariants.TryGetValue(key, out var existing) && existing.Key == key)
+                continue;
+            worldVariants.Remove(key);
+            pendingVariants.Remove(key);
             WorldVariantFor(key);
+        }
+        while (variantQueue.Count > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds < budgetMilliseconds);
         if (previous != null)
-            UseWorldVariant(previous);
+            UseWorldVariant(worldVariants.GetValueOrDefault(previous.Key, previous));
     }
 
     /// <summary>
@@ -235,7 +305,7 @@ public sealed partial class SceneRenderer
         var key = WorldVariantKey();
         if (key == activeVariant.Key || worldVariants.GetValueOrDefault(key) == activeVariant)
             return;
-        UseWorldVariant(WorldVariantFor(key));
+        UseWorldVariant(WorldVariantFor(key, DeferWorldVariants || variantQueue.Count > 0));
     }
 
     private sealed class VariantGates(SceneRenderer r)

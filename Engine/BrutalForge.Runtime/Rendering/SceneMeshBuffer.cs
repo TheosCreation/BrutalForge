@@ -146,11 +146,48 @@ public class SceneMeshBuffer : IDisposable
         {
             // Preserve each authored vertex identity: coincident rest vertices may have different skin weights.
             indexBuffer.Bind(BufferTarget.Index);
-            BufferData<int>(BufferTarget.Index, Enumerable.Range(0, vertices.Length).ToArray(), BufferUsageHint.StaticDraw);
+            BufferData(BufferTarget.Index, Sequence(vertices.Length), BufferUsageHint.StaticDraw);
             animated = true;
         }
         buffer.Bind(BufferTarget.Vertex);
         BufferData<SceneVertex>(BufferTarget.Vertex, vertices, BufferUsageHint.StreamDraw);
+    }
+
+    /// <summary>Selects the <see cref="SceneMeshBuffer(SceneVertex[], InputOrder)"/> constructor.</summary>
+    internal enum InputOrder { Posed }
+
+    /// <summary>
+    /// A buffer laid out as <see cref="UpdatePose"/> leaves one: <paramref name="vertices"/> uploaded in input order and drawn
+    /// with sequential indices. For outputs a compute pass rewrites (pose caches): no welding, reordering or second upload.
+    /// </summary>
+    internal SceneMeshBuffer(SceneVertex[] vertices, InputOrder layout)
+    {
+        InputVertexCount = VertexCount = count = vertices.Length;
+        vao = GenVertexArray().Bind();
+        buffer = GenBuffer().Bind(BufferTarget.Vertex);
+        BufferData<SceneVertex>(BufferTarget.Vertex, vertices, BufferUsageHint.StreamDraw);
+        indexBuffer = GenBuffer().Bind(BufferTarget.Index);
+        BufferData(BufferTarget.Index, Sequence(vertices.Length), BufferUsageHint.StaticDraw);
+        BindAttributes();
+        animated = true;
+        PoseRevision = 1;
+    }
+
+    // Indices 0, 1, 2, ... shared by every posed buffer. Renderers on other threads may grow it; either array is valid.
+    private static int[] sequence = [];
+    private const int SharedSequenceLimit = 1 << 18;
+    private static ReadOnlySpan<int> Sequence(int length)
+    {
+        var shared = Volatile.Read(ref sequence);
+        if (shared.Length >= length)
+            return shared.AsSpan(0, length);
+        // Very large posed meshes (terrain sculpting) get their own array rather than pinning megabytes for the session.
+        var grown = new int[length > SharedSequenceLimit ? length : Math.Min(SharedSequenceLimit, Math.Max(length, shared.Length * 2))];
+        for (var i = 0; i < grown.Length; i++)
+            grown[i] = i;
+        if (length <= SharedSequenceLimit)
+            Volatile.Write(ref sequence, grown);
+        return grown.AsSpan(0, length);
     }
 
     /// <summary>True after <see cref="UpdatePose"/>: the buffer holds input vertices in order, so ranges can be replaced.</summary>

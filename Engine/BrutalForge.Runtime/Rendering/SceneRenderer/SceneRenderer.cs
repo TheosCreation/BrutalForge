@@ -194,6 +194,18 @@ public sealed partial class SceneRenderer
         {
             this.renderer = renderer;
             Material = material;
+            Bounds(vertices);
+        }
+        /// <summary>Already posed in input order (see <see cref="SceneMeshBuffer(SceneVertex[], InputOrder)"/>); counts as a pose upload.</summary>
+        internal GpuMesh(SceneRenderer renderer, SceneVertex[] vertices, string material, InputOrder layout) : base(vertices, layout)
+        {
+            this.renderer = renderer;
+            Material = material;
+            renderer.PoseUploads++;
+            Bounds(vertices);
+        }
+        private void Bounds(SceneVertex[] vertices)
+        {
             boundsMin = new(float.PositiveInfinity);
             boundsMax = new(float.NegativeInfinity);
             foreach (var vertex in vertices)
@@ -335,6 +347,11 @@ public sealed partial class SceneRenderer
             WorldUniform(Uniform("uDesaturate"), 0f);
     }
     internal SceneGeometry? selectionMap;
+    /// <summary>
+    /// The scene the last <see cref="SetMap"/> prepared. A loading player that has loaded a world's scene before preparing the
+    /// renderer for it (a load spread over frames) draws the loading frame until they match.
+    /// </summary>
+    public SceneGeometry? PreparedScene => selectionMap;
     internal uint overrideTexture;
     public bool UseTextures = true, Lighting = true, Headlamp = false;
     internal float4x4 SpriteTransform(GpuMesh mesh)
@@ -1291,6 +1308,35 @@ public sealed partial class SceneRenderer
         sceneGridBuffer.Bind(BufferTarget.Vertex);
         BufferData<HudVertex>(BufferTarget.Vertex, CollectionsMarshal.AsSpan(vertices), BufferUsageHint.DynamicDraw);
     }
+    // Source models loading on workers (PrepareSourceModelAsync), by resolved id, with the catalog they load from.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (GameAssetCatalog Catalog, Task<GameModel> Task)> loadingSourceModels = new();
+    private (GameAssetCatalog Catalog, Lazy<GameAssetCatalog> Fork, Task Chain)? sourceModelWorker;
+
+    /// <summary>
+    /// Starts reading <paramref name="id"/>'s model on a worker so a later <see cref="SourceModel"/> only uploads it to the
+    /// GPU (games load weapons this way while a level starts). True once it is ready to take without waiting.
+    /// </summary>
+    internal bool PrepareSourceModelAsync(string id)
+    {
+        if (gameAssets is not { } catalog)
+            return true;
+        var resolved = sourceVisualAliases.GetValueOrDefault(id) ?? SourceModelCatalog.ResolvePrefab(catalog, id) ?? id;
+        if (sourceVisuals.ContainsKey(resolved) || preparedEnemyModels?.ContainsKey(resolved) == true)
+            return true;
+        if (loadingSourceModels.TryGetValue(resolved, out var started))
+            return started.Task.IsCompleted;
+        // One worker per catalog, loading in turn from one fork that it makes itself: forking rescans the catalog's imports
+        // on disk (hundreds of ms), far too slow for the main thread or once per model.
+        if (sourceModelWorker is not { } worker || !ReferenceEquals(worker.Catalog, catalog))
+            worker = (catalog, new Lazy<GameAssetCatalog>(catalog.Fork, LazyThreadSafetyMode.ExecutionAndPublication), Task.CompletedTask);
+        var fork = worker.Fork;
+        var task = worker.Chain.ContinueWith(_ => GameModel.Load(fork.Value, resolved), CancellationToken.None,
+            TaskContinuationOptions.None, TaskScheduler.Default);
+        sourceModelWorker = worker with { Chain = task };
+        loadingSourceModels[resolved] = (catalog, task);
+        return false;
+    }
+
     internal Visual SourceModel(string id)
     {
         if (sourceVisualAliases.TryGetValue(id, out var resolved))
@@ -1304,7 +1350,12 @@ public sealed partial class SceneRenderer
             return visual;
         }
         var model = preparedEnemyModels is { } preparedModels && preparedModels.TryGetValue(id, out var preparedModel)
-            ? preparedModel : GameModel.Load(gameAssets!, id);
+            ? preparedModel
+            // Finished by PrepareSourceModelAsync's worker. Never wait for one still loading: a forked catalog reads cold,
+            // so loading here (the warm main catalog) is quicker than waiting.
+            : loadingSourceModels.TryGetValue(id, out var loading) && loading.Catalog == gameAssets && loading.Task.IsCompletedSuccessfully
+                && loadingSourceModels.TryRemove(id, out _)
+                ? loading.Task.Result : GameModel.Load(gameAssets!, id);
         visual = CreateVisual(model);
         sourceVisuals[id] = visual;
         sourceVisualAliases[requested] = id;
@@ -1465,7 +1516,7 @@ public sealed partial class SceneRenderer
     }
     /// <summary>Prefabs the placement preview could not load; they are skipped (with one warning) instead of failing every frame.</summary>
     internal readonly HashSet<string> failedPlacementPreviews = new(StringComparer.Ordinal);
-    internal void DrawSourceEffect(string prefab, float3 position, float3 forward, float time, float3? tint = null)
+    internal void DrawSourceEffect(string prefab, float3 position, float3 forward, float time, float3? tint = null, float scale = 1)
     {
         var visual = SourceModel(prefab);
         var animated = visual.Model.Clips.Count > 0;
@@ -1474,7 +1525,7 @@ public sealed partial class SceneRenderer
             visual.Model.Sample(visual.Model.FindClip("idle"), time);
         float4x4.Invert(visual.Model.RootTransform, out float4x4 inverse);
         float3 up = Math.Abs(forward.Y) > .99f ? float3.UnitX : float3.UnitY;
-        Matrix("uModel", inverse * float4x4.CreateScale(visual.Model.RootScale) * float4x4.CreateWorld(position, forward, up));
+        Matrix("uModel", inverse * float4x4.CreateScale(visual.Model.RootScale * scale) * float4x4.CreateWorld(position, forward, up));
         float3 color = tint ?? float3.One;
         WorldUniform(Uniform("uTint"), new float3(color.X, color.Y, color.Z));
         DrawSourceVisual(visual, materialOverride: null, updatePose: animated);
@@ -1644,6 +1695,7 @@ public sealed partial class SceneRenderer
         ParticleInstanceDrawCalls = 0;
         ParticleInstanceCount = 0;
         ClearWorldUniforms();
+        CompileQueuedVariants(WarmUpBudgetMilliseconds);
     }
     internal void DrawLoadingFrame(int2 size)
     {
@@ -2030,6 +2082,8 @@ public sealed partial class SceneRenderer
     internal void ClearSourceVisuals()
     {
         ClearGameVisuals();
+        loadingSourceModels.Clear();
+        sourceModelWorker = null;
         foreach (var visual in sourceVisuals.Values)
         {
             visual.ProjectileInstances?.Dispose();

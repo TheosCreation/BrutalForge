@@ -332,7 +332,8 @@ public sealed partial class EditorApp
             if (sceneOpen)
             {
                 foreach (var root in (EditableSceneRoot?.Children("entity") ?? scene.Children("entity").Concat(flat.Where(e => string.IsNullOrEmpty((string?)e.Property("parent"))))).ToArray())
-                    Row(root);
+                    if (root.Name != "entity" || !Locked(root))
+                        Row(root);
                 ImGui.TreePop();
             }
         }

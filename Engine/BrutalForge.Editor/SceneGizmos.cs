@@ -388,7 +388,7 @@ public sealed partial class EditorApp
     private readonly RendererCollisionProxies rendererCollisionProxies = new();
     private float AllowedGroupTranslation(AssetNode[] moving, float3 delta) => SceneDragCollision.AllowedTranslation(document.Scene.Root, moving, delta,
         node => viewport is ISceneBoundsSource source && source.TryGetLocalBounds(node, out var min, out var max) ? (min,max) : null, collisionIncludesColliders, node => rendererCollisionProxies.Boxes(node, document.Scene.Materials),
-        DragGeometry(moving), ProceduralBounds);
+        DragGeometry(moving), ProceduralBounds, mesh => rendererCollisionProxies.MeshBoxes(mesh, document.Scene.Materials));
 
     private (string Key, float3[] Triangles)? dragGeometry;
     /// <summary>

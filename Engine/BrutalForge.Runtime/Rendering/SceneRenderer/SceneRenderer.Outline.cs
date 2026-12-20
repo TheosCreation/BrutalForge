@@ -232,6 +232,7 @@ public sealed partial class SceneRenderer
         var cull = IsEnabled(Capability.CullFace);
         outlineProgram.Use();
         outlineProgram.Uniform(OutlineUniform("uModel"), currentModel);
+        outlineProgram.Uniform(OutlineUniform("uOutlineBounds"), OutlineBounds(mesh, currentModel));
         outlineProgram.Uniform(OutlineUniform("uVertexResolution"), RetroEffects ? material.VertexResolution : 0f);
         outlineProgram.Uniform(OutlineUniform("uSmoothNormals"), smooth ? 1 : 0);
         outlineProgram.Uniform(OutlineUniform("uFlipNormals"), flip ? 1 : 0);
@@ -241,6 +242,25 @@ public sealed partial class SceneRenderer
         if (cull)
             Enable(Capability.CullFace);
         worldProgram.Use();
+    }
+
+    /// <summary>
+    /// World centre and bounding radius of <paramref name="mesh"/> at <paramref name="pose"/>, for outline.glsl to thin the
+    /// hull of an object that covers only a few pixels; zero (full width) when the mesh has no bounds.
+    /// </summary>
+    private static float4 OutlineBounds(SceneMeshBuffer mesh, float4x4 pose)
+    {
+        float3 min, max;
+        if (mesh.Chunked is { } chunked)
+            (min, max) = (chunked.Min, chunked.Max);
+        else if (mesh is GpuMesh gpu && gpu.boundsMin.X <= gpu.boundsMax.X)
+            (min, max) = (gpu.boundsMin, gpu.boundsMax);
+        else
+            return float4.Zero;
+        var scale = MathF.Sqrt(MathF.Max(new float3(pose.M11, pose.M12, pose.M13).LengthSquared(),
+            MathF.Max(new float3(pose.M21, pose.M22, pose.M23).LengthSquared(), new float3(pose.M31, pose.M32, pose.M33).LengthSquared())));
+        var radius = (max - min).Length() * .5f * scale;
+        return float.IsFinite(radius) && radius > 0 ? new(float3.Transform((min + max) * .5f, pose), radius) : float4.Zero;
     }
 
     private readonly ConditionalWeakTable<GameModel.SkinPart, StrongBox<bool>> skinShells = new();
@@ -283,6 +303,7 @@ public sealed partial class SceneRenderer
         if (mesh.PendingDraws == 0)
             return;
         outlineProgram.Uniform(OutlineUniform("uModel"), pose);
+        outlineProgram.Uniform(OutlineUniform("uOutlineBounds"), OutlineBounds(mesh, pose));
         outlineProgram.Uniform(OutlineUniform("uVertexResolution"), RetroEffects ? material.VertexResolution : 0f);
         outlineProgram.Uniform(OutlineUniform("uSmoothNormals"), smooth && mesh.BindOutlineNormals() ? 1 : 0);
         // Inside-out meshes (normals pointing inwards: imports with mirrored winding, rooms) are outlined with their normals

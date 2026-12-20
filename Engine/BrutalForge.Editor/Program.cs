@@ -27,6 +27,15 @@ if (args.Contains("--render-camera"))
         return;
     }
     editor.RenderCameraOnStart(renderPath, renderSizes);
+    if (Option("--render-view") is { } viewText)
+    {
+        if (!EditorApp.TryParseRenderView(viewText, out var view))
+        {
+            Console.Error.WriteLine("--render-view must look like \"0,2,10;0,1,0;50\" (eye;target;fov) or \"0,2,10;0,1,0;ortho8\".");
+            return;
+        }
+        editor.RenderCameraViewOnStart(view);
+    }
 }
 editor.DetachGameForSmoke = args.Contains("--detached-play-smoke-test");
 var playSmoke = args.Contains("--play-smoke-test") || editor.DetachGameForSmoke;

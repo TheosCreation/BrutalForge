@@ -54,6 +54,11 @@ public sealed partial class SceneRenderer
     internal float3 previousPostEye;
     internal int2 previousPostSize;
     internal double previousPostTime;
+    /// <summary>
+    /// Tells motion blur the camera cut (a teleport, such as through a portal): the next frame is not blurred from the
+    /// previous camera, which would smear the whole image across the jump.
+    /// </summary>
+    public void ResetMotionHistory() => postHistoryValid = false;
     internal readonly Dictionary<string, int> postUniforms = [];
     internal RenderTarget[] bloomTargets => viewTargets[viewSlot].Bloom;
     internal GpuProgram bloomProgram;

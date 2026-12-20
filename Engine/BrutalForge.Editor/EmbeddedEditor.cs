@@ -15,6 +15,11 @@ public sealed class EditorHostOptions
     public Func<BrutalForge.Editor.Contracts.ISceneViewport>? PreviewFactory { get; init; }
     public IGameModule? Module { get; init; }
     public string? HierarchyRoot { get; init; }
+    /// <summary>
+    /// Names of objects under <see cref="HierarchyRoot"/> the creator may not see in the hierarchy, select or edit (for
+    /// example the level's fixed starting area). Their descendants are locked too.
+    /// </summary>
+    public IReadOnlyCollection<string> LockedObjects { get; init; } = [];
     public Func<SceneDocument, string>? PreparePlay { get; init; }
     public Func<SceneDocument, EditorPlayIssue?>? ValidatePlay { get; init; }
     public Func<SceneDocument, GameAssetCatalog, string, AssetNode?, float3?, AssetNode>? PlacePrefab { get; init; }
@@ -29,6 +34,12 @@ public sealed class EditorHostOptions
     /// need saving to return), and Play (F5 or F6) is the only way back; leaving discards the edits.
     /// </summary>
     public bool Sandbox { get; init; }
+    /// <summary>A help page the menu bar links to (shown as <see cref="HelpLabel"/>); null shows no link.</summary>
+    public string? HelpUrl { get; init; }
+    /// <summary>The menu bar text of the <see cref="HelpUrl"/> link.</summary>
+    public string HelpLabel { get; init; } = "Help";
+    /// <summary>The game's own windows, each opened from a menu bar item after Level settings.</summary>
+    public IReadOnlyList<AuthoringPanel> Panels { get; init; } = [];
 }
 public sealed record EditorAuthoringContext(SceneDocument Scene, GameAssetCatalog Assets, AssetNode? Selected,
     Action<Action> Change, Action<AssetNode?> Select, Action<string> Status, Action<AssetNode> RecordChange, Action<AssetNode> PreviewTransform, Action<int> SetTool);
@@ -44,6 +55,7 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
     private EditorPlayIssue? embeddedPlayIssue;
     private bool embeddedPlayPrompt;
     private bool embeddedSettingsOpen;
+    private readonly HashSet<AuthoringPanel> embeddedPanelsOpen = [];
     private (float3 Eye, float3 Forward)? embeddedCameraRequest;
     private bool Sandbox => embeddedOptions?.Sandbox == true;
     private readonly Stack<EditorDocument> embeddedParents = [];
@@ -96,7 +108,15 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
     }
     private AssetNode? EditableSceneRoot => !prefabMode && embeddedOptions?.HierarchyRoot is { } name
         ? document.Scene.Entities.FirstOrDefault(entity => ((string?)entity.Property("name"))?.Replace(" ", "") == name.Replace(" ", "")) : null;
-    private bool Editable(AssetNode entity) => EditableSceneRoot is not { } root || entity != root && entity.Ancestors("entity").Contains(root);
+    private bool Editable(AssetNode entity) => (EditableSceneRoot is not { } root || entity != root && entity.Ancestors("entity").Contains(root)) && !Locked(entity);
+    /// <summary>The entity is, or is inside, one of the host's <see cref="EditorHostOptions.LockedObjects"/>.</summary>
+    private bool Locked(AssetNode entity)
+    {
+        if (prefabMode || embeddedOptions?.LockedObjects is not { Count: > 0 } locked) return false;
+        foreach (var node in entity.AncestorsAndSelf("entity"))
+            if ((string?)node.Property("name") is { } name && locked.Any(other => other.Replace(" ", "") == name.Replace(" ", ""))) return true;
+        return false;
+    }
     public void Save()
     {
         if (Sandbox) throw new InvalidOperationException("The sandbox level can't be saved.");
@@ -142,7 +162,9 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
             if (ImGui.MenuItem("Undo"u8, "Ctrl+Z"u8)) UndoInspectorSelection(false);
             if (ImGui.MenuItem("Redo"u8, "Ctrl+Y"u8)) UndoInspectorSelection(true);
             if (embeddedOptions?.Settings != null && ImGui.MenuItem("Level settings"u8)) embeddedSettingsOpen = true;
+            EmbeddedPanelMenu();
             if (ImGui.MenuItem("Play"u8, "F6"u8)) Try(EmbeddedPlay);
+            EmbeddedHelpLink();
             ImGui.TextDisabled(U8.Get(status));
             ImGui.EndMenuBar();
             return;
@@ -154,9 +176,33 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
         if (embeddedParents.Count > 0 && ImGui.MenuItem("Back to level"u8)) Try(EmbeddedBackToLevel);
         if (ImGui.MenuItem("Test level"u8, "F5"u8)) Try(EmbeddedPlay);
         if (embeddedOptions?.Settings != null && ImGui.MenuItem("Level settings"u8)) embeddedSettingsOpen = true;
+        EmbeddedPanelMenu();
         if (ImGui.MenuItem("Back to Workshop"u8)) RequestClose();
+        EmbeddedHelpLink();
         ImGui.TextDisabled(U8.Get(status));
         ImGui.EndMenuBar();
+    }
+    private void EmbeddedPanelMenu()
+    {
+        foreach (var panel in embeddedOptions?.Panels ?? [])
+            if (ImGui.MenuItem(U8.Get(panel.Label))) embeddedPanelsOpen.Add(panel);
+    }
+    private void DrawEmbeddedPanels()
+    {
+        foreach (var panel in embeddedOptions?.Panels ?? [])
+        {
+            if (!embeddedPanelsOpen.Contains(panel)) continue;
+            var open = true;
+            ImGui.SetNextWindowSize(new float2(560, 520), ImGuiCond.FirstUseEver);
+            if (ImGui.Begin(U8.Get(panel.Label), ref open)) Try(panel.Draw);
+            ImGui.End();
+            if (!open) embeddedPanelsOpen.Remove(panel);
+        }
+    }
+    private void EmbeddedHelpLink()
+    {
+        if (embeddedOptions?.HelpUrl is not { } url || !ImGui.MenuItem(U8.Get(embeddedOptions.HelpLabel))) return;
+        Try(() => BrutalForge.Runtime.Platform.ExternalLinks.Open(url));
     }
     private void EmbeddedBackToLevel()
     {
@@ -166,7 +212,48 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
         cameraDocumentPath = document.Path; yaw = MathF.Atan2(camera.Forward.X, -camera.Forward.Z); pitch = MathF.Asin(camera.Forward.Y);
         Select(EditableSceneRoot?.Children("entity").FirstOrDefault()); viewportDirty = true; docked = false;
     }
-    public AuthoringAction Draw(GlfwWindow hostWindow, float deltaTime)
+    private ImGuiStyle embeddedHostStyle, embeddedStyle;
+    private float embeddedStyleScale = float.NaN;
+    private string? embeddedStyleTheme;
+    private ImFontPtr embeddedFont;
+    private bool embeddedFontLoaded, embeddedHasFont;
+    /// <summary>
+    /// Draws the editor in the host's ImGui frame with the standalone editor's look (theme, UI scale and font); the host's
+    /// own style is restored afterwards, so the game's other ImGui windows keep theirs.
+    /// </summary>
+    public unsafe AuthoringAction Draw(GlfwWindow hostWindow, float deltaTime)
+    {
+        if (embeddedOptions == null) throw new InvalidOperationException("This editor was not configured for embedding.");
+        var style = ImGui.GetStyle();
+        embeddedHostStyle = *style.Ptr;
+        var size = new float2(hostWindow.Size.X, hostWindow.Size.Y);
+        var scale = EditorUiScale.Calculate(size, userPreferences.UiScale);
+        if (scale != embeddedStyleScale || embeddedStyleTheme != userPreferences.Theme)
+        {
+            editorUiScale.SetTheme(userPreferences.Theme == "Light");
+            editorUiScale.Apply(size, userPreferences.UiScale);
+            embeddedStyle = *style.Ptr;
+            embeddedStyleScale = scale;
+            embeddedStyleTheme = userPreferences.Theme;
+        }
+        else *style.Ptr = embeddedStyle;
+        if (!embeddedFontLoaded)
+        {
+            embeddedFontLoaded = true;
+            var font = userPreferences.FontPath.Length > 0 && File.Exists(userPreferences.FontPath) ? userPreferences.FontPath
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf");
+            if (File.Exists(font)) { embeddedFont = ImGui.GetIO().Fonts.AddFontFromFileTTF(U8.Get(font), 16); embeddedHasFont = true; }
+        }
+        var pushed = embeddedHasFont;
+        if (pushed) ImGui.PushFont(embeddedFont, 16);
+        try { return DrawEmbedded(hostWindow, deltaTime); }
+        finally
+        {
+            if (pushed) ImGui.PopFont();
+            *style.Ptr = embeddedHostStyle;
+        }
+    }
+    private AuthoringAction DrawEmbedded(GlfwWindow hostWindow, float deltaTime)
     {
         if (embeddedOptions == null) throw new InvalidOperationException("This editor was not configured for embedding.");
         if (!embeddedInitialized)
@@ -178,6 +265,9 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
             Try(RefreshViewport); EnsureContentIndex();
         }
         ApplyCameraRequest();
+        // A selection restored from an earlier session (or a saved inspector target) can name a locked or out-of-hierarchy
+        // object; drop it so scene-wide edits such as Level settings aren't refused for it.
+        if (Selected is { } stale && !Editable(stale)) Select(null);
         CompleteDocumentLoad(); CompleteNavigationBuild(); CompleteAcousticsBake(); CompleteLightingBake(); RefreshPrefabInstances();
         embeddedOptions.Gizmos?.Invoke(AuthoringContext());
         SceneGizmo.Begin(); DrawEditorControls();
@@ -185,9 +275,10 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
         DrawEditorWindows(window.FramebufferSize, deltaTime, 5);
         if (embeddedSettingsOpen)
         {
-            if (ImGui.Begin("Level settings"u8, ref embeddedSettingsOpen)) embeddedOptions.Settings?.Invoke(AuthoringContext());
+            if (ImGui.Begin("Level settings"u8, ref embeddedSettingsOpen) && embeddedOptions.Settings is { } settings) Try(() => settings(AuthoringContext()));
             ImGui.End();
         }
+        DrawEmbeddedPanels();
         CompleteContentAssetDrop();
         if (embeddedPlayPrompt) { embeddedPlayPrompt = false; ImGui.OpenPopup("Level needs attention"u8); }
         if (ImGui.BeginPopupModal("Level needs attention"u8, ImGuiWindowFlags.AlwaysAutoResize))

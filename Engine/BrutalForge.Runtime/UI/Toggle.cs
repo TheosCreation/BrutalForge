@@ -24,9 +24,12 @@ public sealed class Toggle : UiComponent
     public bool DefaultValue = false;
     [JsonSerialization]
     public float FontSize = 40;
-    /// <summary>Tint applied to the background and checked-state sprites or fallback mark.</summary>
+    /// <summary>Tint applied to the background sprite (or the fallback box).</summary>
     [JsonSerialization]
     public Color Color = Color.White;
+    /// <summary>Tint applied to the checked-state sprite (<see cref="Cross"/>) or fallback "X" mark while the toggle is on.</summary>
+    [JsonSerialization]
+    public Color CheckColor = Color.White;
     [JsonSerialization]
     public Color HoverColor = Color.White;
     [JsonSerialization]
@@ -61,7 +64,7 @@ public sealed class Toggle : UiComponent
         if (context.Interactive && context.Enabled)
         {
             if (context.Canvas.Button(context.Id, Cross == null && state ? "X" : "", context.Rect.X, context.Rect.Y, context.Rect.Width, context.Rect.Height,
-                out _, FontSize, textColor: UiDrawHelpers.Tint(Color, context.Opacity), hoverTextColor: UiDrawHelpers.Tint(HoverColor, context.Opacity),
+                out _, FontSize, textColor: UiDrawHelpers.Tint(CheckColor, context.Opacity), hoverTextColor: UiDrawHelpers.Tint(HoverColor, context.Opacity),
                 pressedTextColor: UiDrawHelpers.Tint(PressedColor, context.Opacity)))
             {
                 if (Binding.IsConfigured && context.Model.Events != null && !context.Preview)
@@ -74,10 +77,10 @@ public sealed class Toggle : UiComponent
         {
             if (Cross != null)
                 context.Canvas.Image(Cross, context.Rect.X, context.Rect.Y, context.Rect.Width, context.Rect.Height,
-                UiDrawHelpers.Tint(Color, context.Opacity));
+                UiDrawHelpers.Tint(CheckColor, context.Opacity));
             else if (!context.Interactive || !context.Enabled)
                 context.Canvas.Text("X", context.Rect.X + context.Rect.Width * .5f, context.Rect.Y + (context.Rect.Height - FontSize) * .5f, FontSize,
-                    UiDrawHelpers.Tint(Color, context.Opacity), true);
+                    UiDrawHelpers.Tint(CheckColor, context.Opacity), true);
         }
     }
 }

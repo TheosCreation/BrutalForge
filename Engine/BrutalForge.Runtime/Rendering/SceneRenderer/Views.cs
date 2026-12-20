@@ -43,7 +43,8 @@ public sealed partial class SceneRenderer
     /// (and moves the near plane onto it); <paramref name="rect"/> is the NDC part of the screen the image covers, for
     /// culling; <paramref name="origin"/> is the screen pixel at the image's lower left, so screen-space effects line up.
     /// </summary>
-    internal void DrawOffscreenView(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 view, float4x4 projection,
+    /// <returns>The projection used for depth, including any oblique near plane.</returns>
+    internal float4x4 DrawOffscreenView(IRenderWorld world, float3 eye, float3 forward, float3 up, float4x4 view, float4x4 projection,
         float4 clip, float4 rect, int2 origin, int2 size, float alpha, bool mirrored, GameMaterial? sky)
     {
         offscreenOrigin = origin;
@@ -58,8 +59,10 @@ public sealed partial class SceneRenderer
             new int4(state[5], state[6], state[7], state[8]), IsEnabled(Capability.CullFace));
         try
         {
-            DrawScene(world, eye, forward, up, ObliqueProjection(projection, view, clip), alpha, size, clip,
+            var depthProjection = ObliqueProjection(projection, view, clip);
+            DrawScene(world, eye, forward, up, depthProjection, alpha, size, clip,
                 pass: new(view, CropProjection(view * projection, rect), projection, sky));
+            return depthProjection;
         }
         finally
         {

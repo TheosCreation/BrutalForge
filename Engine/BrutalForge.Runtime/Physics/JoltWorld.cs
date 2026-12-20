@@ -597,6 +597,16 @@ public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysic
 
     public PhysicsBodyId3D[] OverlapSphere(float3 center, float radius, bool includeSensors = true, bool queryOnlyOnly = false, uint? layerMask = null)
     {
+        Span<PhysicsBodyId3D> buffer = stackalloc PhysicsBodyId3D[32];
+        var count = OverlapSphere(center, radius, buffer, includeSensors, queryOnlyOnly, layerMask);
+        if (count <= buffer.Length)
+            return count == 0 ? [] : buffer[..count].ToArray();
+        var hits = new PhysicsBodyId3D[count];
+        return hits[..OverlapSphere(center, radius, hits, includeSensors, queryOnlyOnly, layerMask)];
+    }
+
+    public int OverlapSphere(float3 center, float radius, Span<PhysicsBodyId3D> destination, bool includeSensors = true, bool queryOnlyOnly = false, uint? layerMask = null)
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
         ValidateNeutralVector(center, nameof(center));
         if (!float.IsFinite(radius) || radius <= 0)
@@ -611,20 +621,25 @@ public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysic
             results = new uint[checked((int)count)];
         }
         if (count == 0)
-            return [];
-        Span<PhysicsBodyId3D> hits = count <= 32 ? stackalloc PhysicsBodyId3D[32] : new PhysicsBodyId3D[checked((int)count)];
+            return 0;
+        // Distinct filtered hits: linear checks for the usual handful, a set only for crowded spheres.
         var unique = count > 32 ? new HashSet<uint>() : null;
-        var written = 0;
+        Span<uint> kept = count <= 32 ? stackalloc uint[32] : default;
+        var found = 0;
         for (var index = 0; index < count; index++)
         {
             var id = results[index];
             if (!includeSensors && Bodies.IsSensor(id) || !InMask(id, layerMask))
                 continue;
-            var body = new PhysicsBodyId3D(Backend, id);
-            if (unique != null ? unique.Add(id) : !hits[..written].Contains(body))
-                hits[written++] = body;
+            if (unique != null ? !unique.Add(id) : kept[..found].Contains(id))
+                continue;
+            if (unique == null)
+                kept[found] = id;
+            if (found < destination.Length)
+                destination[found] = new PhysicsBodyId3D(Backend, id);
+            found++;
         }
-        return hits[..written].ToArray();
+        return found;
     }
 
     public PhysicsCharacterId3D CreateCharacter(PhysicsCharacterSettings3D settings, float3 position)
@@ -771,7 +786,8 @@ public partial class JoltWorld : IPhysicsWorld3D, IPhysicsWorld3DBodies, IPhysic
         using var settings = CapsuleShapeSettings.Create(Math.Max(.001f, height * .5f - radius), radius, default);
         using var shape = settings.CreateShape();
         var filters = CharacterFilters(record.Settings.Layer);
-        if (!record.Character.SetShape(shape, minimumPenetrationDepth, filters.BroadPhase, filters.Layers, AllBodies, AllShapes, Allocator))
+        // Resizing refreshes contacts like teleporting does. Let the next update report and discard sensor contacts.
+        if (!record.Character.SetShape(shape, minimumPenetrationDepth, filters.BroadPhase, filters.Layers, nonSensorBodies.Handle, AllShapes, Allocator))
             return false;
         record.Settings = record.Settings with
         {

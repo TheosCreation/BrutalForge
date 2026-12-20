@@ -150,9 +150,15 @@ void main() {
     vAffineUV = uv;
     vColor = aColor;
     vLightUV = aLightUV;
-    vOpacity = 1.0 - aTransparency;
+    // A negative transparency marks a modelled outline hull (SceneVertex.OutlineHullTransparency): opaque, and pushed a
+    // constant number of depth-buffer steps back so its far side never z-fights through the body it rims. Up close that
+    // is micrometres; far away, where the few centimetres between the shells are below depth precision, it decides.
+    bool outlineHull = aTransparency < -0.5;
+    vOpacity = outlineHull ? 1.0 : 1.0 - aTransparency;
     vOcclusion = aOcclusion;
     gl_Position = uViewProjection * world;
+    if (outlineHull)
+        gl_Position.z += 4e-6 * gl_Position.w;
 #ifdef SHADING_PER_VERTEX
     lightingBakedSurface = uBakedLighting;
     vec3 lightNormal = shadingNormal(normalize(vNormal), vPosition);

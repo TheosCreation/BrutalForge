@@ -46,17 +46,57 @@ public sealed class NavigationWorld
         }
     }
 
+    private sealed record PreparedData(AiOctreeNavigation? Air, SpatialOctree[] Volumes, NavMeshNavigation? Ground, string[] Sources);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SceneGeometry, PreparedData> prepared = new();
+
+    /// <summary>
+    /// Reads and builds a scene's navigation off the main thread, ahead of <see cref="Load"/>, which then only installs it.
+    /// Level loading runs this beside its other background preparation, so a large graph does not stall the loading screen.
+    /// </summary>
+    public static void Prepare(SceneGeometry scene) => prepared.AddOrUpdate(scene, Build(scene));
+
+    private static PreparedData Build(SceneGeometry scene)
+    {
+        if (scene.GameData is null || scene.GameAssets is not { } assets)
+            return new(null, [], null, []);
+        var (air, ground) = Files(assets, scene.Name, (string?)scene.GameData.Property("navigation"));
+        var volumes = air.Select(file => SpatialOctree.Load(file, reverseZCoordinates: true)).ToArray();
+        var meshes = ground.Select(NavMeshNavigation.Load).ToArray();
+        var data = new PreparedData(volumes.Length > 0 ? new AiOctreeNavigation(volumes) : null, volumes, Combine(meshes), [.. air, .. ground]);
+        WarmSearch(data.Air);
+        return data;
+    }
+
     /// <summary>Loads the baked data a scene names (root <c>navigation</c>) or, failing that, <c>Navigation/&lt;scene&gt;_*.ocv/.navmesh</c>.</summary>
     public void Load(SceneGeometry scene)
     {
         Clear();
-        if (scene.GameData is null || scene.GameAssets is not { } assets)
+        if (scene.GameData is null || scene.GameAssets is null)
             return;
-        var (air, ground) = Files(assets, scene.Name, (string?)scene.GameData.Property("navigation"));
-        var volumes = air.Select(file => SpatialOctree.Load(file, reverseZCoordinates: true)).ToArray();
-        var meshes = ground.Select(NavMeshNavigation.Load).ToArray();
-        Set(volumes.Length > 0 ? new AiOctreeNavigation(volumes) : null, volumes, Combine(meshes));
-        Sources = [.. air, .. ground];
+        // Data from Prepare is used once; a later reload of the same scene reads the files again.
+        var data = prepared.TryGetValue(scene, out var ready) && prepared.Remove(scene) ? ready : Build(scene);
+        Set(data.Air, data.Volumes, data.Ground);
+        Sources = data.Sources;
+        // Keep graph-sized buffers out of the first simulation tick that needs a route.
+        if (Ground is { Polygons.Length: > 0 } groundGraph)
+            scratches.Add(new(groundGraph.Polygons.Length));
+    }
+
+    /// <summary>
+    /// Runs one small real search so first-use compilation and graph-sized buffers happen while the level loads.
+    /// Internal preparation is not a caller's route request (SearchCount).
+    /// </summary>
+    private static void WarmSearch(AiOctreeNavigation? air)
+    {
+        if (air is null)
+            return;
+        for (var i = 0; i < air.LeafCount; i++)
+        {
+            if (air.LeafLinks(i) is not [var edge, ..])
+                continue;
+            AirOnly(air.FindPathCore(air.LeafBounds(i).Center, air.LeafBounds(edge.Node).Center, 0, 32, default, false, out _, out _, out _));
+            break;
+        }
     }
 
     /// <summary>The baked files for a scene: the named octree (and its sibling navmesh) or the scene's default files.</summary>
@@ -176,7 +216,7 @@ public sealed class NavigationWorld
         var graph = new HybridGraph(ground, fly ? air : null, fly ? LinkData() : null, agent, groundRadius);
         var startNode = startPolygon >= 0 ? startPolygon : graph.AirNode(startLeaf);
         var goalNode = goalPolygon >= 0 ? goalPolygon : graph.AirNode(goalLeaf);
-        if (!scratches.TryTake(out var scratch) || scratch.Count != graph.NodeCount)
+        if (!scratches.TryTake(out var scratch) || scratch.Count < graph.NodeCount)
             scratch = new(graph.NodeCount);
         try
         {
@@ -197,7 +237,13 @@ public sealed class NavigationWorld
 
     private static float GroundRadius(NavMeshNavigation ground, NavAgentType agent) => agent.Radius <= ground.Settings.AgentRadius + 1e-3f ? 0 : agent.Radius;
 
-    private static NavPath AirOnly(AiOctreePath path) => new(path.Points.Select(p => new NavPathPoint(p, NavLayer.Air)).ToArray(), path.ReachedDestination, path.Visited);
+    private static NavPath AirOnly(AiOctreePath path)
+    {
+        var points = new NavPathPoint[path.Points.Length];
+        for (var i = 0; i < points.Length; i++)
+            points[i] = new(path.Points[i], NavLayer.Air);
+        return new(points, path.ReachedDestination, path.Visited);
+    }
 
     private NavPathPoint[] BuildPoints(HybridGraph graph, List<int> nodes, float3 startPoint, float3 goalPoint, float3 start, float3 destination, float radius)
     {

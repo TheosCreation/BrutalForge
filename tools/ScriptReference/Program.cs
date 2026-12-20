@@ -109,6 +109,7 @@ internal static partial class Program
         Write("api/index.html", ApiIndex(types));
         WriteManual(manual);
         Write("index.html", HomePage(manual));
+        WriteSitemap(manual);
         WriteAssets(manual);
 
         Console.WriteLine($"{Title} {Version} -> {Path.GetFullPath(OutDirectory)} ({types.Count} type pages, {manual.Pages.Count} manual pages).");

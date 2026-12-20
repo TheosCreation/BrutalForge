@@ -48,7 +48,7 @@
     <BrutalForgeGizmo Condition="Exists('$(BrutalForgeReleaseGizmo)')">$(BrutalForgeReleaseGizmo)</BrutalForgeGizmo>
   </PropertyGroup>
   <ItemGroup>
-    <None Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RuntimeIdentifier)' != 'linux-x64'" Include="$(BrutalForgeGizmo)" Link="BrutalForge.ImGuizmo.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RuntimeIdentifier)' != 'linux-x64'" Include="$(BrutalForgeGizmo)" Link="BrutalForge.ImGuizmo.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <GizmoSource Include="../../tools/Build-EditorGizmo.ps1;Native/ImGuizmo/GizmoBridge.cpp;Native/ImGuizmo/CMakeLists.txt;Native/ImGuizmo/vendor/ImGuizmo/*.cpp;Native/ImGuizmo/vendor/ImGuizmo/*.h;Native/ImGuizmo/vendor/imgui/*.h" />
   </ItemGroup>
   <Target Name="BuildRuntimeGizmo" BeforeTargets="BeforeBuild" Inputs="@(GizmoSource)" Outputs="$(BrutalForgeGizmo)" Condition="$([MSBuild]::IsOSPlatform('Windows')) and !Exists('$(BrutalForgeReleaseGizmo)')">

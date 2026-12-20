@@ -151,7 +151,9 @@ public sealed partial class EditorApp
             return;
         viewportDirty = true;
         lastEdit = DateTime.UtcNow;
-        status = "Updated " + string.Join(", ", updated) + " to the latest version of " + (updated.Count == 1 ? "its prefab." : "their prefabs.");
+        // Players in an embedded creator did not ask for these updates, so only the standalone editor reports them.
+        if (embeddedOptions == null)
+            status = "Updated " + string.Join(", ", updated) + " to the latest version of " + (updated.Count == 1 ? "its prefab." : "their prefabs.");
     }
 
     /// <summary>

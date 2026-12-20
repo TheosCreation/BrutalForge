@@ -7,7 +7,13 @@ namespace BrutalForge.Runtime.Authoring;
 /// <param name="Sandbox">
 /// A throwaway edit of a level played straight away: no saving, no prefab editing, and Play is the only way out.
 /// </param>
-public sealed record AuthoringRequest(string Folder, string ScenePath, string ContentRoot, string GameAssetRoot, bool Sandbox = false);
+/// <param name="Panels">Windows the game adds to the editor, each opened from its own menu bar item.</param>
+public sealed record AuthoringRequest(string Folder, string ScenePath, string ContentRoot, string GameAssetRoot, bool Sandbox = false,
+    IReadOnlyList<AuthoringPanel>? Panels = null);
+/// <summary>A window a game adds to its embedded editor (for example a level's publishing details).</summary>
+/// <param name="Label">The menu bar item that opens the window, and the window's title.</param>
+/// <param name="Draw">Draws the window's contents with ImGui each frame while it is open.</param>
+public sealed record AuthoringPanel(string Label, Action Draw);
 public enum AuthoringAction { None, Play, Close, CancelClose }
 public interface IEmbeddedAuthoring : IDisposable
 {

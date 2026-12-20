@@ -21,7 +21,7 @@ internal static class ComponentLegacySerialization
         return true;
     }
     private static readonly HashSet<string> labelFields = new(StringComparer.Ordinal) {
-        "content","text","fontSize","color","autoSize","maxSize","minSize","richText","alignment","chromatic"
+        "content","text","fontSize","color","colorBinding","autoSize","maxSize","minSize","richText","alignment","chromatic"
     };
 
     internal static AssetNode Normalize(Type type, AssetNode document)
