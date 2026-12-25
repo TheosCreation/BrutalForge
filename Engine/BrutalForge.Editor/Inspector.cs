@@ -1039,7 +1039,13 @@ public sealed partial class EditorApp
     private static void Rebuild(AssetNode entity)
     {
         // Gather before writing: every XML change invalidates the world cache.
-        var transforms = entity.DescendantsAndSelf("entity").Select(node => (Node: node, World: SceneDocument.World(node), Active: node.AncestorsAndSelf("entity").All(e => (bool?)e.Property("active") != false))).ToArray();
+        // Baked "world" attributes are source space (mirrored on Z), as SceneRuntimeState.NativeWorld and the scene loaders
+        // read them; a native transform's locals are render space, so mirror its world before baking it. Baking it
+        // unmirrored put a moved native object's colliders on the far side of Z = 0 from its visuals.
+        var reflection = float4x4.CreateScale(1, 1, -1);
+        var transforms = entity.DescendantsAndSelf("entity").Select(node => (Node: node,
+            World: (bool?)node.Child("transform")?.Property("native") == true ? reflection * SceneDocument.World(node) * reflection : SceneDocument.World(node),
+            Active: node.AncestorsAndSelf("entity").All(e => (bool?)e.Property("active") != false))).ToArray();
         foreach (var (node, matrix, active) in transforms)
         {
             var t = node.Child("transform");

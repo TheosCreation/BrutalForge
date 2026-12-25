@@ -16,7 +16,11 @@ public sealed record SourceBillboard(float4x4 Frame, GameComponentData Data)
             return null;
         float4x4 reflect = float4x4.CreateScale(1, 1, -1);
         var transform = owner.Child("transform");
-        var world = (bool?)transform?.Property("native") == true || transform?.Property("world") == null
+        // A native transform's world is already render space; imported (source space) worlds are mirrored on Z. Mirroring a
+        // native world put the billboard on the far side of Z = 0 (a Workshop Shelliot's prompt floated away from him).
+        if ((bool?)transform?.Property("native") == true)
+            return new(SceneDocument.World(owner), GameComponentData.Find(owner, "AlwaysLookAtCamera")!);
+        var world = transform?.Property("world") == null
             ? SceneDocument.World(owner)
             : GameAssetCatalog.Matrix((string?)transform.Property("world"));
         return new(reflect * world * reflect, GameComponentData.Find(owner, "AlwaysLookAtCamera")!);

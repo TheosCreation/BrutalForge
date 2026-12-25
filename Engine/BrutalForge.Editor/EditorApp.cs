@@ -116,6 +116,7 @@ public sealed partial class EditorApp : IDisposable
             BrutalForge.Runtime.Physics.PhysicsLayerSettings.Current = hostPhysics;
         showGrid = userPreferences.ShowGrid;
         sceneViewMode = Enum.Parse<BrutalForge.Runtime.Rendering.SceneViewMode>(userPreferences.SceneViewMode);
+        RestoreSceneToolbar();
         var initialDocument = project.EditorDocumentPath(scenePath ?? (userPreferences.RememberScene ? preferences.LastScene : null) ?? project.Startup.Path);
         document = new(initialDocument, SceneDocument.Load(initialDocument, project.BaseAssetRoot == null ? null : GameAssetCatalog.ForProject(project)));
         cameraDocumentPath = document.Path;
@@ -1363,6 +1364,7 @@ public sealed partial class EditorApp : IDisposable
             ImGui.Internal.DockBuilderDockWindow("Content###Project"u8, bottom);
             ImGui.Internal.DockBuilderFinish(root);
             docked = true;
+            if (embeddedOptions != null) embeddedLayoutReady = true;
         }
         ImGui.DockSpace(id, size, ImGuiDockNodeFlags.None);
         ImGui.End();

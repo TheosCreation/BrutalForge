@@ -1,7 +1,4 @@
 using Brutal.Numerics;
-using System.Text;
-using BrutalForge.Runtime.Assets;
-using BrutalForge.Runtime.Rendering;
 
 namespace BrutalForge.Runtime.Rendering;
 

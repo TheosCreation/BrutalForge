@@ -31,6 +31,13 @@ public interface IEditorSceneTool
     void DrawToolbar() { }
     /// <summary>True while the tool wants the snap grid drawn on brush faces in the Scene view (e.g. a CSG editing mode).</summary>
     bool ShowsFaceGrid() => false;
+    /// <summary>
+    /// The tool's toolbar state (e.g. a mode toggle) to remember between sessions, or null for none. The editor stores it
+    /// with its own Scene toolbar under the tool's type name and passes it back to <see cref="RestoreToolbarState"/>.
+    /// </summary>
+    string? ToolbarState() => null;
+    /// <summary>Restores a value <see cref="ToolbarState"/> returned in an earlier session.</summary>
+    void RestoreToolbarState(string state) { }
 }
 /// <summary>A project asset as listed by the editor's content index.</summary>
 public sealed record EditorAssetEntry(string Id,string Name,string Type,string Path);

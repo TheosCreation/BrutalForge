@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using BrutalForge.Graphics;
 using BrutalForge.Runtime.Logging;
@@ -7,39 +9,121 @@ namespace BrutalForge.Runtime.Rendering;
 /// <summary>How much rendering a device can afford, used to pick a fresh install's graphics settings.</summary>
 public enum DeviceTier
 {
-    /// <summary>An entry-level phone or tablet (an old or budget GPU, or 3 GB of memory or less): costly effects start off.</summary>
+    /// <summary>
+    /// An entry-level GPU (an old or budget phone GPU, a phone with 3 GB of memory or less, or a weak desktop GPU such as a
+    /// GeForce GT or Intel HD Graphics): the costliest shader paths are compiled out, the world renders at a lower
+    /// resolution, half the particles spawn, and shadows and reflections start off.
+    /// </summary>
     Low,
     /// <summary>A capable phone or tablet.</summary>
     Medium,
-    /// <summary>A desktop or laptop.</summary>
+    /// <summary>A desktop or laptop with a capable GPU.</summary>
     High
 }
 
 /// <summary>
-/// Classifies this device once, from the GPU's name (GL_RENDERER) and the memory installed. Desktops are always
-/// <see cref="DeviceTier.High"/>. <c>BRUTALFORGE_DEVICE_TIER</c> (Low, Medium or High) overrides it for testing.
+/// Classifies this device once, from the GPU's name and the memory installed, unless the player chose a tier
+/// (<see cref="Chosen"/>, kept per machine). <c>BRUTALFORGE_DEVICE_TIER</c> (Low, Medium or High) overrides both for testing.
 /// </summary>
 public static class DeviceClass
 {
-    private static DeviceTier? tier;
+    private static DeviceTier? tier, detected;
 
-    /// <summary>This device's tier. Read it once an OpenGL context is current (the GPU name comes from the driver).</summary>
-    public static DeviceTier Tier => tier ?? Detect();
+    private static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BrutalForge", "device-tier.json");
 
-    private static DeviceTier Detect()
+    /// <summary>
+    /// This device's tier: <see cref="Chosen"/> when the player picked one, else <see cref="Detected"/>. Read it once a
+    /// graphics device exists (the GPU name comes from the driver). It is fixed for the run: a new choice applies on the next.
+    /// </summary>
+    public static DeviceTier Tier => tier ?? Resolve();
+
+    /// <summary>The tier this hardware was classified as, before the player's choice.</summary>
+    public static DeviceTier Detected => detected ?? Detect();
+
+    /// <summary>True on a phone or tablet, where <see cref="DeviceTier.Low"/> also means a CPU that cannot afford much.</summary>
+    public static bool Mobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+
+    /// <summary>
+    /// The tier the player chose in a settings menu, or null to use <see cref="Detected"/>. Saved per machine and read at
+    /// start: setting it does not change <see cref="Tier"/> for this run (restart the session to apply it).
+    /// </summary>
+    public static DeviceTier? Chosen
+    {
+        get
+        {
+            try
+            {
+                return File.Exists(SettingsPath) && JsonNode.Parse(File.ReadAllText(SettingsPath))?["Tier"]?.GetValue<string>() is { } name
+                    && Enum.TryParse<DeviceTier>(name, true, out var chosen) ? chosen : null;
+            }
+            catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+        set
+        {
+            try
+            {
+                if (value == null)
+                {
+                    if (File.Exists(SettingsPath))
+                        File.Delete(SettingsPath);
+                    return;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+                var pending = SettingsPath + ".pending-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    File.WriteAllText(pending, new JsonObject { ["Tier"] = value.Value.ToString() }.ToJsonString());
+                    File.Move(pending, SettingsPath, true);
+                }
+                finally
+                {
+                    if (File.Exists(pending))
+                        File.Delete(pending);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                DebugConsole.Renderer.Warning($"Could not save the GPU tier: {error.Message}");
+            }
+        }
+    }
+
+    private static DeviceTier Resolve()
     {
         if (Enum.TryParse<DeviceTier>(Environment.GetEnvironmentVariable("BRUTALFORGE_DEVICE_TIER"), true, out var forced))
             return (tier = forced).Value;
-        if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
-            return (tier = DeviceTier.High).Value;
+        if (Chosen is { } chosen)
+            return (tier = chosen).Value;
+        var result = Detect();
+        // Without a graphics device the GPU is unknown: answer for now, and ask again later.
+        if (detected != null)
+            tier = result;
+        return result;
+    }
+
+    private static DeviceTier Detect()
+    {
         var gpu = RendererName();
-        var memory = InstalledMemoryGigabytes();
-        var result = memory is > 0 and <= 3.2 || LowEndGpu(gpu) ? DeviceTier.Low : DeviceTier.Medium;
-        // Without a current context the GPU is unknown: answer from memory alone, and ask again later.
-        if (gpu.Length == 0)
-            return result;
-        DebugConsole.Renderer.Info($"Device tier {result}: {gpu}, {memory:0.0} GB memory");
-        return (tier = result).Value;
+        DeviceTier result;
+        if (Mobile)
+        {
+            var memory = InstalledMemoryGigabytes();
+            result = memory is > 0 and <= 3.2 || LowEndGpu(gpu) ? DeviceTier.Low : DeviceTier.Medium;
+            if (gpu.Length > 0)
+                DebugConsole.Renderer.Info($"Device tier {result}: {gpu}, {memory:0.0} GB memory");
+        }
+        else
+        {
+            result = LowEndDesktopGpu(gpu) ? DeviceTier.Low : DeviceTier.High;
+            if (gpu.Length > 0)
+                DebugConsole.Renderer.Info($"Device tier {result}: {gpu}");
+        }
+        if (gpu.Length > 0)
+            detected = result;
+        return result;
     }
 
     /// <summary>
@@ -57,9 +141,30 @@ public static class DeviceClass
         return Regex.IsMatch(renderer, @"PowerVR.*\bG[EX]\d");
     }
 
-    private static unsafe string RendererName()
+    /// <summary>
+    /// Entry-level desktop and laptop GPUs: NVIDIA GeForce GT (GT 610 to GT 1030), the old GeForce 8000/9000 and 200-400
+    /// numbering, and GeForce MX100/MX200; Intel HD and UHD Graphics (not Iris or Arc); AMD Radeon HD and the R5/R7 APUs.
+    /// </summary>
+    internal static bool LowEndDesktopGpu(string renderer)
+        => Regex.IsMatch(renderer, @"GeForce\s+(GT\s*\d|[89]\d{3}\b|[2-4]\d{2}\b|MX\s*[12]\d{2}\b)", RegexOptions.IgnoreCase)
+           || Regex.IsMatch(renderer, @"Intel.*\bU?HD\s+Graphics", RegexOptions.IgnoreCase)
+           || Regex.IsMatch(renderer, @"Radeon(\(TM\))?\s+(HD\s*\d|R[2-7]\b)", RegexOptions.IgnoreCase);
+
+    // Empty until a graphics device exists. Mobile players without the graphics layer have their context current anyway.
+    private static string RendererName()
     {
-        return Gpu.GetString(StringName.Renderer);
+        if (GraphicsDevice.Current is { } device)
+            return device.DeviceName;
+        if (!Mobile)
+            return "";
+        try
+        {
+            return Gpu.GetString(StringName.Renderer) ?? "";
+        }
+        catch (Exception error) when (error is NullReferenceException or InvalidOperationException or EntryPointNotFoundException)
+        {
+            return "";
+        }
     }
 
     // MemTotal from /proc/meminfo (Linux and Android), in gigabytes; 0 when unknown.

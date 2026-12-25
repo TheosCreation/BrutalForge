@@ -242,6 +242,7 @@ public sealed partial class EditorApp
         if (sceneVisible)
         {
             DeleteSelectionShortcut(false);
+            SceneSelectionShortcuts();
             var wasUiMode = uiMode;
             if (SceneToolbarIcon("2d", "2D view", uiMode, first: true))
             {
@@ -274,6 +275,7 @@ public sealed partial class EditorApp
                 if (ImGui.Checkbox("Animate"u8, ref animateUiPreview))
                     uiPreviewStarted = ImGui.GetTime();
             }
+            SaveSceneToolbarIfChanged();
             if (!uiMode)
                 UpdateSceneAnimators();
             var origin = ImGui.GetCursorScreenPos();

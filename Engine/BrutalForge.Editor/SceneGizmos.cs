@@ -86,6 +86,49 @@ public sealed partial class EditorApp
             foreach (var tool in sceneTools)
                 Try(tool.DrawToolbar);
     }
+    private void RestoreSceneToolbar()
+    {
+        var saved = userPreferences;
+        transformTool = saved.TransformTool;
+        localGizmo = saved.LocalGizmo;
+        moveSnap = saved.MoveSnap;
+        moveSnapStep = Math.Max(SceneGridSteps.Smallest, saved.MoveSnapStep);
+        stopAtCollisions = saved.StopAtCollisions;
+        collisionIncludesColliders = saved.CollisionIncludesColliders;
+        showSceneIcons = saved.ShowSceneIcons;
+        animateUiPreview = saved.AnimateScene;
+    }
+    /// <summary>Saves the Scene toolbar (tool, axes, grid, snap, collisions, icons, view mode, Animate) when it changed,
+    /// so the next session, in this editor or the in-game Workshop editor, starts the same way.</summary>
+    private void SaveSceneToolbarIfChanged()
+    {
+        if (!persistPreferences && !EmbeddedPersists)
+            return;
+        var saved = userPreferences;
+        var mode = sceneViewMode.ToString();
+        var toolsChanged = false;
+        foreach (var tool in sceneTools)
+            if (tool.ToolbarState() is { } state && (!saved.SceneToolStates.TryGetValue(tool.GetType().FullName ?? tool.GetType().Name, out var previous) || previous != state))
+                toolsChanged = true;
+        var windows = EmbeddedOpenWindows();
+        var windowsChanged = embeddedOptions != null && !saved.EmbeddedWindows.SequenceEqual(windows);
+        if (!toolsChanged && !windowsChanged && saved.TransformTool == transformTool && saved.LocalGizmo == localGizmo && saved.ShowGrid == showGrid && saved.MoveSnap == moveSnap
+            && saved.MoveSnapStep == moveSnapStep && saved.StopAtCollisions == stopAtCollisions && saved.CollisionIncludesColliders == collisionIncludesColliders
+            && saved.ShowSceneIcons == showSceneIcons && saved.SceneViewMode == mode && saved.AnimateScene == animateUiPreview)
+            return;
+        foreach (var tool in sceneTools)
+            if (tool.ToolbarState() is { } state)
+                saved.SceneToolStates[tool.GetType().FullName ?? tool.GetType().Name] = state;
+        if (embeddedOptions != null)
+            saved.EmbeddedWindows = windows;
+        // The snap step changes continuously while dragging its field: save once the drag ends.
+        if (saved.MoveSnapStep != moveSnapStep && ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            return;
+        saved.TransformTool = transformTool; saved.LocalGizmo = localGizmo; saved.ShowGrid = showGrid; saved.MoveSnap = moveSnap;
+        saved.MoveSnapStep = moveSnapStep; saved.StopAtCollisions = stopAtCollisions; saved.CollisionIncludesColliders = collisionIncludesColliders;
+        saved.ShowSceneIcons = showSceneIcons; saved.SceneViewMode = mode; saved.AnimateScene = animateUiPreview;
+        Try(saved.Save);
+    }
     private bool SceneToolbarIcon(string icon, string tooltip, bool active = false, bool first = false)
     {
         var side = UiPixels(26);
@@ -219,7 +262,7 @@ public sealed partial class EditorApp
             if (operation == 7 && stopAtCollisions)
             {
                 var movement = model.Translation - beforeBounds.Translation;
-                model.Translation = beforeBounds.Translation + movement * AllowedGroupTranslation(group, float3.TransformNormal(movement,reflect));
+                model.Translation = beforeBounds.Translation + float3.TransformNormal(AllowedGroupTranslation(group, float3.TransformNormal(movement,reflect)), reflect);
             }
             var edits = SceneTransformTools.Transform(group, reflect * (previousInverse * model) * reflect);
             if (edits.Any(edit => !FiniteTransform(edit.Position, edit.Rotation, edit.Scale))) return;
@@ -245,7 +288,7 @@ public sealed partial class EditorApp
                 var proposed = reflect * model * reflect;
                 var current = SceneDocument.World(node);
                 var movement = proposed.Translation - current.Translation;
-                proposed.Translation = current.Translation + movement * AllowedGroupTranslation([node], movement);
+                proposed.Translation = current.Translation + AllowedGroupTranslation([node], movement);
                 model = reflect * proposed * reflect;
                 if (!float4x4.Decompose(reflect * (model * inverse) * reflect, out scale, out rotation, out position)) return;
             }
@@ -386,9 +429,11 @@ public sealed partial class EditorApp
         return SceneRectBounds.Expand(min,max);
     }
     private readonly RendererCollisionProxies rendererCollisionProxies = new();
-    private float AllowedGroupTranslation(AssetNode[] moving, float3 delta) => SceneDragCollision.AllowedTranslation(document.Scene.Root, moving, delta,
+    /// <summary>The part of <paramref name="delta"/> the objects can move: up to what they hit, then sliding along it.</summary>
+    private float3 AllowedGroupTranslation(AssetNode[] moving, float3 delta) => SceneDragCollision.AllowedTranslation(document.Scene.Root, moving, delta,
         node => viewport is ISceneBoundsSource source && source.TryGetLocalBounds(node, out var min, out var max) ? (min,max) : null, collisionIncludesColliders, node => rendererCollisionProxies.Boxes(node, document.Scene.Materials),
-        DragGeometry(moving), ProceduralBounds, mesh => rendererCollisionProxies.MeshBoxes(mesh, document.Scene.Materials));
+        DragGeometry(moving), ProceduralBounds, mesh => rendererCollisionProxies.MeshBoxes(mesh, document.Scene.Materials),
+        collider => rendererCollisionProxies.ColliderTriangles(collider, document.Scene.Materials));
 
     private (string Key, float3[] Triangles)? dragGeometry;
     /// <summary>

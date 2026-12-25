@@ -189,9 +189,7 @@ public sealed class EditorDocument
         var rectParentFallback = (string?)prefabRoot?.Property("id")
             ?? (string?)Scene.Entities.FirstOrDefault(SceneObjects.Canvas)?.Property("id") ?? "";
         var sameDocument = string.Equals(System.IO.Path.GetFullPath(clipboard.SourceDocument), System.IO.Path.GetFullPath(Path), StringComparison.OrdinalIgnoreCase);
-        for (var i = 0; i < roots.Length; i++)
-        if (roots[i].Name == "entity")
-            roots[i].SetProperty("name", ((string?)roots[i].Property("name") ?? (string)roots[i].Property("id")!) + " (Copy)");
+        var taken = new HashSet<(AssetNode? Parent, string Name)>();
         Change(() =>
         {
             for (var i = 0; i < roots.Length; i++)
@@ -201,7 +199,15 @@ public sealed class EditorDocument
                 {
                     var parentId = clipboard.ParentIds[i];
                     var parent = !sameDocument || parentId == null ? null : Scene.Entities.FirstOrDefault(entity => (string?)entity.Property("id") == parentId);
-                    (parent ?? prefabRoot ?? Scene.Root).Add(root);
+                    var target = parent ?? prefabRoot ?? Scene.Root;
+                    // A paste keeps its name where nothing shares it (into another scene); otherwise it is numbered.
+                    var siblings = target.Children("entity").Select(e => (string?)e.Property("name") ?? "").ToArray();
+                    var name = (string?)root.Property("name") ?? (string)root.Property("id")!;
+                    if (siblings.Contains(name, StringComparer.Ordinal) || taken.Contains((target, name)))
+                        root.SetProperty("name", CopyName(root, siblings, taken, target));
+                    else
+                        taken.Add((target, name));
+                    target.Add(root);
                 }
                 else
                 {
@@ -217,6 +223,35 @@ public sealed class EditorDocument
         return roots;
     }
     private static AssetNode[] CloneObjects(IEnumerable<AssetNode> nodes) => SceneObjects.CloneHierarchy(nodes);
+    private static readonly System.Text.RegularExpressions.Regex CopySuffix = new(@"(?:\s\((?:Copy|\d+)\))+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    /// <summary>Names of the objects that share <paramref name="node"/>'s parent (UI rects: the same parent id).</summary>
+    private string[] SiblingNames(AssetNode node) => (node.Name == "entity"
+            ? node.Parent?.Children("entity") ?? []
+            : Scene.Root.Children(node.Name).Where(other => (string?)other.Property("parent") == (string?)node.Property("parent")))
+        .Select(other => (string?)other.Property("name") ?? "").ToArray();
+    /// <summary>
+    /// A copy's name, numbered as Unity does: "Tyre" becomes "Tyre (1)", the next copy of either "Tyre (2)". Older
+    /// " (Copy)" suffixes are folded into the number. <paramref name="taken"/> holds names given earlier in one batch.
+    /// </summary>
+    private static string CopyName(AssetNode node, IEnumerable<string> siblings, HashSet<(AssetNode? Parent, string Name)> taken, AssetNode? parent = null)
+    {
+        parent ??= node.Name == "entity" ? node.Parent : null;
+        var name = (string?)node.Property("name") ?? (string)node.Property("id")!;
+        var stem = CopySuffix.Replace(name, "");
+        if (stem.Length == 0) stem = name;
+        var highest = 0;
+        foreach (var sibling in siblings.Concat(taken.Where(entry => entry.Parent == parent).Select(entry => entry.Name)))
+        {
+            if (!sibling.StartsWith(stem, StringComparison.Ordinal)) continue;
+            var suffix = sibling[stem.Length..];
+            if (suffix.Length > 3 && suffix.StartsWith(" (", StringComparison.Ordinal) && suffix.EndsWith(')')
+                && int.TryParse(suffix.AsSpan(2, suffix.Length - 3), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
+                highest = Math.Max(highest, number);
+        }
+        var result = $"{stem} ({highest + 1})";
+        taken.Add((parent, result));
+        return result;
+    }
     public bool DeleteObject(string id) => DeleteObjects([id]);
     public bool DeleteObjects(IEnumerable<string> ids)
     {
@@ -237,8 +272,9 @@ public sealed class EditorDocument
         ValidatePrefabRoots(roots);
         var originals = WithFlatChildren(roots);
         var copies = CloneObjects(originals);
+        var taken = new HashSet<(AssetNode? Parent, string Name)>();
         for (var i = 0; i < roots.Length; i++)
-            copies[i].SetProperty("name", ((string?)roots[i].Property("name") ?? (string)roots[i].Property("id")!) + " (Copy)");
+            copies[i].SetProperty("name", CopyName(roots[i], SiblingNames(roots[i]), taken));
         Change(() => { for (var i = 0; i < originals.Length; i++) originals[i].InsertAfter(copies[i]); });
         return copies.Take(roots.Length).ToArray();
     }

@@ -15,7 +15,18 @@ public readonly record struct InputActionValue(float2 Value, bool Down)
 public readonly record struct InputActionState(float2 Value, bool Down, bool Pressed, bool Released);
 
 /// <summary>Metadata for an input action registered with <see cref="InputManager.Bind"/>.</summary>
-public sealed record InputActionDefinition(string Name, string Category, string DisplayName);
+/// <summary>A rebindable action as menus show it.</summary>
+/// <param name="Name">Stable action name used by code and saved profiles.</param>
+/// <param name="Category">UI grouping label (the action map's name).</param>
+/// <param name="DisplayName">User-facing label.</param>
+public sealed record InputActionDefinition(string Name, string Category, string DisplayName)
+{
+    /// <summary>
+    /// Labels for the positions of a composite control set, such as Forward, Left, Back and Right for a movement vector.
+    /// Empty for single-control actions.
+    /// </summary>
+    public IReadOnlyList<string> Parts { get; init; } = [];
+}
 
 /// <summary>Polls devices once per frame and shares action snapshots with scene components.</summary>
 public sealed class InputManager : IDisposable
@@ -23,13 +34,14 @@ public sealed class InputManager : IDisposable
     public const int MouseWheelUp = -9;
     public const int MouseWheelDown = -10;
 
-    private sealed class Binding(string name, Func<InputManager, InputActionValue> evaluate, bool gameplay, string category, string displayName, int[][] defaults)
+    private sealed class Binding(string name, Func<InputManager, InputActionValue> evaluate, bool gameplay, string category, string displayName, int[][] defaults, string[] parts)
     {
         internal readonly string Name = name;
         internal readonly Func<InputManager, InputActionValue> Evaluate = evaluate;
         internal readonly bool Gameplay = gameplay;
         internal readonly string Category = category, DisplayName = displayName;
         internal readonly int[][] Defaults = Clone(defaults);
+        internal readonly string[] Parts = parts;
         internal List<int[]> Controls = Clone(defaults).ToList();
         internal InputActionState Raw, Frame;
         internal bool PendingPress, PendingRelease;
@@ -84,7 +96,7 @@ public sealed class InputManager : IDisposable
     public bool GameplayEnabled => gameplayEnabled;
     /// <summary>Registered actions, including their UI category and display label.</summary>
     public IReadOnlyList<InputActionDefinition> Actions => bindings.Values
-        .Select(binding => new InputActionDefinition(binding.Name, binding.Category, binding.DisplayName))
+        .Select(binding => new InputActionDefinition(binding.Name, binding.Category, binding.DisplayName) { Parts = binding.Parts })
         .OrderBy(action => action.Category, StringComparer.Ordinal).ThenBy(action => action.DisplayName, StringComparer.Ordinal).ToArray();
     /// <summary>Whether this manager is currently waiting for a control to be rebound.</summary>
     public bool IsRebinding => rebindCapture != null;
@@ -171,15 +183,16 @@ public sealed class InputManager : IDisposable
     /// <param name="category">UI grouping label. New actions can use the default overload and appear in Gameplay.</param>
     /// <param name="defaultBindings">Alternative control sets. Each set's positions can represent a composite action.</param>
     /// <param name="displayName">Optional user-facing label; defaults to the action name.</param>
+    /// <param name="parts">Optional labels for the positions of a composite control set (see <see cref="InputActionDefinition.Parts"/>).</param>
     public void Bind(string name, Func<InputManager, InputActionValue> evaluate, bool gameplay, string category,
-        IEnumerable<int[]> defaultBindings, string? displayName = null)
+        IEnumerable<int[]> defaultBindings, string? displayName = null, IReadOnlyList<string>? parts = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(evaluate);
         ArgumentException.ThrowIfNullOrWhiteSpace(category);
         ArgumentNullException.ThrowIfNull(defaultBindings);
         var defaults = ValidateBindings(defaultBindings, name);
-        bindings[name] = new(name, evaluate, gameplay, category, displayName ?? name, defaults);
+        bindings[name] = new(name, evaluate, gameplay, category, displayName ?? name, defaults, parts?.ToArray() ?? []);
     }
     /// <summary>Runs an input handler once when a cached control becomes pressed.</summary>
     /// <remarks>Handlers run during frame capture, after device state is cached. GLFW access stays in this manager.</remarks>
@@ -223,7 +236,11 @@ public sealed class InputManager : IDisposable
                 return true;
         return false;
     }
-    /// <summary>Reads an action's selected control as an axis value; digital controls return 1, sticks preserve magnitude, wheel up -1, and wheel down 1.</summary>
+    /// <summary>
+    /// Reads an action's selected control as an axis value; digital controls return 1 and sticks preserve magnitude. A wheel
+    /// bound alone reads wheel up -1 and wheel down 1; inside a composite (a set of two or more controls, such as a 1DAxis's
+    /// positive and negative parts) it reads 1 like a key, since the part gives the direction.
+    /// </summary>
     public float ActionControlAxis(string name, int controlIndex = 0)
     {
         if (controlIndex < 0)
@@ -237,7 +254,7 @@ public sealed class InputManager : IDisposable
             if (controlIndex >= profile.Length)
                 continue;
             if (profile[controlIndex] == MouseWheelUp && Scroll > 0)
-                return -1;
+                return profile.Length > 1 ? 1 : -1;
             if (profile[controlIndex] == MouseWheelDown && Scroll < 0)
                 return 1;
             if (profile[controlIndex] is MouseWheelUp or MouseWheelDown)

@@ -25,10 +25,12 @@ public sealed partial class EditorApp
         }
         var prefix = $"m_ActionMaps.Array.data[{mapIndex}].m_Actions.Array.data[{index}].";
         foreach (var (suffix, label) in new[] { ("m_Type", "Action Type (0 Value, 1 Button, 2 Pass Through)"),
-            ("m_ExpectedControlType", "Control Type"), ("m_Interactions", "Interactions"), ("m_Processors", "Processors") })
+            ("m_ExpectedControlType", "Control Type"), ("m_Interactions", "Interactions"), ("m_Processors", "Processors"),
+            ("m_DisplayName", "Display Name"), ("m_PartNames", "Part Names (; between, e.g. Forward;Left;Back;Right)") })
         {
+            // Display Name and Part Names are optional menu labels (key rebinding screens); the field is added on first edit.
             var field = xml.Children("field").FirstOrDefault(item => (string?)item.Property("name") == prefix + suffix);
-            if (field == null)
+            if (field == null && suffix is not ("m_DisplayName" or "m_PartNames"))
             {
                 continue;
             }
@@ -54,15 +56,21 @@ public sealed partial class EditorApp
             if (!inputActionPropertyBuffers.TryGetValue(key, out var buffer))
             {
                 buffer = new ImInputString(1024);
-                buffer.SetValue(field.Value.AsSpan());
+                buffer.SetValue((field?.Value ?? "").AsSpan());
                 inputActionPropertyBuffers.Add(key, buffer);
             }
             if (ImGui.InputText(U8.Get(label), buffer))
             {
                 var value = buffer.ToString();
-                if (suffix != "m_Type" || value is "0" or "1" or "2")
+                if (field == null)
                 {
-                    contentDocument.Change(() => field.Value = value, false);
+                    var name = prefix + suffix;
+                    contentDocument.Change(() => xml.Add(new AssetNode("field", new AssetProperty("name", name), new AssetProperty("kind", "String"), value)), false);
+                }
+                else if (suffix != "m_Type" || value is "0" or "1" or "2")
+                {
+                    var target = field;
+                    contentDocument.Change(() => target.Value = value, false);
                 }
             }
         }

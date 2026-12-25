@@ -64,7 +64,10 @@ public sealed class GraphicsAutoTune(SceneRenderer? renderer = null)
     public event Action<GraphicsAutoTuneResult>? Completed;
 
     /// <summary>The preset matching the device tier's defaults, where a tune starts.</summary>
-    public static int DefaultPresetIndex => DeviceClass.Tier switch
+    public static int DefaultPresetIndex => DefaultPresetIndexFor(DeviceClass.Tier);
+
+    /// <summary>The preset matching a <paramref name="tier"/> device's defaults.</summary>
+    public static int DefaultPresetIndexFor(DeviceTier tier) => tier switch
     {
         DeviceTier.Low => Presets.Count - 1,
         DeviceTier.Medium => 2,

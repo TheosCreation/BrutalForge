@@ -36,7 +36,10 @@ public sealed class GraphicsSettings
     /// The settings a fresh install starts with on this device: lower on Android, where the GPU is shared with a phone's
     /// display and heat limits, and off on a <see cref="DeviceTier.Low"/> device.
     /// </summary>
-    public static GraphicsSettings PlatformDefaults() => DeviceClass.Tier switch
+    public static GraphicsSettings PlatformDefaults() => Defaults(DeviceClass.Tier);
+
+    /// <summary>The settings a fresh install starts with on a <paramref name="tier"/> device.</summary>
+    public static GraphicsSettings Defaults(DeviceTier tier) => tier switch
     {
         DeviceTier.Low => new() { Shadows = GraphicsLevel.Off, Reflections = GraphicsLevel.Off },
         DeviceTier.Medium => new() { Shadows = GraphicsLevel.Medium, Reflections = GraphicsLevel.Low },

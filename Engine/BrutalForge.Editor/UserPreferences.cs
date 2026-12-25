@@ -17,6 +17,15 @@ internal sealed class UserPreferences
     public bool RememberScene = true, ShowGrid = true, AutoCompileOnFocus = true, CompileOnSave;
     /// <summary>The Scene view mode: Lit, Unlit or Wireframe (<see cref="BrutalForge.Runtime.Rendering.SceneViewMode"/>).</summary>
     public string SceneViewMode = "Lit";
+    /// <summary>Scene toolbar state, restored next session: the transform tool (ImGuizmo operation: 0 view, 7 move,
+    /// 120 rotate, 896 scale, 1024 rect), local axes, snapping and its step, stop at collisions and its source, scene icons.</summary>
+    public int TransformTool = 7;
+    public bool LocalGizmo = true, MoveSnap = true, StopAtCollisions, CollisionIncludesColliders = true, ShowSceneIcons = true, AnimateScene;
+    public float MoveSnapStep = 1;
+    /// <summary>Windows of the in-game (Workshop) editor left open: "Level settings" and the game's panel labels.</summary>
+    public List<string> EmbeddedWindows = [];
+    /// <summary>Scene tools' toolbar states (<see cref="BrutalForge.Editor.Contracts.IEditorSceneTool.ToolbarState"/>) by tool type name.</summary>
+    public Dictionary<string, string> SceneToolStates = [];
     /// <summary>The edit-mode Game view's shot size, such as "3840x1240"; empty fills the panel (Free Aspect).</summary>
     public string GamePreviewSize = "";
     /// <summary>Platform the Play player runs: Auto, None, or a platform plugin's name such as Steam or Epic (Project &gt; Play Platform).</summary>
@@ -58,6 +67,12 @@ internal sealed class UserPreferences
         }
         SourceIdeExecutable ??= "";
         RenderDocCaptureOptions ??= [];
+        EmbeddedWindows ??= [];
+        SceneToolStates ??= [];
+        if (TransformTool is not (0 or 7 or 120 or 896 or 1024))
+            TransformTool = 7;
+        if (!float.IsFinite(MoveSnapStep) || MoveSnapStep is <= 0 or > 100)
+            MoveSnapStep = 1;
         if (!Enum.GetNames<BrutalForge.Runtime.Rendering.SceneViewMode>().Contains(SceneViewMode))
             SceneViewMode = "Lit";
         if (Language != "zh-Hans")

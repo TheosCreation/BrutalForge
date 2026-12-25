@@ -85,14 +85,34 @@ public sealed class InputSprites
         (InputFamily.Steam, _) => "Navigate",
         _ => "DpadDown"
     };
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Text, bool Sprite)[]> runCache = new(StringComparer.Ordinal);
-    internal static (string Text, bool Sprite)[] Runs(string text)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Text, bool Sprite)[]> runCache = new(StringComparer.Ordinal), textRunCache = new(StringComparer.Ordinal);
+    internal static (string Text, bool Sprite)[] Runs(string text) => Runs(text, true);
+    /// <summary>Text and sprite runs; without <paramref name="sprites"/> (touch) the prompts and the spaces after them are left out.</summary>
+    internal static (string Text, bool Sprite)[] Runs(string text, bool sprites)
     {
-        if (runCache.TryGetValue(text, out var cached))
+        var cache = sprites ? runCache : textRunCache;
+        if (cache.TryGetValue(text, out var cached))
             return cached;
-        if (runCache.Count >= 512)
-            runCache.Clear();
-        return runCache.GetOrAdd(text, static value => ParseRuns(value).ToArray());
+        if (cache.Count >= 512)
+            cache.Clear();
+        return sprites ? cache.GetOrAdd(text, static value => ParseRuns(value).ToArray())
+            : cache.GetOrAdd(text, static value => TextRuns(ParseRuns(value)).ToArray());
+    }
+    private static IEnumerable<(string Text, bool Sprite)> TextRuns(IEnumerable<(string Text, bool Sprite)> runs)
+    {
+        var afterSprite = false;
+        foreach (var run in runs)
+        {
+            if (run.Sprite)
+            {
+                afterSprite = true;
+                continue;
+            }
+            var text = afterSprite ? run.Text.TrimStart() : run.Text;
+            afterSprite = false;
+            if (text.Length > 0)
+                yield return (text, false);
+        }
     }
     private static IEnumerable<(string Text, bool Sprite)> ParseRuns(string text)
     {

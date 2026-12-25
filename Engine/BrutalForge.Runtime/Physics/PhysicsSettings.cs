@@ -21,9 +21,11 @@ public sealed record PhysicsSettings
 
     /// <summary>
     /// Seconds each fixed step simulates when the game runs: <see cref="FixedTimestep"/>, but at most 60 steps a second on a
-    /// <see cref="Rendering.DeviceTier.Low"/> device, whose CPU cannot afford more (movement integrates slightly differently).
+    /// <see cref="Rendering.DeviceTier.Low"/> phone or tablet, whose CPU cannot afford more (movement integrates slightly
+    /// differently). A desktop's tier only reflects its GPU, so its physics never change.
     /// </summary>
-    public float RuntimeTimestep => Rendering.DeviceClass.Tier == Rendering.DeviceTier.Low ? Math.Max(FixedTimestep, 1f / 60) : FixedTimestep;
+    public float RuntimeTimestep => Rendering.DeviceClass.Mobile && Rendering.DeviceClass.Tier == Rendering.DeviceTier.Low
+        ? Math.Max(FixedTimestep, 1f / 60) : FixedTimestep;
 
     /// <summary>The open project's settings. Worlds take their gravity when they are created.</summary>
     public static PhysicsSettings Current => PhysicsLayerSettings.Current.Simulation;

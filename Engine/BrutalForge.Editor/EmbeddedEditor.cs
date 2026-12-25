@@ -96,6 +96,40 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
         Select(EditableSceneRoot?.Children("entity").FirstOrDefault() ?? document.Scene.Entities.FirstOrDefault());
         foreach (var (name, create) in options.CreateObjects) pluginMenus.Add((name, () => create(AuthoringContext())));
     }
+    private bool embeddedLoadingShown;
+    /// <summary>The in-game editor saves its toolbar, windows and layout only in a shown game window, not in hidden check runs.</summary>
+    private bool EmbeddedPersists => embeddedOptions != null && embeddedInitialized && window.Visible;
+    /// <summary>The Workshop editor's dock layout exists in this process's ImGui context (built or loaded once).</summary>
+    private static bool embeddedLayoutReady;
+    private static string EmbeddedLayoutPath => Path.Combine(Path.GetDirectoryName(UserPreferences.FilePath)!, "workshop-layout.ini");
+    private static void DrawEmbeddedLoading()
+    {
+        var viewport = ImGui.GetMainViewport();
+        var draw = ImGui.GetForegroundDrawList();
+        draw.AddRectFilled(viewport.Pos, viewport.Pos + viewport.Size, new ImColor8(12, 12, 16, 255));
+        var label = "Loading level editor..."u8;
+        var scale = 2f;
+        var font = ImGui.GetFont();
+        var size = ImGui.CalcTextSize(label) * scale;
+        draw.AddText(font, ImGui.GetFontSize() * scale, viewport.Pos + (viewport.Size - size) * .5f, new ImColor8(230, 230, 235, 255), label);
+    }
+    /// <summary>Writes the dock layout to disk when ImGui has changes to save (the game host keeps no ini file).</summary>
+    private void SaveEmbeddedLayout()
+    {
+        if (!ImGui.GetIO().WantSaveIniSettings || !EmbeddedPersists) return;
+        Try(() => { Directory.CreateDirectory(Path.GetDirectoryName(EmbeddedLayoutPath)!); ImGui.SaveIniSettingsToDisk(U8.Get(EmbeddedLayoutPath)); });
+        ImGui.GetIO().WantSaveIniSettings = false;
+    }
+    private const string LevelSettingsWindow = "Level settings";
+    /// <summary>The in-game editor's open windows by title, in menu order; empty in the standalone editor.</summary>
+    private List<string> EmbeddedOpenWindows()
+    {
+        if (embeddedOptions == null) return [];
+        var open = new List<string>();
+        if (embeddedSettingsOpen) open.Add(LevelSettingsWindow);
+        open.AddRange(embeddedOptions.Panels.Where(embeddedPanelsOpen.Contains).Select(panel => panel.Label));
+        return open;
+    }
     private EditorAuthoringContext AuthoringContext() => new(document.Scene, embeddedAssets!, Selected, edit => Change(edit), Select, value => status = value,
         before => { document.RecordAppliedChange(before, ImGui.IsMouseDown(0)); viewportDirty = true; lastEdit = DateTime.UtcNow; },
         entity => { if (viewport?.PreviewAuthoredTransform(entity) == true) viewportDirty = false; }, value => transformTool = value);
@@ -258,11 +292,28 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
         if (embeddedOptions == null) throw new InvalidOperationException("This editor was not configured for embedding.");
         if (!embeddedInitialized)
         {
+            // The first frame only shows a loading screen; loading the level takes a few seconds on the next one, and the
+            // loading screen stays on screen meanwhile.
+            if (!embeddedLoadingShown)
+            {
+                embeddedLoadingShown = true;
+                DrawEmbeddedLoading();
+                return AuthoringAction.None;
+            }
             window = hostWindow; embeddedInitialized = true; persistPreferences = false;
             ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.DockingEnable;
             SceneGizmo.Initialize(); dialogs = new();
             fileDropCallback = QueueDroppedFiles; window.OnDrop += fileDropCallback;
             Try(RefreshViewport); EnsureContentIndex();
+            // Keep the creator's window layout (panels docked into the Inspector...): the dock nodes live on in the host's
+            // ImGui context between editor sessions, and on disk between game sessions.
+            if (!embeddedLayoutReady && File.Exists(EmbeddedLayoutPath))
+                Try(() => ImGui.LoadIniSettingsFromDisk(U8.Get(EmbeddedLayoutPath)));
+            if (embeddedLayoutReady || File.Exists(EmbeddedLayoutPath)) docked = embeddedLayoutReady = true;
+            // Windows left open last session open now that the editor is ready, not over the loading screen.
+            embeddedSettingsOpen = embeddedOptions.Settings != null && userPreferences.EmbeddedWindows.Contains(LevelSettingsWindow);
+            foreach (var panel in embeddedOptions.Panels)
+                if (userPreferences.EmbeddedWindows.Contains(panel.Label)) embeddedPanelsOpen.Add(panel);
         }
         ApplyCameraRequest();
         // A selection restored from an earlier session (or a saved inspector target) can name a locked or out-of-hierarchy
@@ -279,6 +330,7 @@ public sealed partial class EditorApp : IEmbeddedAuthoring
             ImGui.End();
         }
         DrawEmbeddedPanels();
+        SaveEmbeddedLayout();
         CompleteContentAssetDrop();
         if (embeddedPlayPrompt) { embeddedPlayPrompt = false; ImGui.OpenPopup("Level needs attention"u8); }
         if (ImGui.BeginPopupModal("Level needs attention"u8, ImGuiWindowFlags.AlwaysAutoResize))

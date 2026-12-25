@@ -8,7 +8,14 @@ namespace BrutalForge.Editor;
 public sealed partial class EditorApp
 {
     private readonly List<IEditorSceneTool> sceneTools = [];
-    public void RegisterSceneTool(Func<EditorSceneToolContext,IEditorSceneTool> create) => sceneTools.Add(create(new()
+    public void RegisterSceneTool(Func<EditorSceneToolContext,IEditorSceneTool> create)
+    {
+        var tool = CreateSceneTool(create);
+        if (userPreferences.SceneToolStates.TryGetValue(tool.GetType().FullName ?? tool.GetType().Name, out var state))
+            Try(() => tool.RestoreToolbarState(state));
+        sceneTools.Add(tool);
+    }
+    private IEditorSceneTool CreateSceneTool(Func<EditorSceneToolContext,IEditorSceneTool> create) => create(new()
     {
         Scene = () => document.Scene,
         Change = (edit,gesture) => Change(edit,gesture),
@@ -32,7 +39,7 @@ public sealed partial class EditorApp
         InspectAsset = reference => Try(() => SelectAsset(reference)),
         Selection = () => play == null ? HierarchySelectedNodes() : [],
         NewObjectParent = () => EditableSceneRoot
-    }));
+    });
 
     private Func<AssetNode> PrepareSceneToolPrefabInstances(string reference)
     {

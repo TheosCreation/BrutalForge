@@ -181,6 +181,7 @@ public sealed class Canvas : UiComponent, IDisposable
     {
         get => textShader.PresentationTime; set => textShader.PresentationTime = value;
     }
+    /// <summary>Which device's button prompts rich text shows. <see cref="InputFamily.Touch"/> shows none.</summary>
     public InputFamily InputFamily
     {
         get; set;
@@ -402,7 +403,7 @@ public sealed class Canvas : UiComponent, IDisposable
         if (!text.Contains("<sprite name=", StringComparison.Ordinal))
             return TextWidth(text, size);
         var width = 0f;
-        foreach (var run in InputSprites.Runs(text))
+        foreach (var run in InputSprites.Runs(text, InputFamily != InputFamily.Touch))
             width += run.Sprite ? size * 1.25f : TextWidth(run.Text, size);
         return width;
     }
@@ -413,7 +414,7 @@ public sealed class Canvas : UiComponent, IDisposable
             return TextHeight(text, size);
         var height = size;
         var any = false;
-        foreach (var run in InputSprites.Runs(text))
+        foreach (var run in InputSprites.Runs(text, InputFamily != InputFamily.Touch))
         {
             var next = run.Sprite ? size * 1.15f : TextHeight(run.Text, size);
             height = any ? Math.Max(height, next) : next;
@@ -431,7 +432,7 @@ public sealed class Canvas : UiComponent, IDisposable
             Text(text, x, y, size, tint, chromatic: chromatic);
             return;
         }
-        var runs = InputSprites.Runs(text);
+        var runs = InputSprites.Runs(text, InputFamily != InputFamily.Touch);
         if (center)
             x -= RichTextWidth(text, size) * .5f;
         foreach (var run in runs)
@@ -1238,6 +1239,8 @@ public sealed class Canvas : UiComponent, IDisposable
         var height = 0f;
         foreach (var child in entity.Children("entity"))
         {
+            if ((bool?)child.Property("active") == false)
+                continue;
             var childBounds = layout.TryGetValue(child, out var resolved) && layout.TryGetValue(entity, out var authoredParent)
                 ? new Rect(resolved.Min + bounds.Min - authoredParent.Min, resolved.Size)
                 : SceneObjects.RectData(child) is { } rect ? RectTransform.From(rect).Resolve(bounds) : bounds;

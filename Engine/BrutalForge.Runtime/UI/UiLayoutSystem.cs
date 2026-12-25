@@ -420,7 +420,9 @@ public static class UiLayoutSystem
     private static AssetNode? ContentFitter(AssetNode entity)
         => entity.Children("component").FirstOrDefault(c => Enabled(c) && (string?)c.Property("type") == "Engine.UI.ContentSizeFitter");
 
-    private static bool IsIgnored(AssetNode entity) => Bool(EntityComponent(entity, "Engine.UI.LayoutElement"), "m_IgnoreLayout", false);
+    // Inactive children take no room, as in Unity: a layout group closes up around rows that are switched off.
+    private static bool IsIgnored(AssetNode entity) => (bool?)entity.Property("active") == false
+        || Bool(EntityComponent(entity, "Engine.UI.LayoutElement"), "m_IgnoreLayout", false);
 
     private static Measure Element(AssetNode entity)
     {

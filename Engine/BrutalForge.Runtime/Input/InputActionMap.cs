@@ -23,6 +23,9 @@ public sealed record InputActionMapOptions
 /// A 2DVector composite path may name its mode, as Unity does: <c>2DVector(mode=1)</c> keeps digital diagonals at full
 /// length instead of normalizing them. A fixed binding with the <c>Press</c> interaction acts only on the frame its control
 /// goes down (a shoulder button that steps a weapon cycle once).
+/// An action may carry menu labels: <c>m_DisplayName</c> (otherwise its name, spaced out: <c>FlyVertical</c> reads
+/// "Fly Vertical") and <c>m_PartNames</c>, the composite positions separated by <c>;</c> (otherwise the composite's own
+/// part names, such as Up, Left, Down, Right).
 /// </summary>
 public static class InputActionMap
 {
@@ -54,6 +57,7 @@ public static class InputActionMap
                 var action = Read(key + "m_Name");
                 var kind = Read(key + "m_ExpectedControlType") switch { "Vector2" => ValueKind.Vector, "Axis" => ValueKind.Axis, _ => ValueKind.Button };
                 var controls = new List<int[]>();
+                string[] partNames = [];
                 var fixedControls = new List<FixedControl>();
                 var mouseDelta = false;
                 var normalize = true;
@@ -77,10 +81,14 @@ public static class InputActionMap
                         if (kind == ValueKind.Vector && composite.Equals("2DVector", StringComparison.OrdinalIgnoreCase))
                         {
                             set = [parts["up"], parts["left"], parts["down"], parts["right"]];
+                            partNames = ["Up", "Left", "Down", "Right"];
                             normalize &= mode == 0;
                         }
                         else if (kind == ValueKind.Axis && composite.Equals("1DAxis", StringComparison.OrdinalIgnoreCase))
+                        {
                             set = [parts["positive"], parts["negative"]];
+                            partNames = ["Positive", "Negative"];
+                        }
                         else
                             throw new InvalidDataException($"Unsupported input composite '{binding.Path}' for '{action}'.");
                     }
@@ -137,12 +145,37 @@ public static class InputActionMap
                                         return InputActionValue.Button(true);
                             return InputActionValue.Button(false);
                     }
-                }, !options.InterfaceMaps.Contains(category), category, controls);
+                }, !options.InterfaceMaps.Contains(category), category, controls, DisplayName(Read(key + "m_DisplayName"), action),
+                    PartNames(Read(key + "m_PartNames"), partNames, controls.FirstOrDefault()?.Length ?? 1));
             }
         }
     }
 
     private enum ValueKind { Button, Vector, Axis }
+
+    /// <summary>The authored label, or the action name spaced out at word and number boundaries.</summary>
+    internal static string DisplayName(string authored, string action)
+    {
+        if (!string.IsNullOrWhiteSpace(authored))
+            return authored.Trim();
+        var text = new System.Text.StringBuilder(action.Length + 4);
+        for (var i = 0; i < action.Length; i++)
+        {
+            var c = action[i];
+            if (i > 0 && action[i - 1] != ' ' && c != ' ' && (char.IsUpper(c) && !char.IsUpper(action[i - 1])
+                || char.IsAsciiDigit(c) != char.IsAsciiDigit(action[i - 1])))
+                text.Append(' ');
+            text.Append(c);
+        }
+        return text.Length > 0 ? char.ToUpperInvariant(text[0]) + text.ToString(1, text.Length - 1) : action;
+    }
+
+    /// <summary>Authored composite labels when they cover every position, otherwise the composite's own.</summary>
+    internal static string[] PartNames(string authored, string[] composite, int width)
+    {
+        var names = authored.Split(';', StringSplitOptions.TrimEntries);
+        return names.Length == width && width > 1 && names.All(name => name.Length > 0) ? names : width > 1 ? composite : [];
+    }
 
     private sealed record FixedControl(int[] Controls, bool Press);
 
